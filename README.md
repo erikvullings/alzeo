@@ -80,6 +80,16 @@ GitHub: to trust GitHub alone, run `curl -fsSL https://raw.githubusercontent.com
 
 <a id="your-choices-and-how-they-combine"></a>Every requirement, what a run installs, what an update does and every choice: [Install and update](docs/install.md).
 
+## Coming next
+
+Two new models are being brought to the box now. Each ships as a lane once it is measured on the reference box,
+like every lane below.
+
+| Model | Status | What it will bring |
+|---|---|---|
+| **Mistral 5 Nano** (Mistral AI and NVIDIA, 95B with 7B active) | ![Status: in progress](https://img.shields.io/badge/status-in%20progress-orange?style=for-the-badge) | A dedicated engine for the DGX Spark's GB10 chip, lossless: the original weights at their original precision, run by kernels written for this chip, with multi-token prediction. |
+| **Muse Glimmer 1.5** (Meta, 30B, text, images and video in) | ![Status: planned](https://img.shields.io/badge/status-planned-blue?style=for-the-badge) | A lane for coding and agents, with its own draft model, measured on the reference box before it ships. |
+
 ## Lanes
 
 <a id="what-speed-and-quality-to-expect"></a>
