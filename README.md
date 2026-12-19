@@ -15,13 +15,10 @@ One command turns a DGX Spark into a private AI server.
   </picture>
 </p>
 
-## See it in 49 seconds
-
-https://github.com/user-attachments/assets/dce6294e-4fbd-4337-a0e6-360d552eaf29
-
-Everything in it ran on one DGX Spark and was filmed from its own cockpit: the agent wrote its service and ran
-its test on the 27B, Qwen-Image 2.1 made the image in 40 steps and MiniMax-H3 the video with its sound in
-25 min 51 s, sped up where the pill says so. It was filmed when the project had seven lanes and was named dgx-spark-qwen38.
+<a id="see-it-in-49-seconds"></a>An older tour: [a 49-second video of the cockpit](https://github.com/user-attachments/assets/dce6294e-4fbd-4337-a0e6-360d552eaf29), filmed on 17 October 2026, when
+the project had seven lanes and was named dgx-spark-qwen38. Everything in it ran on one DGX Spark: the agent wrote
+its service and ran its test on the 27B, Qwen-Image 2.1 made the image and MiniMax-H3 the video with its sound. The
+cockpit and the lanes have grown since.
 
 <details>
 <summary>What the tour shows, scene by scene</summary>
@@ -81,6 +78,17 @@ GitHub: to trust GitHub alone, run `curl -fsSL https://raw.githubusercontent.com
 <a id="️-the-gb10-unified-memory-trap-read-this-before-changing-anything"></a>The GB10 unified-memory trap: SGLang's accounting misses 25-40 GB of transient allocations, and a pool pushed to zero freezes the box until a power cycle. Read [the unified-memory trap](docs/gb10-memory.md) before changing anything.
 
 <a id="your-choices-and-how-they-combine"></a>Every requirement, what a run installs, what an update does and every choice: [Install and update](docs/install.md).
+
+## Now building
+
+**A lossless engine for Mistral 5 Nano on the DGX Spark. No quantization added:** the weights are Mistral's
+checkpoint exactly as published, and every activation keeps its original precision. The speed comes from kernels
+written for the GB10 chip and from multi-token prediction, whose drafts the full model checks before a token is
+kept, so the answers stay the model's own. Every change is proven token by token against the original engine (its
+KL divergence stays at the noise floor). On the reference box on 19 December 2026, one stream: 44.1 tokens/s greedy
+and 41.8 with Mistral's sampling, against 29.4 and 27.9 for the stock engine. Work in progress, not yet a lane.
+
+<p align="center"><picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/img/nano-engine-still.svg"><img src="docs/img/nano-engine.svg" width="720" alt="Bar chart, one stream on one DGX Spark, Mistral 5 Nano with multi-token prediction: greedy, the stock engine 29.4 tokens per second and Alzeo's engine 44.1; with Mistral's sampling, 27.9 and 41.8. Lossless, no quantization added, measured on 19 December 2026."></picture></p>
 
 ## Coming next
 
