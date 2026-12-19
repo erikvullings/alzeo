@@ -85,10 +85,13 @@ GitHub: to trust GitHub alone, run `curl -fsSL https://raw.githubusercontent.com
 checkpoint exactly as published, and every activation keeps its original precision. The speed comes from kernels
 written for the GB10 chip and from multi-token prediction, whose drafts the full model checks before a token is
 kept, so the answers stay the model's own. Every change is proven token by token against the original engine (its
-KL divergence stays at the noise floor). On the reference box on 19 December 2026, one stream: 44.1 tokens/s greedy
-and 41.8 with Mistral's sampling, against 29.4 and 27.9 for the stock engine. Work in progress, not yet a lane.
+KL divergence stays at the noise floor). On the reference box on 19 December 2026, one stream, multi-token prediction of
+depth 2 (MTP 2) on both engines: 44.1 tokens/s greedy and 41.8 with Mistral's sampling (temperature 1), against
+29.4 and 27.9 for the stock engine. Work in progress, not yet a lane.
 
-<p align="center"><picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/img/nano-engine-still.svg"><img src="docs/img/nano-engine.svg" width="720" alt="Bar chart, one stream on one DGX Spark, Mistral 5 Nano with multi-token prediction: greedy, the stock engine 29.4 tokens per second and Alzeo's engine 44.1; with Mistral's sampling, 27.9 and 41.8. Lossless, no quantization added, measured on 19 December 2026."></picture></p>
+<p align="center"><picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/img/nano-engine-still.svg"><img src="docs/img/nano-engine.svg" width="720" alt="Bar chart, one stream on one DGX Spark, Mistral 5 Nano with multi-token prediction of depth 2 on both engines: greedy, the stock engine 29.4 tokens per second and Alzeo's engine 44.1; with Mistral's sampling, 27.9 and 41.8. Lossless, no quantization added, measured on 19 December 2026."></picture></p>
+
+<p align="center"><picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/img/nano-kernels-still.svg"><img src="docs/img/nano-kernels.svg" width="720" alt="What makes it fast, every piece of it lossless: Alzeo BF16 GEMV, Alzeo MXFP8 W8A8 GEMV, Alzeo lossless compressed GEMV, Alzeo GDP prefill, Alzeo 3-token MTP plans, Alzeo exact router, fused MTP draft graph, frequent-token drafts."></picture></p>
 
 ## Coming next
 
