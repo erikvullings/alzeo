@@ -81,17 +81,57 @@ GitHub: to trust GitHub alone, run `curl -fsSL https://raw.githubusercontent.com
 
 ## Now building
 
-**A lossless engine for Mistral 5 Nano on the DGX Spark. No quantization added:** the weights are Mistral's
-checkpoint exactly as published, and every activation keeps its original precision. The speed comes from kernels
-written for the GB10 chip and from multi-token prediction, whose drafts the full model checks before a token is
-kept, so the answers stay the model's own. Every change is proven token by token against the original engine (its
-KL divergence stays at the noise floor). On the reference box on 19 December 2026, one stream, multi-token prediction of
-depth 2 (MTP 2) on both engines: 44.1 tokens/s greedy and 41.8 with Mistral's sampling (temperature 1), against
-29.4 and 27.9 for the stock engine. Work in progress, not yet a lane.
+**Mistral 5 Nano on one DGX Spark (GB10) · 47.79 tokens/s decoding, 45.69 tokens/s end to end.**
+
+Measured 20 December 2026 at 21:10 CET (UTC+1). This is an experimental engine, still under quality review.
+
+| Single stream, temperature 1 | Median decode (tokens/s) |
+|---|---:|
+| Code | 51.43 |
+| French prose | 43.23 |
+| English prose | 42.79 |
+| Summarization | 45.16 |
+| Math | 52.63 |
+| Tool calling | 53.88 |
+
+Each pass averages the six tasks. The three passes scored **47.51, 47.79 and 48.99** tokens/s.
+The headline is the median of those passes. Each table row is the median for that task.
+End-to-end throughput includes the wait for the first token. The 18 responses totaled 9,216 tokens,
+including reasoning. We used high reasoning effort, a 512-token output limit, `top_p=1`,
+`min_p=0.005` and a 2,000 MHz GPU clock cap. The Alzeo v20 baseline measured 42.66 tokens/s
+in the same session.
+
+**What makes it fast**
+
+- `gemv_compresse_noyau` reads losslessly packed BF16 weights for the GDP projections and
+  output head. `gemv_mxfp8_noyau` handles small MXFP8 matrix-vector products on GB10.
+- `_compact` collects the indices and values of nonzero BF16 expert activations. On small
+  batches, `_sparse_w2` skips MXFP4 weight reads for zero activations. All selected
+  experts still contribute. The extra weight layout costs about 23 GiB of unified memory.
+- Multi-token prediction (MTP) samples two draft tokens at a time. Only the draft uses a separate
+  NVFP4 head over 32,768 frequent tokens. The full model checks proposals over its entire
+  vocabulary using standard rejection sampling. This run averaged 1.936 output tokens per cycle.
+
+**Lossless is the goal.** The target keeps the checkpoint precision. All 10 functional checks
+passed. In a separate target-only decode check across 16,368 positions, mean KL divergence
+was 0.003491 against the reference, compared with 0.003528 between reference runs.
+At 21:22 CET the same day, mean prefill KL was 0.003531 with one request in flight and
+0.003570 with eight. With one request, average negative log-likelihood rose by 0.00164
+relative to the repeat-run control (paired 95% interval +0.00053 to +0.00280).
+That difference needs investigation. Task accuracy is still unverified.
+
+We also scanned all 58,720,256 intermediate channels in the target's routed experts.
+**2.17%** have an exactly zero output column. This build keeps those channels and skips
+work dynamically when an activation is zero.
+
+<details>
+<summary>Earlier comparison with the stock engine and kernel overview · 19 December 2026</summary>
 
 <p align="center"><picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/img/nano-engine-still.svg"><img src="docs/img/nano-engine.svg" width="720" alt="Bar chart, one stream on one DGX Spark, Mistral 5 Nano with multi-token prediction of depth 2 on both engines: greedy, the stock engine 29.4 tokens per second and Alzeo's engine 44.1; with Mistral's sampling, 27.9 and 41.8. Lossless, no quantization added, measured on 19 December 2026."></picture></p>
 
 <p align="center"><picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/img/nano-kernels-still.svg"><img src="docs/img/nano-kernels.svg" width="720" alt="What makes it fast, every piece of it lossless: Alzeo BF16 GEMV, Alzeo MXFP8 W8A8 GEMV, Alzeo lossless compressed GEMV, Alzeo GDP prefill, Alzeo 3-token MTP plans, Alzeo exact router, fused MTP draft graph, frequent-token drafts."></picture></p>
+
+</details>
 
 ## Coming next
 
