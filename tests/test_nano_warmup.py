@@ -85,6 +85,67 @@ class Prefix(unittest.TestCase):
         )
         self.assertNotIn("hidden", str(result))
 
+    def test_manual_warmup_checks_the_model_before_reading_any_project_file(self):
+        with (
+            patch.object(warm, "Local") as local,
+            patch.object(Path, "read_text", return_value="example-only"),
+            patch.object(warm, "project_input") as project,
+            patch.object(warm, "collect") as collect,
+            patch.object(warm.time, "sleep", side_effect=AssertionError),
+            patch.object(sys, "stdout", io.StringIO()),
+        ):
+            local.return_value.ready.return_value = False
+            self.assertNotEqual(warm.main(30000, Path("/work/project")), 0)
+            project.assert_not_called()
+            collect.assert_not_called()
+            local.return_value.warm.assert_not_called()
+
+    def test_manual_warmup_only_opens_the_requested_client_and_pairs_its_turns(self):
+        root = Path("/work/project")
+        ready = threading.Barrier(2, timeout=5)
+
+        def fake(client, variant, *, scope):
+            self.assertEqual((client, scope), ("opencode", b"fixture"))
+            ready.wait()
+            return request(variant)
+
+        with (
+            patch.object(warm, "Local") as local,
+            patch.object(Path, "read_text", return_value="example-only"),
+            patch.object(warm, "project_input", return_value=b"fixture") as project,
+            patch.object(warm, "collect", side_effect=fake),
+            patch.object(sys, "stdout", io.StringIO()),
+        ):
+            local.return_value.ready.return_value = True
+            local.return_value.warm.return_value = 4200
+            self.assertEqual(warm.main(30000, root, client="opencode"), 0)
+            project.assert_called_once_with("opencode", root, include_home_path=False)
+            local.return_value.warm.assert_called_once_with(
+                "opencode", (request("first"), request("second"))
+            )
+            local.return_value.warm.return_value = 0
+            self.assertNotEqual(warm.main(30000, root, client="opencode"), 0)
+
+    def test_automatic_warmup_keeps_waiting_and_skips_a_missing_client(self):
+        def fake(client, variant, *, scope):
+            self.assertIsNone(scope)
+            return request(variant) if client == "opencode" else None
+
+        with (
+            patch.object(warm, "Local") as local,
+            patch.object(Path, "read_text", return_value="example-only"),
+            patch.object(warm, "collect", side_effect=fake),
+            patch.object(warm.time, "sleep") as pause,
+            patch.object(sys, "stdout", io.StringIO()),
+        ):
+            local.return_value.ready.side_effect = (False, True)
+            local.return_value.warm.return_value = 1400
+            self.assertEqual(warm.main(30000), 0)
+            pause.assert_called_once_with(2)
+            local.return_value.warm.assert_called_once_with(
+                "opencode", (request("first"), request("second"))
+            )
+
     def test_default_captures_have_no_host_state(self):
         fake = subprocess.CompletedProcess([], 0, b'{"ok":1}')
         with (
@@ -142,7 +203,12 @@ class Prefix(unittest.TestCase):
             ).split()[:2],
         )
         expected = profile["provider"](
-            "http://127.0.0.1:32123/v1", "unused", ctx, out, label(model, "1048576"), "2"
+            "http://127.0.0.1:32123/v1",
+            "unused",
+            ctx,
+            out,
+            label(model, "1048576"),
+            "2",
         )
         expected["options"]["apiKey"] = "only-a-probe"
         self.assertEqual(config["provider"], {model: expected})

@@ -48,16 +48,20 @@ that client is skipped. Read the recorded prefix sizes with
 `journalctl -u qwen38-mistral-5-nano -g 'Nano .*prefix|Nano .*warmup|Nano .*capture'`.
 A different client version, tool list, path or template can shorten the actual cache hit.
 
-**Optional, one project at a time.** To include the path and the top-level `AGENTS.md` and
-`CLAUDE.md` of a trusted project, run this once while Nano is up. Use the engine port
-(default 30000). This sends the prepared instructions to the local engine and leaves their
-prefix in memory until eviction or shutdown. Only do this on a box you trust.
+**Optional, one project at a time.** For a faster first turn in a trusted project, warm just
+the client you use. This sends the project path and its top-level instructions to the local
+engine. The prefix stays in memory until eviction or shutdown. Use the engine port
+(default 30000). The command checks that Nano is ready before reading the project.
 
 ```bash
-python3 -IB ~/.config/qwen38/nano-warmup.py 30000 --project "$PWD"
+# OpenCode, including the Agent tab. Read AGENTS.md only.
+python3 -IB ~/.config/qwen38/nano-warmup.py 30000 --client opencode --project "$PWD"
+
+# claude-local. Read CLAUDE.md only.
+python3 -IB ~/.config/qwen38/nano-warmup.py 30000 --client claude --project "$PWD"
 ```
 
-Run this from the project root. Both clients mention Git in their system prompts. If
+Run from the project root. Omit `--client` to warm both clients. Both clients mention Git in their system prompts. If
 `.git` is a directory or a regular file, the isolated copy gets an empty repository.
 The probe never reads your Git metadata, branch name, history or working tree changes.
 

@@ -12,6 +12,7 @@ import shutil
 import stat
 import subprocess
 import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 MODEL = "mistral-5-nano"
@@ -339,8 +340,37 @@ class Local:
         return used
 
 
-def main(port, project=None, *, include_home_path=False):
+def capture_pair(client, scope, *, parallel):
+    if parallel:
+        # A manual warmup is on the user's critical path. The two captures
+        # have separate namespaces, empty homes and local listeners.
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            jobs = [
+                pool.submit(collect, client, variant, scope=scope)
+                for variant in ("first", "second")
+            ]
+            return tuple(job.result() for job in jobs)
+    # During service startup, use less memory while the weights load.
+    first = collect(client, "first", scope=scope)
+    return first, first and collect(client, "second", scope=scope)
+
+
+def main(port, project=None, *, include_home_path=False, client=None):
     started = time.monotonic()
+    manual = project is not None or client is not None
+    clients = (client,) if client else ("opencode", "claude")
+    try:
+        key = (ROOT / "api-key").read_text().partition("\n")[0].strip()
+        local = Local(port, key)
+    except (OSError, ValueError):
+        print("Nano warmup skipped. Check the local port and API key.", flush=True)
+        return int(manual)
+    if manual and not local.ready():
+        print(
+            "Nano is not ready. Load Nano before warming a project or client.",
+            flush=True,
+        )
+        return 1
     samples = {}
     failures = (
         OSError,
@@ -352,38 +382,36 @@ def main(port, project=None, *, include_home_path=False):
         subprocess.SubprocessError,
         http.client.HTTPException,
     )
-    for client in ("opencode", "claude"):
+    for app in clients:
         try:
-            scope = project_input(client, project, include_home_path=include_home_path)
-            first = collect(client, "first", scope=scope)
-            if first:
-                second = collect(client, "second", scope=scope)
-                if second:
-                    samples[client] = (first, second)
+            scope = project_input(app, project, include_home_path=include_home_path)
+            pair = capture_pair(app, scope, parallel=manual)
+            if all(pair):
+                samples[app] = pair
         except failures:
-            print("Nano isolated capture unavailable for", client, flush=True)
+            print("Nano isolated capture unavailable for", app, flush=True)
     if not samples:
         print("Nano warmup skipped. Isolated local clients unavailable.", flush=True)
-        return
-    key = (ROOT / "api-key").read_text().splitlines()[0].strip()
-    local = Local(port, key)
-    while time.monotonic() - started < 3500:
-        if local.ready():
-            break
-        time.sleep(2)
-    else:
-        print("Nano warmup timed out waiting for the server.", flush=True)
-        return
-    for client, pair in samples.items():
+        return int(manual)
+    if not manual:
+        while not local.ready():
+            if time.monotonic() - started >= 3500:
+                print("Nano warmup timed out waiting for the server.", flush=True)
+                return 0
+            time.sleep(2)
+    warmed = False
+    for app, pair in samples.items():
         try:
             before = time.monotonic()
-            count = local.warm(client, pair)
+            count = local.warm(app, pair)
+            warmed |= count > 0
             print(
-                f"Nano {client} common prefix {count} tokens in {time.monotonic() - before:.2f} s",
+                f"Nano {app} common prefix {count} tokens in {time.monotonic() - before:.2f} s",
                 flush=True,
             )
         except failures:
-            print("Nano warmup unavailable for", client, flush=True)
+            print("Nano warmup unavailable for", app, flush=True)
+    return int(manual and not warmed)
 
 
 if __name__ == "__main__":
@@ -399,7 +427,21 @@ if __name__ == "__main__":
         action="store_true",
         help="With --project, include the /home/USER path in Claude's local prompt. No home files are mounted.",
     )
+    parser.add_argument(
+        "--client",
+        choices=("opencode", "claude"),
+        help="Warm just this client on a running Nano engine.",
+    )
     args = parser.parse_args()
     if args.include_home_path and args.project is None:
         parser.error("--include-home-path requires --project")
-    main(args.port, args.project, include_home_path=args.include_home_path)
+    if args.include_home_path and args.client == "opencode":
+        parser.error("--include-home-path only applies to Claude")
+    raise SystemExit(
+        main(
+            args.port,
+            args.project,
+            include_home_path=args.include_home_path,
+            client=args.client,
+        )
+    )
