@@ -7,9 +7,10 @@
 - [Weights](#weight-layouts). Reversing the layouts recovered all 50,918,326,272 values
   and 1,500,413,952 scales we checked. The checkpoint already contains MXFP4 weights.
   Both engines use an FP8 KV cache.
-- [Next-token probabilities](#numerical-agreement). The initial comparison passed 8 of 10
-  checks. The two KL upper bounds exceeded the limits. This matters even when a top
-  choice agrees. The [capability tests](#capability-tasks) measure answers separately.
+- [Next-token probabilities](#numerical-agreement). The first 80 excerpts passed 8 of 10
+  checks, missing both KL limits. A [follow-up on 320 fresh excerpts](#independent-replication-results-21-december-2026)
+  and the [combined study](#including-the-initial-study) both passed 10 of 10 using the same
+  margins. The [capability tests](#capability-tasks) measure answers separately.
 - [Speed](#decode-speed). On one GB10 at temperature 1, the median of three single-stream
   six-task averages was 29.49 tok/s for stock and 60.68 for Alzeo. A second start
   gave 29.35 and 58.95. At [32 streams](#aggregate-output-time-to-first-token-and-pauses) we count total output
@@ -32,7 +33,7 @@ Both use [the same checkpoint and tokenizer](../lanes/mistral-5-nano.sha256).
 
 **The first study failed on both KL bounds.** The original rule required all ten numerical
 checks and all eight capability checks. After seeing that outcome we defined one
-[replication](#independent-replication-plan) with the same margins. It must pass both
+[replication](#independent-replication-plan) with the same margins. We required it to pass both
 on fresh data and with the original study included. The eight capability checks still apply.
 Any unresolved target weight change beyond stock, invalid speculation, corruption,
 crash or model-serving safety regression also blocks a release. A failed gate stays in the record. A corrected build
@@ -393,7 +394,7 @@ The target test input replaces each zero weight with 0.00001 before applying min
 
 ## Numerical agreement
 
-We compare both engines to one stock MTP3 run. We repeat stock and Alzeo twice each from
+In each panel we compare both engines to one stock MTP3 run. We repeat stock and Alzeo twice each from
 fresh starts. Stock versus itself measures ordinary variation at the same verification shape.
 Each run replays the same prefixes and retains either four tokens per step or a repeating
 1, 2, 3, 4 tokens after the first token. Forced replay checks target calculations and restoration
@@ -404,8 +405,8 @@ For these numerical replays, both servers use the same GPU memory utilization se
 not impose a Docker swap limit. This differs from the throughput benchmark and the lane.
 We exclude all replay durations from the speed tables.
 
-Each policy covers 80 excerpts of 512 tokens, with a 256-token prefix and 161 scored positions
-per excerpt. The ten groups have eight excerpts each. Five come from
+In the initial study each policy covers 80 excerpts of 512 tokens, with a 256-token prefix and
+161 scored positions per excerpt. The ten groups have eight excerpts each. Five come from
 [OPUS Books](https://huggingface.co/datasets/Helsinki-NLP/opus_books/tree/1f9f6191d0e91a3c539c2595e2fe48fc1420de9b) in German, French, Spanish, Italian and English.
 The others cover math, Python, general knowledge, instructions and synthetic tool messages.
 The token manifest has SHA-256
@@ -414,8 +415,9 @@ These excerpts exclude the tuning passages. Some examples also occur in the capa
 so the two evaluations are not independent replications.
 
 For each measure, average over positions, then restarts. Subtract the repeated stock value
-from Alzeo's value on the same excerpt. For **each** policy the one-sided 95% upper bound
-on this excess must fall strictly below the limit.
+from Alzeo's value on the same excerpt. For **each** policy the one-sided upper bound
+on this excess must fall strictly below the limit. We use 95% for the initial and combined
+analyses and 97.5% for the new excerpts alone.
 
 | Measure | Upper limit on the excess |
 | --- | ---: |
@@ -475,16 +477,7 @@ over stock on this schedule. With four tokens retained throughout, the correspon
 difference is 0.0001390. Two restarts per engine give limited information about variation
 across starts.
 
-In the table below each cell gives **stock / Alzeo**. After filtering, even a small change
-near the cutoff can alter the set of eligible tokens. The next columns show how often this
-happened, how much reference probability disappeared, how much test probability landed on
-newly eligible tokens and the Jensen-Shannon divergence in nats.
-
-| Retained | Top-1 match | Set changed | Removed mass | Added mass | JS divergence |
-| --- | ---: | ---: | ---: | ---: | ---: |
-| 4 | 97.714% / 97.974% | 38.517% / 38.890% | 0.117% / 0.121% | 0.106% / 0.115% | 0.0014249 / 0.0015573 |
-| 1, 2, 3, 4 | 97.768% / 97.842% | 38.995% / 38.894% | 0.117% / 0.119% | 0.107% / 0.107% | 0.0014347 / 0.0014830 |
-
+See [variation across panels](#variation-across-panels) for top choices and sampling after filtering.
 With four tokens retained, 522 of 25,760 top choices differed on Alzeo and 589 on stock.
 At those positions the median reference gap between the top two logits was 0.0546 on the
 Alzeo disagreements and 0.0528 on the stock disagreements. Agreement on the single highest
@@ -536,6 +529,78 @@ seed 512731 for the new panels and 512732 for the combined analysis. Each excerp
 the same weight. The combined result depends on both studies. This follow-up was chosen
 after observing the first result and gives no overall false-positive guarantee across
 attempts. The initial result stays in the record.
+
+### Independent replication results, 21 December 2026
+
+**All ten checks passed on the 320 new excerpts.** Both KL intervals include zero.
+The upper bounds are 0.0002576 for full blocks and 0.0003408 for partial blocks,
+below the 0.00050 margin. This covers 51,520 scored positions per schedule and start,
+split equally between the two panels.
+
+| Retained | Metric | Stock | Alzeo | Difference | Two-sided 95% interval | Upper 97.5% | Result |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | --- |
+| 4 | KL | 0.0031445 | 0.0031917 | 0.0000472 | -0.0001663 to 0.0002576 | 0.0002576 | Pass |
+| 4 | NLL change | 0.0008496 | 0.0007898 | -0.0000597 | -0.0006873 to 0.0005651 | 0.0005651 | Pass |
+| 4 | TV | 0.0167827 | 0.0169455 | 0.0001628 | 0.0000051 to 0.0003186 | 0.0003186 | Pass |
+| 4 | TV after min-p | 0.0169994 | 0.0171617 | 0.0001624 | 0.0000000 to 0.0003237 | 0.0003237 | Pass |
+| 4 | Top-1 mismatch | 0.0216712 | 0.0218071 | 0.0001359 | -0.0007667 to 0.0010190 | 0.0010190 | Pass |
+| 1, 2, 3, 4 | KL | 0.0033143 | 0.0033121 | -0.0000022 | -0.0003474 to 0.0003408 | 0.0003408 | Pass |
+| 1, 2, 3, 4 | NLL change | 0.0005026 | 0.0010225 | 0.0005199 | -0.0001444 to 0.0011720 | 0.0011720 | Pass |
+| 1, 2, 3, 4 | TV | 0.0167916 | 0.0168988 | 0.0001072 | -0.0000798 to 0.0002881 | 0.0002881 | Pass |
+| 1, 2, 3, 4 | TV after min-p | 0.0170009 | 0.0171160 | 0.0001151 | -0.0000749 to 0.0002980 | 0.0002980 | Pass |
+| 1, 2, 3, 4 | Top-1 mismatch | 0.0221467 | 0.0222826 | 0.0001359 | -0.0007764 to 0.0010481 | 0.0010481 | Pass |
+
+### Including the initial study
+
+**All ten checks passed on the 400 excerpts together.** Each schedule covers 64,400
+positions per repetition. Some small differences point in the same direction. For
+instance, with four tokens retained, total variation before filtering increased by
+0.0002350 on average. Its 95% interval excludes zero and its upper bound stays below
+the 0.0015 margin. The evidence supports agreement within these limits on this sample.
+The two engines can still choose different tokens.
+
+| Retained | Metric | Stock | Alzeo | Difference | Two-sided 95% interval | Upper 95% | Result |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | --- |
+| 4 | KL | 0.0031204 | 0.0032415 | 0.0001212 | -0.0000593 to 0.0002981 | 0.0002703 | Pass |
+| 4 | NLL change | 0.0005010 | 0.0005587 | 0.0000577 | -0.0004914 to 0.0006058 | 0.0005204 | Pass |
+| 4 | TV | 0.0167249 | 0.0169599 | 0.0002350 | 0.0000926 to 0.0003783 | 0.0003554 | Pass |
+| 4 | TV after min-p | 0.0169346 | 0.0171699 | 0.0002354 | 0.0000890 to 0.0003819 | 0.0003586 | Pass |
+| 4 | Top-1 mismatch | 0.0219099 | 0.0214984 | -0.0004115 | -0.0012034 to 0.0003727 | 0.0002484 | Pass |
+| 1, 2, 3, 4 | KL | 0.0032498 | 0.0032989 | 0.0000491 | -0.0002326 to 0.0003349 | 0.0002882 | Pass |
+| 1, 2, 3, 4 | NLL change | 0.0004463 | 0.0006660 | 0.0002197 | -0.0003638 to 0.0007789 | 0.0006899 | Pass |
+| 1, 2, 3, 4 | TV | 0.0167789 | 0.0168826 | 0.0001037 | -0.0000568 to 0.0002634 | 0.0002384 | Pass |
+| 1, 2, 3, 4 | TV after min-p | 0.0169819 | 0.0170945 | 0.0001126 | -0.0000501 to 0.0002750 | 0.0002496 | Pass |
+| 1, 2, 3, 4 | Top-1 mismatch | 0.0221817 | 0.0221429 | -0.0000388 | -0.0008387 to 0.0007609 | 0.0006289 | Pass |
+
+### Variation across panels
+
+Each cell gives **stock / Alzeo**, both measured against the panel's own stock anchor.
+Top-1 compares which token ranks first. After min-p filtering, even a small change near
+the cutoff can change which tokens qualify. We report how often that set changed, the
+probability of excluded tokens under the reference, the probability of newly eligible
+tokens under the test run and the Jensen-Shannon divergence in nats.
+
+| Panel | Retained | KL | Top-1 match | Set changed | Removed mass | Added mass | JS divergence |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Initial | 4 | 0.0030238 / 0.0034410 | 97.714% / 97.974% | 38.517% / 38.890% | 0.117% / 0.121% | 0.106% / 0.115% | 0.0014249 / 0.0015573 |
+| Initial | 1, 2, 3, 4 | 0.0029920 / 0.0032464 | 97.768% / 97.842% | 38.995% / 38.894% | 0.117% / 0.119% | 0.107% / 0.107% | 0.0014347 / 0.0014830 |
+| A | 4 | 0.0029962 / 0.0030933 | 97.968% / 97.931% | 39.043% / 39.233% | 0.112% / 0.113% | 0.115% / 0.115% | 0.0014293 / 0.0014489 |
+| A | 1, 2, 3, 4 | 0.0031042 / 0.0030263 | 97.910% / 97.904% | 39.066% / 39.059% | 0.112% / 0.110% | 0.112% / 0.118% | 0.0014261 / 0.0014414 |
+| B | 4 | 0.0032928 / 0.0032900 | 97.698% / 97.708% | 39.849% / 40.052% | 0.117% / 0.120% | 0.113% / 0.114% | 0.0015074 / 0.0015190 |
+| B | 1, 2, 3, 4 | 0.0035243 / 0.0035978 | 97.661% / 97.640% | 39.722% / 39.986% | 0.122% / 0.123% | 0.113% / 0.115% | 0.0015316 / 0.0015304 |
+
+The token manifests have SHA-256 `6f16d060d769c9cfed28f94e13ce5760820971bbe6c3a00feb294366b74a0302`
+for A and `4609c62f14c60ed8aa84aaf6baf63ad9dbad20653c5c19e7de137b7e7df328b5` for B.
+To check the reported arithmetic for all three analyses, use both result files.
+Expect exit status 1 because the initial study failed. The JSON report gives separate
+decisions under `initial`, `independent` and `combined`.
+
+```bash
+python3 -I bench/check-nano-target.py nano-target-v1.json \
+  --sha256 492a886493127260298c138f3b9544af9cf77d514b4d2650dcd89d93c297907b \
+  --replication nano-target-replication.json \
+  --replication-sha256 146399a7dff333bf9521f1bd7e84f8832a5f4ed77cb5570d3b703bf17ef4bef0
+```
 
 ### Simultaneous verification, 21 December 2026
 
