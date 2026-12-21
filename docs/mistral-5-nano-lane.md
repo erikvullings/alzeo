@@ -82,7 +82,9 @@ license's group revenue threshold.
 
 ## Repeat the speed and latency measurements
 
-[The benchmark client](../tools/nano-bench.py) uses Python 3.11 or newer and the standard
+See the [quality protocol](mistral-5-nano-evidence.md) for the numerical and task checks.
+
+[The benchmark client](../bench/bench-nano.py) uses Python 3.11 or newer and the standard
 library. It checks all 492 request bodies before starting. The summary task uses the first
 6,000 characters of *C.D. Vista Hermosa*, article 4063376 from
 [English Wikipedia, November 2023](https://huggingface.co/datasets/wikimedia/wikipedia).
@@ -94,8 +96,8 @@ finish, close other clients and use the same power and clock settings for both r
 From the repository root, with the default engine port and the key of the installing user, run
 
 ```bash
-python3 -I tools/nano-bench.py --fetch-article
-python3 -I tools/nano-bench.py --fetch-article --run nano.jsonl --metrics \
+python3 -I bench/bench-nano.py --fetch-article
+python3 -I bench/bench-nano.py --fetch-article --run nano.jsonl --metrics \
   --port 30000 --key-file "$HOME/.config/qwen38/api-key"
 ```
 

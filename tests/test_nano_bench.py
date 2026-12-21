@@ -13,9 +13,9 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 from unittest.mock import patch
 
-TOOLS = Path(__file__).resolve().parents[1] / "tools"
-BENCH = runpy.run_path(str(TOOLS / "nano-bench.py"))
-TASKS = json.loads((TOOLS / "nano-tasks.json").read_bytes())
+BENCH_DIR = Path(__file__).resolve().parents[1] / "bench"
+BENCH = runpy.run_path(str(BENCH_DIR / "bench-nano.py"))
+TASKS = json.loads((BENCH_DIR / "nano-tasks.json").read_bytes())
 
 
 def events(cached=0, ids=(22, 23), finish="stop"):
