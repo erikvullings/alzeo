@@ -1,5 +1,36 @@
 # Changelog
 
+## v1.70.0 (2026-12-22): the Mistral 5 Nano lane enters beta on a single 128 GB Spark
+
+Mistral 5 Nano takes text and images, calls tools and serves up to 32 requests at a time.
+Open **Now** or **Lanes**, choose **Mistral 5 Nano**, then pick a window per request and a
+memory budget for all requests together. Changing the budget lets you leave room for other
+applications without shortening every conversation. Reloading clears the prefix cache.
+[Load Nano](docs/mistral-5-nano-lane.md) · [Check the measurements](docs/mistral-5-nano-evidence.md)
+
+- A normal update on a 128 GB box adds the lane. The first Load builds the runtime and checks
+  eight checkpoint files. Allow 99 GB for a fresh build and download. The cockpit accounts
+  for files already in Nano's cache and shows the space needed on Docker's disk. It asks
+  before stopping another GPU lane, including OvisOCR3. Start at boot is a separate choice.
+- OpenCode and claude-local follow the selected window. OpenCode 2.5.1 can keep more of a
+  long conversation before summarizing it. The optional warmup uses an empty working
+  directory. Reading a project's instructions requires an explicit command.
+- Alzeo GB10 Engine builds on Mistral's vLLM fork. Our Nano kernels and speculative decoding
+  changes ship as a pinned binary package. The model comes separately from Mistral AI,
+  with the original MXFP4 weights. The cockpit identifies the package separately from the
+  vLLM version reported by the API.
+- On the reference GB10, stock and Alzeo reached 29.49 and 60.68 tok/s on the six-task
+  single-stream test at temperature 1. With up to 32 concurrent requests, total throughput
+  reached 223.93 and 325.58 tok/s. The [offline checker](bench/check-nano-speed.py)
+  recalculates the rankings, including a column for the selected package.
+- The [first numerical study](docs/mistral-5-nano-evidence.md#initial-study-21-december-2026)
+  missed both KL bounds. A follow-up passed all ten checks on fresh excerpts and all ten
+  with the first study included. The measurements do not establish identical outputs.
+
+Updates can restart the cockpit and proxy to pick up changed code. Finish active requests
+before updating. A running model can keep its previous settings until its next Load.
+Thanks to [Kirill Morozov](https://github.com/hasso5703/alzeo/pull/101) for the initial lane integration.
+
 ## v1.69.0 (2026-12-17): BETA, the DeepSeek V4.1 Flash 1214 lane: DeepSeek's mixture of experts on one DGX Spark, images and 524,288 tokens
 
 A lane of its own, in beta, never a box's default: DeepSeek's DeepSeek-V4.1-Flash-1214 (MIT) in Baekpica's hVQ pack for
