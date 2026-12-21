@@ -153,8 +153,14 @@ function renderRack(){
     } else b.boot.hidden = true;
     // facts: the engine it runs, then what this lane costs, measured on this box
     clear(b.line);
-    const fact = (k, v) => { const sp = el('span'); sp.append(k + ' '); sp.append(el('b', null, v)); b.line.append(sp); };
-    if (engineLabel(unit)) fact('engine', engineLabel(unit));
+    const figures = el('div', 'figures'), label = engineLabel(unit);
+    if (label){
+      const engine = el('span', 'build');
+      engine.append(el('i', null, 'engine '), el('b', null, label));
+      b.line.append(engine);
+    }
+    b.line.append(figures);
+    const fact = (k, v) => { const sp = el('span'); sp.append(k + ' '); sp.append(el('b', null, v)); figures.append(sp); };
     if (e) fact('boot', fmtMin(bootSeconds(unit)));
     const pool = e ? lanePool(unit, e) : null;
     if (pool) fact('KV pool', fmtK(pool));

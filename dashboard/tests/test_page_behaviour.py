@@ -3223,6 +3223,22 @@ class TheNewLaneOpensBothViews(unittest.TestCase):
         self.assertEqual(r["pills"], mine + mine)
         self.assertEqual(r["fresh"], 2, "the art is the Qwen4 lane's alone")
 
+    def test_phone_keeps_the_engine_build_separate_from_runtime_figures(self):
+        r = run(self, r"""
+        const unit = MISTRAL_5_NANO_UNIT;
+        feed({config: CONFIG, units: UNITS, engine_table: {table: {
+            [unit]: {engine:'vLLM', label:'vLLM Alzeo 12345678', pinned:true}}},
+            lifecycle: life({[unit]:eng('ready', {target:'mistral-5-nano', elapsed:104, pools:{last:4765880}})})});
+        const line = BAYS.get(unit).line;
+        report({label:line.querySelector('.build').textContent, figures:line.querySelector('.figures').textContent});
+        """)
+        self.assertEqual(r["label"], "engine vLLM Alzeo 12345678")
+        self.assertIn("KV pool 4.77M", r["figures"])
+        phone = {s: d.replace(" ", "") for s, m, d in css_rules() if "max-width:720px" in "".join(m)}
+        self.assertIn("grid-area:4/1/5/4", phone[".bay .facts-line .figures"])
+        self.assertIn("grid-area:5/1/6/3", phone[".bay .facts-line .build"])
+        self.assertIn("grid-row:5", phone[".bay .foot .act"])
+
     def test_its_art_is_the_crystal_one_made_for_qwen4(self):
         ROOT = pathlib.Path(__file__).resolve().parent.parent
         css = (ROOT / "static" / "css" / "cockpit.css").read_text()

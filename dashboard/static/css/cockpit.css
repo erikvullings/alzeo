@@ -792,7 +792,9 @@ button.bay:hover{border-color:var(--surface-border-hover); background:var(--surf
 .bay .facts-line, .bay .bootbar{grid-area:4 / 1 / 5 / 3; align-self:center; min-width:0; font-size:var(--t-12); line-height:21px; color:var(--fg-3); white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
 .bay .facts-line{display:flex; gap:var(--s-3)}
 .bay .facts-line span{flex:none}
-.bay .facts-line span:first-child{order:9; flex:0 1 auto; min-width:0; overflow:hidden; text-overflow:ellipsis}   /* the engine, the longest, after the short figures: it is what is cut */
+.bay .facts-line .figures{display:contents}
+.bay .facts-line .build{order:9; flex:0 1 auto; min-width:0; overflow:hidden; text-overflow:ellipsis}
+.bay .build i{font-style:normal}
 .bay .facts-line b{color:var(--fg-2); font-weight:500}
 /* a boot's words take the costs' place, and its bar the card's foot: the card grew by 26 px under the ones of its row */
 .bay .bootbar:not([hidden]) ~ .facts-line{visibility:hidden}
@@ -1403,6 +1405,15 @@ body.agentmax .view{animation:none}
   #now-timeline{height:96px; overflow-y:auto; scrollbar-width:thin}
   #now-timeline li{flex:none}
   .rack{grid-template-columns:minmax(0,1fr)}
+  /* Keep the build and the action readable as the box reports pool size and uptime. */
+  .bay:not(.soon){height:139px; grid-template-rows:21px 19px 18px 21px 21px}
+  .bay .facts-line{display:contents}
+  .bay .facts-line .figures{display:flex; grid-area:4 / 1 / 5 / 4; gap:var(--s-2)}
+  .bay .figures span{min-width:0; flex:0 1 auto; overflow:hidden; text-overflow:ellipsis}
+  .bay .facts-line .build{grid-area:5 / 1 / 6 / 3}
+  .bay .build i{display:none}
+  .bay .foot .act{grid-row:5}
+  .bay .bootbar{grid-area:4 / 1 / 6 / 3}
   .vitals{grid-template-columns:repeat(2, minmax(0,1fr))}
   .vital:nth-child(odd){border-left:0}
   .vital:nth-child(n+3){border-top:1px solid var(--rule-1)}
