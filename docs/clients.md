@@ -235,11 +235,13 @@ with a 400 `context_too_long` (`code: context_length_exceeded`, the code
 opencode compacts on), whose message names the count, the limit and the pool;
 while a flash lane serves at its 262K window (Flash-Next, or FP4-Local without its 1M option), the limit is also held under its one-prompt
 ceiling (`FLASH_PROMPT_CEILING_TOKENS`, 250,000 by default), which keeps a long
-flash prefill off the memory edge. The engine itself refuses a request whose
-prompt plus `max_tokens` passes its window (262,144 tokens on most lanes;
-1,010,000 on the 27B in 1M mode; 1,048,576 on Super VL, Ornith, and FP4-Local
-with its 1M option, Inkling 2 Mini, Qwen4 35B-A3B and Mistral 5 Nano; 524,288 on the two TensorFold lanes; 131,072 on the
-Liquid AI LFM2.5 24B-A2B lane). A 413 means a body over `MAX_BODY_BYTES` (256 MiB), refused before a
+flash prefill off the memory edge.
+
+The prompt and reply share the model's window. Nano uses the window selected at load, from
+131,072 to 1,048,576 tokens. Most other lanes use 262,144 tokens. The 27B in 1M mode has
+1,010,000. Super VL, Ornith, FP4-Local with its 1M option, Inkling 2 Mini and Qwen4 35B-A3B
+support 1,048,576. The limit is 524,288 on the two TensorFold lanes and 131,072 on the
+Liquid AI LFM2.5 24B-A2B lane. A 413 means a body over `MAX_BODY_BYTES` (256 MiB), refused before a
 byte of it is read.
 
 The network's share of the port is bounded (proxy v6.41). Another machine holds

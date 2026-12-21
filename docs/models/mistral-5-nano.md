@@ -18,8 +18,8 @@ the checkpoint. For a terminal-only start that preserves your boot choice, follo
 
 The engine uses three speculative steps. A draft proposes tokens with a reduced vocabulary.
 The target evaluates them with its full vocabulary and corrects rejected proposals.
-Acceptance varies with the task and sampling settings. The configured window of 1,048,576
-tokens includes prompt, images, thinking and output. Up to 32 requests share one pool.
+Acceptance varies with the task and sampling settings. The [window selected at load](../mistral-5-nano-lane.md#context-and-memory)
+ranges from 128K to 1M tokens and includes prompt, images, thinking and output. Up to 32 requests share one pool.
 
 The [service template](../../systemd/qwen38-mistral-5-nano.service.template) records the runtime
 settings. The model and engine have [separate licenses](../licenses.md).

@@ -210,7 +210,7 @@ const LANE_META = {
   [INKLING_UNIT]: {title: 'Inkling 2 Mini', kind: 'Text and images, 1M tokens of context', desc: 'Thinking Machines’ looped mixture of experts, 26.4B with 3.4B active, its middle layers run three times per token, served by SGLang with the DSpark draft head of its checkpoint, its KV cache holding the model’s whole window. Reasoning at the effort asked, tool calls and vision.', view: 'agent', lane: 'inkling', maker: 'thinkingmachines'},
   [QWEN4_35B_UNIT]: {title: 'Qwen4 35B-A3B', kind: 'Text, images and video, 1M tokens of context', desc: 'Qwen’s mixture of experts, 35B with 3B active, hybrid linear and sparse attention, in RadixArk’s NVFP4 or, its refusals removed, in dealignai’s own NVFP4, served by SGLang with RadixArk’s DFlash2 draft and Qwen’s tokenizer, its KV cache holding the model’s whole window. Reasoning at the effort asked, tool calls and vision.', view: 'agent', lane: 'qwen4-35b', maker: 'qwen'},
   [QWEN4_35B_FP8_UNIT]: {title: 'Qwen4 35B-A3B FP8', kind: 'Text and images, 524K tokens of context', desc: 'Beta. Qwen’s mixture of experts, 35B with 3B active, in Qwen’s own FP8 build, served by TensorFold, an engine with kernels of its own for this GPU, as MiaAI-Lab’s recipe builds and sets it, with RadixArk’s DFlash2 draft: 524,288 tokens for each of 16 requests at once, a prompt cache that gives an agent’s turns back whole. Reasoning, tool calls and images.', view: 'agent', lane: 'qwen4-35b-fp8', maker: 'qwen'},
-  [MISTRAL_5_NANO_UNIT]: {title: 'Mistral 5 Nano', kind: 'Text and images, 1M context', desc: 'Mistral’s 95B preview activates 7B parameters per token. Alzeo runs it on GB10 with image input, tool calls and three reasoning levels.', view: 'agent', lane: 'mistral-5-nano', maker: 'mistral'},
+  [MISTRAL_5_NANO_UNIT]: {title: 'Mistral 5 Nano', kind: 'Text and images, up to 1M', desc: 'Mistral’s 95B preview activates 7B parameters per token. Alzeo runs it on GB10 with image input, tool calls and three reasoning levels.', view: 'agent', lane: 'mistral-5-nano', maker: 'mistral'},
   [CYBER_FROST_35B_UNIT]: {title: 'Cyber-Frost 35B FP8', kind: 'Text and images, 524K tokens of context', desc: 'Beta. Blackfrost AI’s variant of Qwen4-35B-A3B in FP8, its refusals reduced on purpose for authorized security work (its card), served by TensorFold as MiaAI-Lab’s recipe builds and sets it, with its own DFlash2 draft. Never a box’s default: its note says what its card warns of.', view: 'agent', lane: 'cyber-frost-35b', maker: 'blackfrost'},
   [DEEPSEEK_V41_UNIT]: {title: 'DeepSeek V4.1 Flash 1214', kind: 'Text and images, 512K tokens of context', desc: 'Beta. DeepSeek’s mixture of experts in Baekpica’s hVQ pack, its routed experts vector-quantized by 8 dimensions to about 1.6 bits a weight and the rest in Q4_K, served by ds4-dfm-rs with DeepSeek’s own Engram tables read from the disk: 512K tokens of context, one request at a time, ready in about 3 minutes. Reasoning, tool calls and images. It takes the box alone, and is never a box’s default.', view: 'agent', lane: 'deepseek-v41', maker: 'deepseek'},
   [LFM3_UNIT]: {title: 'Liquid AI LFM3', kind: 'Text, 262K tokens of context', desc: 'Liquid AI’s small hybrid model, 1.7B, in its official NVFP4 build, served by vLLM. Post-trained for agents: reasoning (on or off) and tool calls, many requests at once.', view: 'agent', lane: 'lfm3', maker: 'liquid'},
@@ -504,6 +504,14 @@ function nameParts(full, unit){
 const laneKind = unit => {
   const k = LANE_META[unit].kind, live = F.liveEngine && F.liveEngine.unit === unit ? F.liveEngine.window : 0;
   const w = live > 0 ? live : ((F.engineTable || {})[unit] || {}).window;
+  if (unit === MISTRAL_5_NANO_UNIT){
+    const cfg = (engines()[unit] || {}).nano;
+    const installed = cfg && cfg.windows && cfg.windows[cfg.window];
+    const n = live || (installed && installed.tokens) || w;
+    if (!n) return k;
+    const label = n === 1048576 ? '1M' : n % 1024 === 0 ? n / 1024 + 'K' : fmtN(n);
+    return 'Text and images, ' + label + ' context';
+  }
   return w >= 1000000 && /262K tokens/.test(k) ? k.replace('262K tokens', '1M tokens') : k;
 };
 function engineLabel(unit){
@@ -934,7 +942,7 @@ const DEEPSEEK_V41_CANNOT = {
   fit_opencode: 'The DeepSeek V4.1 Flash 1214 lane\'s opencode limits are its own: the 512K window it gives its clients decides them, not its pool.'};
 const MISTRAL_5_NANO_CANNOT = {
   flush_cache: 'The Mistral 5 Nano lane evicts prefixes automatically. This engine has no manual flush endpoint.',
-  fit_opencode: 'The Mistral 5 Nano lane sets OpenCode limits at load using its 1M window.'};
+  fit_opencode: 'Mistral 5 Nano sets OpenCode limits from the context window you choose at load.'};
 function cannotWhy(name){
   const s = servingEngine();
   return !s ? '' : s[0] === KOLIBRI_UNIT ? (KOLIBRI_CANNOT[name] || '') : s[0] === FLASH_LOCAL_UNIT ? (FLASH_LOCAL_CANNOT[name] || '')

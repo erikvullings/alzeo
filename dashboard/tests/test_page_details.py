@@ -1299,6 +1299,25 @@ class ALaneSaysTheWindowItsUnitRuns(unittest.TestCase):
     """Discussion #63 (2026-11-09): FLASH_LOCAL_CONTEXT=1m serves 1,048,576 tokens, and the lane's words, written for its
     native window, said "262K tokens of context" of it. The engine table reads each unit's window."""
 
+    def test_nano_cards_follow_the_served_window_when_the_unit_changes(self):
+        sizes = run(self, r"""
+        const unit = MISTRAL_5_NANO_UNIT;
+        const U = JSON.parse(JSON.stringify(UNITS));
+        U.units[unit] = {active:'active', enabled:'disabled'};
+        const life2 = life({[unit]:eng('ready')});
+        feed({config: CONFIG, units: U, lifecycle: life2,
+              engine_table:{table:{[unit]:{engine:'vLLM',label:'Alzeo', pinned:true, window:1048576}}}});
+        const result = [];
+        for (const context_length of [131072, 262144, 524288, 1048576]){
+          feed({engine_info: {served_target:'mistral-5-nano', info:{context_length, version:'0.20.1'}}});
+          feed({lifecycle:life2});
+          result.push([BAYS.get(unit).kind.textContent, LCARDS.get(unit).kind.textContent]);
+        }
+        report(result);
+        """)
+        for size, cards in zip(("128K", "256K", "512K", "1M"), sizes, strict=True):
+            self.assertEqual(cards, [f"Text and images, {size} context"] * 2)
+
     def test_the_fp4_local_lane_says_1m_when_its_unit_runs_it(self):
         r = run(self, r"""
         const row = (window) => ({engine: 'vLLM', version: 'b12x build 8244d1c', label: 'vLLM b12x build 8244d1c', pin: 'p',
