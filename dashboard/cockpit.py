@@ -10067,12 +10067,64 @@ def registry_snapshot(max_age: float = 300.0) -> dict:
         return data
 
 
+def nano_download_need(snap: Path) -> int | None:
+    """Bytes missing at the chosen pin, using the installer's own per-file sizes."""
+    try:
+        installer = (REPO_DIR / "lanes/install-mistral-5-nano.sh").read_text()
+        counts = re.search(r"^sizes=\(([0-9 ]+)\)$", installer, re.MULTILINE)
+        if not counts:
+            return None
+        sizes = [int(n) for n in counts.group(1).split()]
+        pins = (REPO_DIR / "lanes/mistral-5-nano.sha256").read_text().splitlines()
+        if not sizes or min(sizes) < 1 or len(pins) != len(sizes):
+            return None
+        need = 0
+        for line, size in zip(pins, sizes):
+            entry = re.fullmatch(r"[a-f0-9]{64} +([A-Za-z0-9_][A-Za-z0-9_.-]*)", line)
+            if not entry:
+                return None
+            try:
+                f = (snap / entry[1]).stat()
+            except FileNotFoundError:
+                need += size
+                continue
+            if not stat.S_ISREG(f.st_mode) or f.st_size != size:
+                need += size
+        return need
+    except (OSError, ValueError):
+        return None
+
+
+def nano_load_space(out: dict, repo: Path, rev: str):
+    """Refresh this cache before Load. Another lane may have the same model on a different disk."""
+    snap = repo / "snapshots" / rev
+    need = nano_download_need(snap)
+    if need is not None:
+        out["need_bytes"] = need
+    if not snap.is_dir():
+        out["state"] = "absent"
+    elif need or not rg.nano_snapshot(snap):
+        out["state"] = "incomplete"
+    else:
+        out["state"] = "complete"
+    root = run(["docker", "info", "--format", "{{.DockerRootDir}}"], timeout=3).strip()
+    if os.path.isabs(root):
+        try:
+            docker = rg.mount_of(root)
+            st = os.statvfs(docker)
+            out["docker_free"] = st.f_bavail * st.f_frsize
+            out["shared_disk"] = os.stat(docker).st_dev == os.stat(out["mount"]).st_dev
+        except OSError:
+            pass
+
+
 def load_plan(target: str) -> dict:
     """What the Load sheet asks before it says what a Load downloads: Library's own word on the target's checkpoint
     (complete, incomplete, absent or unknown), and the room on the disk its lane's cache keeps it on."""
     row = next((t for t in registry_snapshot()["targets"] if t["target"] == target), {})
     try:
-        caches = rg.cache_dirs([target_unit(target).read_text(errors="replace")])
+        text = target_unit(target).read_text(errors="replace")
+        caches = rg.cache_dirs(["\n".join(_real_unit_lines(text))])
     except OSError:
         caches = []
     hub = Path(caches[0] if caches else Path.home() / ".cache/huggingface") / "hub"
@@ -10084,6 +10136,12 @@ def load_plan(target: str) -> dict:
         while not where.exists() and where != where.parent:
             where = where.parent
     out = {"target": target, "state": row.get("state", "unknown"), "mount": rg.mount_of(where), "free": None}
+    if target == "mistral-5-nano" and out["state"] != "unknown":
+        if (len(caches) == 1 and row.get("repo") == rg.PIN_MODELS["MISTRAL_5_NANO_REV"]
+                and rg.REV_RE.fullmatch(row.get("rev") or "")):
+            nano_load_space(out, repo, row["rev"])
+        else:
+            out["state"] = "unknown"
     try:
         st = os.statvfs(out["mount"])
         out["free"] = st.f_bavail * st.f_frsize

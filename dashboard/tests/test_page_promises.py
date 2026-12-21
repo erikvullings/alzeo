@@ -91,20 +91,49 @@ class TheLoadSheetSaysItsDownload(unittest.TestCase):
         r = self.sheet("{target: 'flash-nvda', state: 'absent', mount: '/mnt/ssd', free: 2e9}")
         self.assertIn("Its checkpoint takes about 133 GB, and /mnt/ssd has 2.0 GB free", r["warns"])
 
-    def test_nano_load_warns_before_a_checkpoint_that_will_not_fit(self):
-        plan = "{target: 'mistral-5-nano', state: 'absent', mount: '/mnt/ssd', free: 48e9}"
+    def nano_sheet(self, plan, prepare=False):
         sheet = self.SHEET.replace("flash-nvda", "mistral-5-nano").replace("lifecycle: life({", """
           lifecycle: life({[MISTRAL_5_NANO_UNIT]: eng('stopped', {
             target:'mistral-5-nano', nano:{window:'1m', budget:'dedicated', windows:{
               '1m':{tokens:1048576, compaction:1040000, memory:{dedicated:0.82}}}}}),
         """)
-        r = run(self, sheet % plan)
+        if prepare:
+            sheet = sheet.replace("lanes_ready: {flash: true}", "lanes_ready: {'mistral-5-nano': false}")
+        return run(self, sheet % plan)
+
+    def test_nano_load_warns_before_a_checkpoint_that_will_not_fit(self):
+        r = self.nano_sheet("{target: 'mistral-5-nano', state: 'absent', mount: '/mnt/ssd', free: 48e9}")
         self.assertEqual(r["asked"], "/api/load-plan?target=mistral-5-nano")
         self.assertIn("Its checkpoint takes about 64 GB, and /mnt/ssd has 48.0 GB free", r["warns"])
         self.assertIn("about 64 GB to download first", r["status"])
         self.assertIn("64 GB of weights", r["note"])
         self.assertIn("Keeps the current startup settings", r["step"])
         self.assertNotIn("enabled at boot", r["step"])
+
+    def test_nano_load_counts_the_runtime_once_on_the_right_disk(self):
+        plan = """{target:'mistral-5-nano', state:'absent', need_bytes:63.4e9,
+                    mount:'/mnt/ssd', free:80e9, docker_free:80e9, shared_disk:true}"""
+        self.assertIn("on the same disk", self.nano_sheet(plan, prepare=True)["warns"])
+        self.assertNotIn("on the same disk", self.nano_sheet(plan)["warns"])
+        split = plan.replace("shared_disk:true", "shared_disk:false")
+        self.assertNotIn("on the same disk", self.nano_sheet(split, prepare=True)["warns"])
+        tight = split.replace("docker_free:80e9", "docker_free:24e9")
+        self.assertIn("Docker has 24.0 GB free", self.nano_sheet(tight, prepare=True)["warns"])
+
+    def test_nano_load_counts_missing_files_after_an_interrupted_download(self):
+        plan = """{target:'mistral-5-nano', state:'incomplete', need_bytes:2e9,
+                    mount:'/mnt/ssd', free:1e9, docker_free:80e9, shared_disk:false}"""
+        r = self.nano_sheet(plan)
+        self.assertIn("2.0 GB of weights", r["warns"])
+        self.assertIn("2.0 GB", r["step"])
+        self.assertIn("Keeps the current startup settings", r["step"])
+        self.assertNotIn("2.0 GB of weights", self.nano_sheet(plan.replace("free:1e9", "free:3e9"))["warns"])
+
+    def test_nano_bad_index_is_not_reported_as_a_missing_download(self):
+        plan = "{target:'mistral-5-nano', state:'incomplete', need_bytes:0, mount:'/', free:10e9}"
+        r = self.nano_sheet(plan)
+        self.assertIn("index looks incomplete", r["warns"])
+        self.assertIn("verify files first", r["status"])
 
     def test_a_missing_nano_profile_cannot_fall_back_to_switching_the_boot_lane(self):
         r = run(self, """

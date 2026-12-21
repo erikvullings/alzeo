@@ -312,6 +312,7 @@ const TARGET_LINE = {
   clipstral: 'The one version: 1.24B, texts and images in 1024 dimensions',
   ocr: 'The one version: 0.8B in bfloat16, its prompts from its own folder'};
 // New targets can give the load planner a size even if their display text changes.
+const NANO_BUILD_GIB = 32;
 const CHECKPOINT_GB = Object.freeze({'mistral-5-nano': 64});
 const TARGET_NOTE = {
   embeddings: 'Perplexity’s pplx-embed-v1-0.6b (MIT), 0.6B in float32 with mean pooling, served by this project’s own server on the CPU, capped by its cgroup and pinned to the A725 cores, its vectors the int8 ones of the ONNX export Perplexity publishes. On the reference box: 736 to 741 tokens/s over 16 inputs of 512 tokens, a question of twelve words in 0.11 s, 1 GiB of its own. For texts: documents, code, an index to search with words. The first Load downloads about 3 GB, and the Qwen3.8 27B lane’s image on a box without it.',
@@ -1684,7 +1685,7 @@ function drawJourney(target, opts, nano, refresh){
   const warns = roomWarns(unit, target, steps);
   if (nano){
     setText('sh-lede', 'Text and images · Up to 32 simultaneous requests. The Mistral 5 Ecosystem Open-Weight License applies.'
-      + (steps.some(s => s.name === 'prepare') ? ' First build needs about 32 GiB on Docker’s disk.' : '')
+      + (steps.some(s => s.name === 'prepare') ? ` First build needs about ${NANO_BUILD_GIB} GiB on Docker’s disk.` : '')
       + (steps.some(s => s.name === 'switch') ? ` First download includes about ${targetGB(target)} GB of weights.` : '')
       + (F.config.dry_run ? ' Dry run. No changes will be made.' : ''));
     if ((engines()[unit].nano || {}).unknown) warns.push('The installed profile is unrecognized. Loading replaces those settings.');
@@ -1721,12 +1722,30 @@ function drawJourney(target, opts, nano, refresh){
 }
 // How long a Load takes: the page can time a boot, not a download, so "in all" is said only of a Load with none. It stood
 // over 133 GB of one (found 2026-11-30). plan: what the server says of the checkpoint (cockpit.py load_plan), once it did.
+const nanoBytes = n => n < 1e8 ? (n < 1e6 ? 'under 1 MB' : Math.ceil(n / 1e6) + ' MB') : fmtGB(n);
+function nanoSpaceWarning(plan, build){
+  const n = plan.need_bytes, image = build ? NANO_BUILD_GIB * GIB : 0;
+  if (image && plan.shared_disk && plan.free != null && plan.free < n + image)
+    return `Allow ${fmtGB(n + image)} for the weights and runtime on the same disk. Free space on ${plan.mount} is ${fmtGB(plan.free)}.`;
+  const warnings = [];
+  if (!n && plan.state === 'incomplete')
+    warnings.push('The weight files are present but their index looks incomplete. Load will verify the files.');
+  if (n > 0 && plan.free != null && plan.free < n)
+    warnings.push(`Nano needs ${nanoBytes(n)} of weights. Free space on ${plan.mount} is ${fmtGB(plan.free)}.`);
+  if (image && plan.docker_free != null && plan.docker_free < image)
+    warnings.push(`The runtime build needs about ${NANO_BUILD_GIB} GiB. Docker has ${fmtGB(plan.docker_free)} free.`);
+  return warnings.join(' ');
+}
 function journeyTime(steps, unit, target, plan){
   const boot = fmtMin(bootSeconds(unit) + 15), n = `${steps.length} step${steps.length > 1 ? 's' : ''}`, gb = targetGB(target);
   if (steps.some(s => s.name === 'prepare'))
     return `${n}: its first Load downloads first (the line under each step says how far it is), then it answers in about ${boot}`;
   const fetches = steps.some(s => s.name === 'switch'), state = plan && plan.state;
   if (!fetches || state === 'complete') return `${n}, about ${boot} in all`;
+  if (plan && plan.need_bytes === 0 && state === 'incomplete')
+    return `${n} · verify files first · about ${boot} to start after that`;
+  if (plan && plan.need_bytes > 0)
+    return `${n} · ${nanoBytes(plan.need_bytes)} of weights to download · about ${boot} to start after that`;
   if (gb && (state === 'absent' || state === 'incomplete'))
     return `${n}: ${state === 'absent' ? `about ${gb} GB` : `the rest of about ${gb} GB`} to download first, then it answers in about ${boot}`;
   return `${n}, its boot about ${boot}: what this box lacks of its checkpoint downloads first`;
@@ -1736,7 +1755,7 @@ function journeyTime(steps, unit, target, plan){
 async function journeyPlan(sheet, unit){
   let plan = null;
   try { const r = await fetch('/api/load-plan?target=' + encodeURIComponent(sheet.target)); if (r.ok) plan = await r.json(); } catch { /* the words of before stay */ }
-  if (!plan || SHEET !== sheet || sheet.running || sheet.idx) return;
+  if (!plan || plan.target !== sheet.target || SHEET !== sheet || sheet.running || sheet.idx) return;
   const gb = targetGB(sheet.target), i = sheet.steps.findIndex(s => s.name === 'switch'), step = sheet.steps[i];
   const said = plan.state === 'complete' ? 'Verifies the checkpoint, already on this box, and makes this lane the one enabled at boot. Nothing restarts.'
     : gb && plan.state === 'absent' ? `Downloads the checkpoint (about ${gb} GB), verifies it and makes this lane the one enabled at boot. Nothing restarts.`
@@ -1744,12 +1763,26 @@ async function journeyPlan(sheet, unit){
   if (step && said && step.desc.startsWith('Verifies the checkpoint, downloads what')){
     step.desc = said; setText($('sh-journey').children[i].querySelector('.d'), said);
   }
-  const dk = ((F.machine || {}).disks || {}).docker;
+  const build = sheet.steps.some(s => s.name === 'prepare');
+  const detailed = sheet.nano && Number.isSafeInteger(plan.need_bytes) && plan.need_bytes >= 0;
+  if (detailed && step){
+    const download = plan.need_bytes ? `Fetches ${nanoBytes(plan.need_bytes)} of missing files. ` : '';
+    step.desc = download + step.desc;
+    setText($('sh-journey').children[i].querySelector('.d'), step.desc);
+  }
+  const dockerFree = plan.docker_free ?? ((F.machine || {}).disks || {}).docker?.free;
   const room = [plan.free != null ? `${fmtGB(plan.free)} on ${plan.mount} (its checkpoint)` : '',
-                sheet.steps.some(s => s.name === 'prepare') && dk && dk.free != null ? `${fmtGB(dk.free)} on Docker’s disk` : ''].filter(Boolean);
+                build && dockerFree != null && !plan.shared_disk ? `${fmtGB(dockerFree)} on Docker’s disk` : ''].filter(Boolean);
   const downloads = plan.state !== 'complete' || sheet.steps.some(s => s.name === 'prepare');
   setText('sh-status', journeyTime(sheet.steps, unit, sheet.target, plan) + (downloads && room.length ? `. Free now: ${room.join(', ')}` : ''));
-  if (gb && plan.state === 'absent' && plan.free != null && plan.free < gb * 1e9){
+  if (detailed){
+    const message = nanoSpaceWarning(plan, build);
+    if (message){
+      const w = $('sh-warns');
+      w.append(el('p', null, message));
+      w.hidden = false;
+    }
+  } else if (gb && plan.state === 'absent' && plan.free != null && plan.free < gb * 1e9){
     const w = $('sh-warns');
     w.append(el('p', null, `Its checkpoint takes about ${gb} GB, and ${plan.mount} has ${fmtGB(plan.free)} free: this Load would stop at its download. Free some room first (Library says what can go).`));
     w.hidden = false;
