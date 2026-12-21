@@ -293,19 +293,35 @@ vlane_preflight(){  # $1... the files of the repository this needs beside it
 # (~/.cache/huggingface on an SSD) is on that disk; the link's own device is the home directory's,
 # which skipped Docker's check. Reads WEIGHTS_GB, IMAGE_GB, LOCAL_IMAGE and MODE; sets WEIGHTS_NEED,
 # IMAGE_NEED and DOCKER_ROOT, and refuses when a disk is short, before anything is downloaded.
-vlane_room(){  # $1 the base image, $2... the checkpoints' repos
-  local base="$1" r b have=0 what free_w free_d hf_dev docker_dev dl_gb
+vlane_room(){  # $1 the base image, then checkpoint repos or --snapshot DIR name=bytes ...
+  local base="$1" r b have=0 what free_w free_d hf_dev docker_dev dl_gb need dir entry name size
   shift
-  for r in "$@"; do
-    b="$({ du -s --apparent-size -B1 -L "$HF_CACHE/hub/models--${r//\//--}/blobs" 2>/dev/null || true; } | cut -f1)"
-    have=$(( have + ${b:-0} ))
-  done
-  # In GiB, rounded up, as df -BG counts the free space and IMAGE_GB the image: the download is
-  # given in GB of 10^9 bytes, and its GB held against GiB asked a Kolibri-1 install for five
-  # GiB too many (found in review, 2026-10-16).
-  WEIGHTS_NEED=$(( (WEIGHTS_GB * 1000000000 - have + 1073741823) / 1073741824 )); [ "$WEIGHTS_NEED" -ge 0 ] || WEIGHTS_NEED=0
-  # and what is left to download, in GB as the lane's docs give it, for the line that says so
-  dl_gb=$(( (WEIGHTS_GB * 1000000000 - have + 999999999) / 1000000000 )); [ "$dl_gb" -ge 0 ] || dl_gb=0
+  what="checkpoint"
+  if [ "${1:-}" = --snapshot ]; then
+    # Count the selected revision only. Sizes estimate room. Fetch still verifies every digest.
+    dir="$2"; shift 2
+    [ "$#" -gt 0 ] || die "empty file list for $VLANE"
+    need=0
+    for entry in "$@"; do
+      name=${entry%=*}; size=${entry##*=}
+      [[ $entry == *=* && $name =~ ^[a-zA-Z0-9_][a-zA-Z0-9_.-]*$ && $size =~ ^[1-9][0-9]*$ ]] \
+        || die "invalid file size for $VLANE"
+      if [ ! -f "$dir/$name" ] || [ "$(stat -Lc %s -- "$dir/$name" 2>/dev/null || true)" != "$size" ]; then
+        need=$((need + size))
+      fi
+    done
+  else
+    [ "$#" -eq 1 ] || what="checkpoints"
+    for r in "$@"; do
+      b="$({ du -s --apparent-size -B1 -L "$HF_CACHE/hub/models--${r//\//--}/blobs" 2>/dev/null || true; } | cut -f1)"
+      have=$(( have + ${b:-0} ))
+    done
+    need=$((WEIGHTS_GB * 1000000000 - have))
+    [ "$need" -ge 0 ] || need=0
+  fi
+  # df -BG and the Docker estimate count GiB. Download estimates are in decimal GB.
+  WEIGHTS_NEED=$(( (need + 1073741823) / 1073741824 ))
+  dl_gb=$(( (need + 999999999) / 1000000000 ))
   # --prepare: the checkpoints are the Load's switch's to fetch, and to measure
   [ "$MODE" = prepare ] && WEIGHTS_NEED=0
   DOCKER_ROOT="$(docker info --format '{{.DockerRootDir}}' 2>/dev/null || echo /var/lib/docker)"
@@ -313,7 +329,6 @@ vlane_room(){  # $1 the base image, $2... the checkpoints' repos
   docker image inspect "$LOCAL_IMAGE" >/dev/null 2>&1 && IMAGE_NEED=0
   docker image inspect "$base" >/dev/null 2>&1 && IMAGE_NEED=0
   [ "$MODE" = units ] && return 0
-  what="checkpoints"; [ "$#" -eq 1 ] && what="checkpoint"
   free_w="$(free_gb_at "$HF_CACHE")"; free_d="$(free_gb_at "$DOCKER_ROOT")"
   hf_dev="$(existing "$HF_CACHE")"; docker_dev="$(existing "$DOCKER_ROOT")"
   if [ "$(stat -L -c %d "$hf_dev")" = "$(stat -L -c %d "$docker_dev")" ]; then
@@ -321,7 +336,7 @@ vlane_room(){  # $1 the base image, $2... the checkpoints' repos
       || die "${free_w:-?} GiB free on the disk of $HF_CACHE and $DOCKER_ROOT, this needs about $((WEIGHTS_NEED + IMAGE_NEED)) GiB ($WEIGHTS_NEED for the $what, $IMAGE_NEED for the image). Free some space, or ./install.sh --no-$VLANE to leave this lane out."
   else
     [ "${free_w:-0}" -ge "$WEIGHTS_NEED" ] \
-      || die "${free_w:-?} GiB free under HF_CACHE=$HF_CACHE, the $what need$([ "$#" -eq 1 ] && echo s) about $WEIGHTS_NEED GiB more. Free some space, or ./install.sh --no-$VLANE."
+      || die "${free_w:-?} GiB free under HF_CACHE=$HF_CACHE, the $what need$([ "$what" = checkpoint ] && echo s) about $WEIGHTS_NEED GiB more. Free some space, or ./install.sh --no-$VLANE."
     [ "${free_d:-0}" -ge "$IMAGE_NEED" ] \
       || die "${free_d:-?} GiB free under $DOCKER_ROOT, the image needs about $IMAGE_NEED GiB. Free some space, or ./install.sh --no-$VLANE."
   fi

@@ -85,7 +85,9 @@ warm="$CONFIG_DIR/nano-warmup.py"
 render_unit(){
   local path
   for path in "$HOME" "$HF_CACHE"; do
-    [[ $path =~ ^/[a-zA-Z0-9_./+-]+$ && $path != *'__'* ]] || die "use absolute home and cache paths without shell metacharacters"
+    [[ $path =~ ^/[a-zA-Z0-9_./+-]+$ ]] || die "use absolute home and cache paths without shell metacharacters"
+    # A later sed substitution must never match text inserted by an earlier one.
+    [[ ! $path =~ __[A-Z][A-Z0-9_]*__ ]] || die "home and cache paths cannot include unit template fields"
   done
   [[ $ENGINE_BIND =~ ^[0-9a-fA-F.:]+$ ]] || die "expected a numeric engine address"
   sed -e "s|__USER__|$(id -un)|g" -e "s|__GROUP__|$(id -gn)|g" \
@@ -128,7 +130,17 @@ fi
 step "Checking Mistral 5 Nano on GB10"
 vlane_preflight lanes/engine-preflight.sh lanes/engine-secrets.sh servers/vllm_engine_auth.py \
   servers/nano-warmup.py servers/nano-prefix.py clients/claude-local.py lanes/ckpt-fetch.py lanes/mistral-5-nano.sha256 images/nano-gb10/Dockerfile
-vlane_room "$LOCAL_IMAGE" "$MODEL"
+# Byte counts follow the pinned manifest. Do not count blobs belonging to another revision.
+sizes=(3010 19998636842 19978548978 19998712196 3314684526 5169469 3908 33528416)
+pins=(); files=(); expected=()
+while read -r sha name; do
+  [[ $sha =~ ^[0-9a-f]{64}$ && $name =~ ^[a-zA-Z0-9_.-]+$ && $name != .* ]] || die "invalid checkpoint manifest"
+  [[ ${#files[@]} -lt ${#sizes[@]} ]] || die "unexpected checkpoint file"
+  expected+=("$name=${sizes[${#files[@]}]}")
+  files+=("$name"); pins+=(--sha256 "$name=$sha")
+done < "$HERE/lanes/mistral-5-nano.sha256"
+[[ ${#files[@]} -eq ${#sizes[@]} ]] || die "incomplete checkpoint manifest"
+vlane_room "$LOCAL_IMAGE" --snapshot "$HF_CACHE/hub/models--${MODEL//\//--}/snapshots/$MODEL_REV" "${expected[@]}"
 if [ "$MODE" = units ]; then
   install_service
   step "Done: the Mistral 5 Nano lane is available in Lanes. The first Load prepares the engine and checkpoint."
@@ -152,12 +164,6 @@ if [ "$MODE" = prepare ]; then
 fi
 
 step "Verifying $MODEL at $MODEL_REV"
-pins=(); files=()
-while read -r sha name; do
-  [[ $sha =~ ^[0-9a-f]{64}$ && $name =~ ^[a-zA-Z0-9_.-]+$ && $name != .* ]] || die "invalid checkpoint manifest"
-  files+=("$name"); pins+=(--sha256 "$name=$sha")
-done < "$HERE/lanes/mistral-5-nano.sha256"
-[[ ${#files[@]} == 8 ]] || die "incomplete checkpoint manifest"
 vlane_fetch "$MODEL" "$MODEL_REV" "" --allow "${files[*]}" --need-gb "$WEIGHTS_GB" "${pins[@]}"
 if [ "$MODE" = fetch ]; then exit 0; fi
 install_service

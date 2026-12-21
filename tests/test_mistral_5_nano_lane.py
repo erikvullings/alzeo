@@ -80,6 +80,7 @@ class NanoBox(unittest.TestCase):
         r = subprocess.run(["bash", *args], cwd=self.repo, env=self.env, text=True,
                            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=30)
         self.assertEqual(ok, r.returncode == 0, (args, r.stdout[-1200:]))
+        self.output = r.stdout
         self.assertNotIn("test-only", r.stdout)
         return self.log.read_text()
 
@@ -94,6 +95,17 @@ class NanoBox(unittest.TestCase):
         self.assertIn("docker build --platform linux/arm64", log)
         self.assertIn(f"-t qwen38-mistral-5-nano:{self.build[:24]} -\n", log)
         self.assertNotIn("docker run", log)
+
+    def test_cache_name_with_underscores_and_unsafe_template_fields(self):
+        cache = self.home / "scratch___v" / "__my_data__"
+        self.env["MISTRAL_5_NANO_HF_CACHE"] = str(cache)
+        self.render()
+        before = self.unit.read_bytes()
+        self.assertIn(str(cache).encode(), before)
+        for part in ("__REV__", "with%specifier", "cash$dollar", "bad&path", "line\nbreak", "a,b"):
+            self.env["MISTRAL_5_NANO_HF_CACHE"] = str(cache / part)
+            self.invoke(INSTALL, "--stage", str(self.unit), ok=False)
+            self.assertEqual(self.unit.read_bytes(), before)
 
     def test_isolated_warmup_and_auth(self):
         unit = self.unit.read_text()
@@ -121,6 +133,37 @@ class NanoBox(unittest.TestCase):
                           ("nano-claude-local.py", "clients/claude-local.py"),
                           ("vllm-auth/vllm_engine_auth.py", "servers/vllm_engine_auth.py")):
             self.assertEqual((self.config / dest).read_bytes(), (REPO / src).read_bytes())
+
+    def test_snapshot_estimate_and_offline_verification(self):
+        cache = self.home / "pinned"
+        self.env["MISTRAL_5_NANO_HF_CACHE"] = str(cache)
+        repo = cache / "hub/models--mistralai--NemoChonk-Nano-95B-A7B-Preview"
+        revision = re.search(r'^MISTRAL_5_NANO_REV="([a-f0-9]{40})"', (REPO / INSTALL).read_text(), re.M)[1]
+        snapshot = repo / "snapshots" / revision
+        snapshot.mkdir(parents=True)
+        blobs = repo / "blobs"
+        blobs.mkdir()
+        with (blobs / "unrelated").open("wb") as f:
+            f.truncate(64_000_000_000)
+        self.invoke(INSTALL, "--fetch")
+        self.assertIn("checkpoint about 64 GB to download", self.output)
+        files = {"LICENSE.md": 3010, "params.json": 3908, "tekken.json": 33_528_416,
+                 "consolidated.safetensors.index.json": 5_169_469}
+        sizes = (19_998_636_842, 19_978_548_978, 19_998_712_196, 3_314_684_526)
+        files.update({f"consolidated-{i:05d}-of-00004.safetensors": size for i, size in enumerate(sizes, 1)})
+        for name, size in files.items():
+            with (blobs / name).open("wb") as f:
+                f.truncate(size)
+            (snapshot / name).symlink_to(blobs / name)
+        log = self.invoke(INSTALL, "--fetch")
+        self.assertIn("checkpoint already cached", self.output)
+        self.assertEqual(log.count("--sha256 "), 8)
+        (blobs / "consolidated-00004-of-00004.safetensors").unlink()
+        self.invoke(INSTALL, "--fetch")
+        self.assertIn("checkpoint about 4 GB to download", self.output)
+        (blobs / "consolidated-00002-of-00004.safetensors").write_bytes(b"partial")
+        self.invoke(INSTALL, "--fetch")
+        self.assertIn("checkpoint about 24 GB to download", self.output)
 
     def test_fetch_only(self):
         before = self.unit.read_bytes()
