@@ -1,0 +1,198 @@
+"""Offline checks for the public Nano measurement tool."""
+
+import contextlib
+import hashlib
+import hmac
+import io
+import json
+import runpy
+import tempfile
+import threading
+import unittest
+from http.server import BaseHTTPRequestHandler, HTTPServer
+from pathlib import Path
+from unittest.mock import patch
+
+TOOLS = Path(__file__).resolve().parents[1] / "tools"
+BENCH = runpy.run_path(str(TOOLS / "nano-bench.py"))
+TASKS = json.loads((TOOLS / "nano-tasks.json").read_bytes())
+
+
+def events(cached=0, ids=(22, 23), finish="stop"):
+    def data(**obj):
+        return b"data: " + json.dumps(obj).encode() + b"\n\n"
+
+    yield 11, data(choices=[{"token_ids": [21], "delta": {}}])
+    yield 13, data(choices=[{"token_ids": ids, "delta": {"reasoning": "first part"}}])
+    yield (
+        43,
+        data(
+            choices=[
+                {"token_ids": [24], "delta": {"tool_calls": [{"id": "second part"}]}, "finish_reason": finish}
+            ]
+        ),
+    )
+    yield (
+        46,
+        data(
+            usage={"prompt_tokens": 21, "completion_tokens": 4, "prompt_tokens_details": {"cached_tokens": cached}}
+        ),
+    )
+    yield 47, b"data: [DONE]\n\n"
+
+
+class NanoBench(unittest.TestCase):
+    def test_tokens_are_distinct_from_sse_events_and_text(self):
+        parse = BENCH["response"]
+        result = parse(events(), True)
+        self.assertEqual((result["ttft_ms"], result["payload_ms"], result["gap_p95_ms"]), (11, 13, 30))
+        self.assertEqual(parse(events(cached=16), False)["decode"], 100)
+        self.assertNotIn("part", json.dumps(result))
+        self.assertEqual(BENCH["percentile95"](list(range(20, 0, -1))), 19)
+
+    def test_refuse_incomplete_cached_or_malformed_latency(self):
+        for rows in (
+            list(events())[:-1],
+            events(ids=[4]),
+            events(ids="22"),
+            events(cached=1),
+            events(cached=None),
+            events(cached=False),
+            events(finish="abort"),
+            [(0, b'data: {"error":"bad"}')],
+            list(events())[1:],
+        ):
+            with self.subTest(rows=rows), self.assertRaises(ValueError):
+                BENCH["response"](rows, True)
+
+    def test_modified_input_is_rejected(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            sample = Path(tmp) / "article.txt"
+            sample.write_text("test text", encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "sample changed"):
+                BENCH["inputs"](sample)
+        with self.assertRaisesRegex(ValueError, "fingerprint"):
+            BENCH["verify"](TASKS)
+
+    def test_loopback_auth_redirect_and_sse(self):
+        received = []
+
+        class Handler(BaseHTTPRequestHandler):
+            protocol_version = "HTTP/1.1"
+            trusted = False
+
+            def log_message(self, *args):
+                pass
+
+            def do_GET(self):
+                received.append((self.path, self.headers.get("Authorization")))
+                challenge = self.headers.get("X-Alzeo-Warmup")
+                if challenge:
+                    key = hashlib.sha256(b"offline-example").digest()
+                    proof = hmac.new(key, b"alzeo/nano/warmup/v1/" + challenge.encode(), "sha256")
+                    self.send_response(401)
+                    self.send_header("Content-Length", "0")
+                    if self.trusted:
+                        self.send_header("X-Alzeo-Proof", proof.hexdigest())
+                    self.end_headers()
+                    return
+                self.send_response(307)
+                self.send_header("Content-Length", "0")
+                self.send_header("Location", "/do-not-follow")
+                self.end_headers()
+
+            def do_POST(self):
+                received.append((self.path, self.headers.get("Authorization")))
+                self.rfile.read(int(self.headers["Content-Length"]))
+                self.send_response(200)
+                self.send_header("Connection", "close")
+                self.send_header("Content-Type", "text/event-stream")
+                self.end_headers()
+                for _, line in events():
+                    self.wfile.write(line)
+
+        with HTTPServer(("127.0.0.1", 0), Handler) as server, tempfile.TemporaryDirectory() as tmp:
+            key = Path(tmp) / "local-key"
+            key.write_text("offline-example\n", encoding="utf-8")
+            client = BENCH["Client"](server.server_port, key)
+            worker = threading.Thread(target=server.serve_forever, args=(0.02,))
+            worker.start()
+            try:
+                with self.assertRaisesRegex(RuntimeError, "listener unverified"):
+                    client.request("/v1/models")
+                self.assertEqual(received, [("/v1/models", None)])
+                Handler.trusted = True
+                with self.assertRaisesRegex(ValueError, "HTTP 307"):
+                    client.request("/v1/models")
+                self.assertEqual(client.request("/v1/chat/completions", b"{}", True)["tokens"], 4)
+            finally:
+                server.shutdown()
+                worker.join()
+            self.assertEqual(
+                received,
+                [
+                    ("/v1/models", None),
+                    ("/v1/models", None),
+                    ("/v1/models", "Bearer offline-example"),
+                    ("/v1/models", None),
+                    ("/v1/chat/completions", "Bearer offline-example"),
+                ],
+            )
+
+    def test_report_and_all_concurrencies(self):
+        class Fake:
+            window = 1048576
+            count = 0
+
+            def request(self, path, body=None, detailed=False):
+                if path == "/v1/models":
+                    return json.dumps({"data": [{"id": BENCH["MODEL"], "max_model_len": self.window}]})
+                data = json.loads(body)
+                if data["max_tokens"] != (64 if detailed else 512):
+                    raise AssertionError("wrong request length")
+                return BENCH["response"](events(), detailed)
+
+            def counters(self):
+                self.count += 1
+                return {"drafts": self.count * 2, "accepted_tokens": self.count * 3}
+
+        fake = Fake()
+        with tempfile.TemporaryDirectory() as tmp, contextlib.redirect_stdout(io.StringIO()):
+            path = Path(tmp) / "run.jsonl"
+
+            def run():
+                BENCH["run"](fake, TASKS, True, path)
+
+            fake.window = 32768
+            with self.assertRaisesRegex(ValueError, "1M"):
+                run()
+            self.assertFalse(path.exists())
+            fake.window = 1048576
+            run()
+            with self.assertRaises(FileExistsError):
+                run()
+            records = [json.loads(line) for line in path.read_bytes().splitlines()]
+        self.assertTrue(records[-1]["complete"])
+        self.assertEqual(records[0]["manifest"], BENCH["PLAN"])
+        summaries = {(r["phase"], r["streams"]): r["summary"] for r in records if "summary" in r}
+        self.assertEqual(len(summaries), 12)
+        self.assertEqual(summaries["speed", 1]["by_task"], dict.fromkeys(TASKS, 100))
+        self.assertEqual(summaries["speed", 32]["tokens_per_cycle"], 2.5)
+        self.assertEqual(summaries["latency", 32]["ttft_p95_ms"], 11)
+        for phase, n in (("speed", 252), ("latency", 240)):
+            self.assertEqual(sum(len(r["rows"]) for r in records if r.get("phase") == phase and "rows" in r), n)
+
+    def test_scrape_metrics_handles_labels(self):
+        client = BENCH["Client"](30001, None)
+        raw = b'vllm:spec_decode_num_drafts_total{engine="0"} 2.0\nvllm:spec_decode_num_accepted_tokens_total 3\n'
+        with patch.object(client, "request", return_value=raw):
+            self.assertEqual(client.counters(), {"drafts": 2, "accepted_tokens": 3})
+        with (
+            patch.object(client, "request", return_value=b""),
+            self.assertRaisesRegex(ValueError, "Missing server counter"),
+        ):
+            client.counters()
+
+
+if __name__ == "__main__":
+    unittest.main()

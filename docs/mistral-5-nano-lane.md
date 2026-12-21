@@ -80,6 +80,39 @@ The weights have their own [Mistral 5 Ecosystem Open-Weight License](https://hug
 Read sections 2 and 3 before offering a model service or deploying at an organization above the
 license's group revenue threshold.
 
+## Repeat the speed and latency measurements
+
+[The benchmark client](../tools/nano-bench.py) uses Python 3.11 or newer and the standard
+library. It checks all 492 request bodies before starting. The summary task uses the first
+6,000 characters of *C.D. Vista Hermosa*, article 4063376 from
+[English Wikipedia, November 2023](https://huggingface.co/datasets/wikimedia/wikipedia).
+Use `--article article.txt` for a local UTF-8 copy or `--fetch-article` for a verified download.
+Running without `--run` only checks the inputs.
+
+Use a freshly loaded, idle Nano engine on the box for each comparison. Wait for warmup to
+finish, close other clients and use the same power and clock settings for both runs.
+From the repository root, with the default engine port and the key of the installing user, run
+
+```bash
+python3 -I tools/nano-bench.py --fetch-article
+python3 -I tools/nano-bench.py --fetch-article --run nano.jsonl --metrics \
+  --port 30000 --key-file "$HOME/.config/qwen38/api-key"
+```
+
+The client only connects to an engine on loopback. With a key, it verifies the Alzeo listener
+on each connection before sending the key. This handshake is part of the client timings.
+For an isolated reference server without Alzeo authentication, omit `--key-file`.
+Use a native vLLM metrics endpoint with `--metrics`. Tool calls stay inert. The new JSONL
+file contains timings and counts. Keep only runs that end with `"complete": true`.
+
+- At 1, 2, 4, 8, 16 and 32 streams, three speed passes cover all six tasks with a 512-token cap.
+  Decode speed divides output tokens after the first by time between the first and last
+  content chunks, including reasoning and tool calls. Aggregate speed counts all output tokens
+  over elapsed batch time, including prompt processing. Compare the median of three passes.
+- Separate bursts with a 64-token cap measure time to first token ID, time to first content
+  and gaps between content chunks. A cached prompt or missing token IDs invalidates this phase.
+  The reported gap is the median across requests of each request's 95th percentile.
+
 ## Maintenance
 
 - To install the service on demand, use the normal [installer](install.md). Pass
