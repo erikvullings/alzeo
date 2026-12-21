@@ -105,6 +105,52 @@ class Prefix(unittest.TestCase):
         self.assertEqual(set(run.call_args.kwargs["env"]), {"PATH"})
         self.assertIsNone(warm.project_input("opencode", None))
 
+    def test_isolated_provider_matches_the_installed_opencode_profile(self):
+        # The model label and optional provider filters change the system text
+        # well before the first project path, including in the Agent tab.
+        class Captured(Exception):
+            pass
+
+        def record(path, value):
+            if path.name == "opencode.json":
+                config.update(json.loads(value))
+                raise Captured
+
+        config = {}
+        script = SRC.with_name("nano-prefix.py")
+        with (
+            patch.object(sys, "argv", [str(script), "opencode", "first"]),
+            patch.dict(os.environ, {"HOME": "/home/first"}),
+            patch("socket.if_nameindex", return_value=[(1, "lo")]),
+            patch.object(Path, "cwd", return_value=Path("/work")),
+            patch.object(Path, "mkdir"),
+            patch.object(Path, "write_text", record),
+            patch("http.server.ThreadingHTTPServer") as server,
+        ):
+            server.return_value.__enter__.return_value.server_port = 32123
+            with self.assertRaises(Captured):
+                runpy.run_path(str(script))
+
+        clients = SRC.parents[1] / "clients"
+        label = runpy.run_path(str(clients / "oc-point-default.py"))["label_for"]
+        profile = runpy.run_path(str(clients / "oc-mistral-5-nano.py"))
+        model = profile["MODEL"]
+        ctx, out = map(
+            int,
+            subprocess.check_output(
+                [str(clients / "oc-limits.sh"), model], text=True
+            ).split()[:2],
+        )
+        expected = profile["provider"](
+            "http://127.0.0.1:32123/v1", "unused", ctx, out, label(model, "1048576"), "2"
+        )
+        expected["options"]["apiKey"] = "only-a-probe"
+        self.assertEqual(config["provider"], {model: expected})
+        self.assertEqual(config["model"], f"{model}/{model}")
+        self.assertEqual(config["small_model"], config["model"])
+        self.assertNotIn("enabled_providers", config)
+        self.assertNotIn("disabled_providers", config)
+
     def test_isolated_home_uses_only_an_explicit_project_path(self):
         class Captured(Exception):
             pass

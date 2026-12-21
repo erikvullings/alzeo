@@ -116,7 +116,7 @@ with ThreadingHTTPServer(("127.0.0.1", 0), Capture) as server:
         "options": {"baseURL": base + "/v1", "apiKey": "only-a-probe"},
         "models": {
             model: {
-                "name": "Mistral 5 Nano",
+                "name": "Mistral 5 Nano (preview) (local, 1M)",
                 "limit": {"context": 1038000, "input": 1037000, "output": 64000},
                 "variants": {
                     level: {"reasoning_effort": level}
@@ -128,10 +128,12 @@ with ThreadingHTTPServer(("127.0.0.1", 0), Capture) as server:
             }
         },
     }
+    # Match the Agent tab. Filtering providers also removes built-in tool
+    # descriptions from the prompt. The offline namespace has loopback only.
     settings = {
         "model": model + "/" + model,
+        "small_model": model + "/" + model,
         "provider": {model: provider},
-        "enabled_providers": [model],
     }
     config = conf / "opencode.json"
     config.write_text(json.dumps(settings))
