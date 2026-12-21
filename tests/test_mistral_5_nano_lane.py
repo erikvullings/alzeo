@@ -51,7 +51,7 @@ class NanoBox(unittest.TestCase):
         (self.repo / "install.sh").symlink_to(REPO / "install.sh")
         script = (REPO / "switch-model.sh").read_text()
         (self.repo / "switch-model.sh").write_text(script.replace("/etc/systemd/system", str(self.units)))
-        package = re.search(r'^MISTRAL_5_NANO_IMAGE="([^"]+)"', (REPO / INSTALL).read_text(), re.M)[1]
+        package = re.search(r'^MISTRAL_5_NANO_IMAGE="([^"]+)"', (REPO / INSTALL).read_text(), re.MULTILINE)[1]
         recipe = (REPO / "images/nano-gb10/Dockerfile").read_bytes()
         self.build = hashlib.sha256((package + "\n").encode() + recipe).hexdigest()
         self.env = {
@@ -77,7 +77,7 @@ class NanoBox(unittest.TestCase):
 
     def invoke(self, *args, ok=True):
         self.log.write_text("")
-        r = subprocess.run(["bash", *args], cwd=self.repo, env=self.env, text=True,
+        r = subprocess.run(["bash", *args], cwd=self.repo, env=self.env, text=True, check=False,
                            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=30)
         self.assertEqual(ok, r.returncode == 0, (args, r.stdout[-1200:]))
         self.output = r.stdout
@@ -138,7 +138,7 @@ class NanoBox(unittest.TestCase):
         cache = self.home / "pinned"
         self.env["MISTRAL_5_NANO_HF_CACHE"] = str(cache)
         repo = cache / "hub/models--mistralai--NemoChonk-Nano-95B-A7B-Preview"
-        revision = re.search(r'^MISTRAL_5_NANO_REV="([a-f0-9]{40})"', (REPO / INSTALL).read_text(), re.M)[1]
+        revision = re.search(r'^MISTRAL_5_NANO_REV="([a-f0-9]{40})"', (REPO / INSTALL).read_text(), re.MULTILINE)[1]
         snapshot = repo / "snapshots" / revision
         snapshot.mkdir(parents=True)
         blobs = repo / "blobs"
@@ -214,6 +214,39 @@ class NanoBox(unittest.TestCase):
             self.assertEqual(doc["small_model"], doc["model"])
             self.assertEqual(before, self.unit.read_bytes())
         self.assertFalse((self.config / "nano-warmup.py").exists())
+
+    def test_select_updates_a_managed_jsonc_even_without_a_json_sibling(self):
+        target = self.home / ".config/opencode/opencode.jsonc"
+        target.parent.mkdir()
+        original = {"model": "deepseek-v41/deepseek-v4.1-flash", "provider": {"deepseek-v41": {}}}
+        target.write_text("// Personal settings\n" + json.dumps(original))
+        (self.config / "opencode.major").write_text("2\n")
+        before = self.unit.read_bytes()
+        log = self.invoke("switch-model.sh", NAME, "--select")
+        self.assertNotIn("systemctl enable", log)
+        self.assertNotIn("sudo ", log)
+        self.assertFalse(target.with_suffix(".json").exists())
+        self.assertEqual(self.unit.read_bytes(), before)
+        self.assertIn("// Personal settings", target.read_text())
+        doc = json.loads(target.read_text().replace("// Personal settings", ""))
+        self.assertEqual(doc["model"], f"{NAME}/{NAME}")
+        self.assertEqual(doc["small_model"], doc["model"])
+        self.assertIn(NAME, doc["provider"])
+
+    def test_jsonc_alone_preserves_foreign_providers_and_client_only_choice(self):
+        target = self.home / ".config/opencode/opencode.jsonc"
+        target.parent.mkdir()
+        foreign = '// keep\n{"provider":{"theirs":{}}, "model":"theirs/one"}'
+        target.write_text(foreign)
+        self.invoke("switch-model.sh", NAME, "--select")
+        self.assertEqual(target.read_text(), foreign)
+        original = {"model": "qwen38/qwen3.8-27b", "provider": {"qwen38": {}}}
+        target.write_text(json.dumps(original))
+        self.invoke("switch-model.sh", NAME, "--clients")
+        doc = json.loads(target.read_text())
+        self.assertEqual(doc["model"], original["model"])
+        self.assertIn(NAME, doc["provider"])
+        self.assertFalse(target.with_suffix(".json").exists())
 
     def test_select_respects_unmanaged_defaults(self):
         original = {"model": "other/active", "provider": {"other": {"name": "Mine"}, "qwen38": {}}}

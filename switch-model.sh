@@ -2633,7 +2633,11 @@ if [ "$CHOICE" = "mistral-5-nano" ]; then
     NANO_KEEP="$("$REPO_DIR/clients/oc-limits.sh" --preserve "$NANO_CTX")"
     NANO_NAME_ONLY=()
     if [ "$CLIENTS_ONLY" -eq 1 ] && [ "$NANO_SELECT" -eq 0 ]; then NANO_NAME_ONLY=(--name-only); fi
-    for OC_JSON in "$CONFIG_DIR/opencode.json" "$HOME/.config/opencode/opencode.json"; do
+    # The merge helpers already process a managed .jsonc beside a .json.
+    # When .jsonc stands alone, pass it directly and preserve its comments.
+    NANO_USER_CFG="$HOME/.config/opencode/opencode.json"
+    if [ ! -f "$NANO_USER_CFG" ]; then NANO_USER_CFG="$HOME/.config/opencode/opencode.jsonc"; fi
+    for OC_JSON in "$CONFIG_DIR/opencode.json" "$NANO_USER_CFG"; do
       [ -f "$OC_JSON" ] || continue
       python3 "$NANO_EDIT" "$OC_JSON" --add-providers "$NANO_SRC" >/dev/null || { [ $? -eq 3 ] || echo "Check the Nano provider in $OC_JSON"; continue; }
       python3 "$NANO_EDIT" "$OC_JSON" mistral-5-nano mistral-5-nano "$NANO_CONTEXT" "$NANO_OUTPUT" --input "$NANO_INPUT" >/dev/null \
