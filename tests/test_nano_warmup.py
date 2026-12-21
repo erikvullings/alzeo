@@ -1,9 +1,12 @@
 """Exercise Nano warmup without a GPU, a user profile or installed clients."""
 
 import importlib.util
+import io
 import json
 import os
+import runpy
 import subprocess
+import sys
 import tempfile
 import threading
 import unittest
@@ -101,6 +104,45 @@ class Prefix(unittest.TestCase):
         self.assertEqual(run.call_args.kwargs["stdin"], subprocess.DEVNULL)
         self.assertEqual(set(run.call_args.kwargs["env"]), {"PATH"})
         self.assertIsNone(warm.project_input("opencode", None))
+
+    def test_isolated_home_uses_only_an_explicit_project_path(self):
+        class Captured(Exception):
+            pass
+
+        # Stop just before starting the capture server. Simulate the empty
+        # mount namespace and assert that no host path is actually created.
+        for directory, expected in (
+            (None, "/home/first"),
+            ("/tmp/work/demo", "/home/first"),
+            ("/home/demo/projects/one", "/home/demo"),
+            ("/etc/../home/demo", None),
+            ("relative/path", None),
+        ):
+            with self.subTest(directory=directory):
+                script = SRC.with_name("nano-prefix.py")
+                argv = [str(script), "claude", "first"]
+                if directory:
+                    argv.append("--project")
+                body = io.StringIO(json.dumps({"directory": directory, "text": ""}))
+                made = []
+
+                def remember(p, **kwargs):
+                    made.append(str(p))
+
+                with (
+                    patch.object(sys, "argv", argv),
+                    patch.object(sys, "stdin", body),
+                    patch.dict(os.environ, {"HOME": "/home/first"}),
+                    patch("socket.if_nameindex", return_value=[(1, "lo")]),
+                    patch.object(Path, "cwd", return_value=Path("/work")),
+                    patch.object(Path, "exists", return_value=False),
+                    patch.object(Path, "mkdir", remember),
+                    patch("http.server.ThreadingHTTPServer", side_effect=Captured),
+                ):
+                    with self.assertRaises(Captured if expected else SystemExit):
+                        runpy.run_path(str(script))
+                    self.assertEqual(os.environ["HOME"], expected or "/home/first")
+                    self.assertEqual(made, [expected] if expected == "/home/demo" else [])
 
     def test_project_option_passes_only_the_document_for_this_client(self):
         with tempfile.TemporaryDirectory(dir="/tmp") as directory:

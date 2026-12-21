@@ -22,6 +22,21 @@ suffix = sys.argv[2]
 if case not in ("opencode", "claude") or suffix not in ("first", "second"):
     raise SystemExit(2)
 marker = "ORANGE sample" if suffix == "first" else "VIOLET sample"
+project = None
+if sys.argv[3:] == ["--project"]:
+    project = json.load(sys.stdin)
+    directory = Path(project["directory"])
+    if not directory.is_absolute() or ".." in directory.parts or directory.exists():
+        raise SystemExit(2)
+    if len(directory.parts) > 3 and directory.parts[1] == "home":
+        # Claude places its memory folder ahead of tools. On opt-in only,
+        # reuse the part of the name already in the project path. Nothing
+        # from the real home directory is mounted in this namespace.
+        empty_home = Path(*directory.parts[:3])
+        empty_home.mkdir(exist_ok=True)
+        os.environ["HOME"] = str(empty_home)
+elif sys.argv[3:]:
+    raise SystemExit(2)
 model = "mistral-5-nano"
 received = []
 event = threading.Event()
@@ -122,10 +137,8 @@ with ThreadingHTTPServer(("127.0.0.1", 0), Capture) as server:
         NO_COLOR="1",
     )
     cwd = Path("/work") / suffix
-    if sys.argv[3:] == ["--project"]:
-        # Only a directory name and a text file in the disposable mount namespace.
-        project = json.load(sys.stdin)
-        cwd = Path(project["directory"])
+    if project is not None:
+        cwd = directory
         if not cwd.is_absolute() or ".." in cwd.parts or cwd.exists():
             raise SystemExit(2)
         cwd.mkdir(parents=True)
@@ -135,8 +148,6 @@ with ThreadingHTTPServer(("127.0.0.1", 0), Capture) as server:
         if project["text"]:
             name = "AGENTS.md" if case == "opencode" else "CLAUDE.md"
             (cwd / name).write_text(project["text"])
-    elif sys.argv[3:]:
-        raise SystemExit(2)
     else:
         cwd.mkdir()
     cmd = (
