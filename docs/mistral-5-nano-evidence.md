@@ -100,6 +100,60 @@ The checkpoint already has mixed formats. We keep its precision for the target.
 The draft uses a smaller, 65,536-token vocabulary and NVFP4. It proposes tokens.
 The target can reject proposals and still emit any of its 262,144 tokens.
 
+### What the loader saw
+
+We compared the same checkpoint in separate starts of stock MTP 3 and the Alzeo package.
+The first snapshot follows loading. The second follows weight preparation, before serving.
+Each entry covers one registered parameter or buffer, including repeated names for the same
+tensor object. A match requires the same type, shape, strides, byte count, SHA-256 of
+logical bytes and first name for that object.
+
+| Component | Entries equal after load | Entries equal after preparation | Changed layouts |
+| --- | ---: | ---: | --- |
+| Target including vision | 1,298 / 1,298 | 1,238 / 1,298 | 32 GDP, 28 expert W2 |
+| MTP | 43 / 43 | 42 / 43 | 1 expert W2 |
+
+We checked every difference independently on the CPU using the original checkpoint bytes.
+For each W2 matrix the same four-bit codes reproduced both the stock Humming layout and
+Alzeo's layout. Each GDP parameter keeps the BF16 groups that fall outside the exponent
+table. We reproduced the original projection and those groups. All 61 pairs of fingerprints
+matched the predicted layouts. The inverse tests below also cover auxiliary storage outside
+the registered tensors. These counts overlap.
+
+<details>
+<summary>Check all 2,682 pairs with Python</summary>
+
+Download `nano-loader.jsonl` from the release. Its rows hold the phase, component, name
+and two records in stock and Alzeo order. Each record contains kind, data type, shape,
+strides, size in bytes, tensor SHA-256 and alias. The file contains no weights.
+
+```bash
+python3 -I - <<'PY'
+from collections import Counter
+import hashlib, json, pathlib
+
+raw = pathlib.Path("nano-loader.jsonl").read_bytes()
+assert hashlib.sha256(raw).hexdigest() == "d656b77709f88044d153b17e21ce0f01966ee8ac38ce7586739a8961ac6256a1"
+totals, matched, changes = Counter(), Counter(), Counter()
+for phase, component, name, stock, alzeo in map(json.loads, raw.splitlines()):
+    key = phase, component
+    totals[key] += 1
+    if stock == alzeo:
+        matched[key] += 1
+    else:
+        part = name.split(".")[-2 if name.endswith(".weight") else -1]
+        changes[component, part] += 1
+for key in totals:
+    print(*key, matched[key], "/", totals[key])
+print(changes)
+PY
+```
+
+This verifies the recorded comparison. Repeating the loader checks requires access to the
+checkpoint. The draft's reduced output vocabulary and later sampling steps are separate.
+
+</details>
+
 ### Weight layouts
 
 During a model load, we inverted the layouts below and compared them directly to the
