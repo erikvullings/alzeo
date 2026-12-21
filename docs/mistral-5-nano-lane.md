@@ -120,6 +120,20 @@ file contains timings and counts. Keep only runs that end with `"complete": true
   and gaps between content chunks. A cached prompt or missing token IDs invalidates this phase.
   The reported gap is the median across requests of each request's 95th percentile.
 
+For exactly 32 simultaneous requests, run the additional test on a dedicated, freshly
+started server. Use the same key and port rules as above.
+
+```bash
+python3 -I bench/bench-nano.py --fetch-article --burst-32 --run nano-32.jsonl \
+  --port 30000 --key-file "$HOME/.config/qwen38/api-key"
+```
+
+This mode checks a separate fingerprint for 96 requests. It sends three waves of 32 with a
+512-token cap. Each wave drains fully before the next one starts. Every task appears 16 times
+in total. The client checks that all 32 requests overlap, that the server reports 32 running
+and that no prompt hit the cache or triggered preemption. The median throughput includes prompt
+processing and the time it takes for the last response to finish. It covers the whole group.
+
 ## Maintenance
 
 - To install the service on demand, use the normal [installer](install.md). Pass

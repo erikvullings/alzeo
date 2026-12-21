@@ -25,6 +25,7 @@ MODEL = "mistral-5-nano"
 LEVELS = (1, 2, 4, 8, 16, 32)
 ARTICLE = "74ed60f5bad9abd4aabd1f7f9d849c063100377064acb3a66ac5c8ac00e7bbd1"
 PLAN = "8e74fd12af6aacab5f0cb7518b43df0f494fa9f06c76af831e494036f9a05641"
+BURST_PLAN = "a87034927b865d52c6edcc580e5084125274522cf7bd40435cbf41902e59c30c"
 URL = (
     "https://datasets-server.huggingface.co/rows?dataset=wikimedia/wikipedia"
     "&config=20231101.en&split=train&offset=5078&length=1"
@@ -143,7 +144,8 @@ def response(rows, detailed):
             chunk = choice.get("token_ids")
             if chunk:
                 require(
-                    isinstance(chunk, list) and all(type(i) is int and i >= 0 for i in chunk), "Invalid token IDs"
+                    isinstance(chunk, list) and all(type(i) is int and i >= 0 for i in chunk),
+                    "Invalid token IDs",
                 )
                 ids += len(chunk)
                 tokens.append(ms)
@@ -308,23 +310,131 @@ def run(client, tasks, observe, dest):
         save({"complete": True, "unix_s": time.time()})
 
 
+def burst_plan(tasks):
+    """Three separate 32-request waves. Each of six tasks appears 16 times overall."""
+    packets = []
+    for i in range(96):
+        name, body = payload(tasks, "speed", (i % 6, 32001 + i, i // 32))
+        body["cache_salt"] = f"nano-burst-32-v1-{i}"
+        raw = json.dumps(body, separators=(",", ":"), allow_nan=False).encode()
+        packets.append((name, body["seed"], raw))
+    return packets
+
+
+def verify_bursts(tasks):
+    result = digest(b"\n".join(raw for _, _, raw in burst_plan(tasks)))
+    require(result == BURST_PLAN, "Burst request fingerprint mismatch")
+    return result
+
+
+def occupancy(client):
+    raw = client.request("/metrics").decode()
+
+    def total(name):
+        values = re.findall(rf"^vllm:{name}(?:\{{[^}}]*\}})? ([0-9.e+]+)$", raw, re.MULTILINE)
+        require(values, "Missing server occupancy metric " + name)
+        x = sum(float(v) for v in values)
+        require(x >= 0 and x.is_integer(), "Invalid occupancy metric")
+        return int(x)
+
+    return total("num_requests_running"), total("num_preemptions_total")
+
+
+def burst(client, packets):
+    require(len(packets) == 32, "A wave needs exactly 32 requests")
+    gate = threading.Barrier(33, timeout=30)
+
+    def serve(entry):
+        name, seed, raw = entry
+        gate.wait()
+        before = time.perf_counter_ns()
+        row = client.request("/v1/chat/completions", raw)
+        after = time.perf_counter_ns()
+        require(row["cached"] == 0, "A prompt hit the cache. Use a fresh server")
+        return {"task": name, "seed": seed, "start_ns": before, "end_ns": after, **row}
+
+    active, baseline = occupancy(client)
+    require(active == 0, "Use a dedicated idle server")
+    peak = 0
+    with ThreadPoolExecutor(max_workers=32) as pool:
+        futures = [pool.submit(serve, packet) for packet in packets]
+        gate.wait()
+        while wait(futures, timeout=0.25).not_done:
+            running, count = occupancy(client)
+            peak = max(peak, running)
+            require(count == baseline, "A request was preempted or the server restarted")
+        rows = [future.result() for future in futures]
+    remaining, count = occupancy(client)
+    require(peak == 32 and remaining == 0 and count == baseline, "Could not verify a clean wave of 32")
+    origin = min(r["start_ns"] for r in rows)
+    for r in rows:
+        r["start_ns"] -= origin
+        r["end_ns"] -= origin
+    last = max(r["end_ns"] for r in rows)
+    span = max(r["start_ns"] for r in rows)
+    common = min(r["end_ns"] for r in rows) - span
+    require(0 < common <= last, "Requests did not overlap")
+    output = sum(r["tokens"] for r in rows)
+    return {
+        "rows": rows,
+        "running_peak": peak,
+        "launch_span_ms": round(span / 1e6, 3),
+        "all_in_flight_s": round(common / 1e9, 6),
+        "elapsed_ns": last,
+        "output_tokens": output,
+        "aggregate": round(output * 1e9 / last, 2),
+        "mean_decode": round(mean(r["decode"] for r in rows), 2),
+    }
+
+
+def run_bursts(client, tasks, dest):
+    models = json.loads(client.request("/v1/models"))["data"]
+    require(models and models[0]["id"] == MODEL, "Load Mistral 5 Nano first")
+    require(models[0].get("max_model_len") == 1048576, "The comparison requires the 1M window")
+    packets = burst_plan(tasks)
+    with dest.open("x", encoding="utf-8") as sink:
+        values = []
+        for j in range(3):
+            part = packets[32 * j : 32 * (j + 1)]
+            record = burst(client, part)
+            record["pass"] = j + 1
+            record["requests_sha256"] = digest(b"\n".join(raw for _, _, raw in part))
+            print(json.dumps(record, allow_nan=False), file=sink, flush=True)
+            values.append(record["aggregate"])
+            print("32-request wave", j + 1, record["aggregate"], "tok/s", flush=True)
+        end = {"complete": True, "median": median(values)}
+        print(json.dumps(end, allow_nan=False), file=sink, flush=True)
+        return end
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     source = parser.add_mutually_exclusive_group(required=True)
     source.add_argument("--article", type=Path, help="Local UTF-8 Wikipedia text, starting at character 1")
-    source.add_argument("--fetch-article", action="store_true", help="Fetch the pinned sample from Hugging Face")
+    source.add_argument(
+        "--fetch-article", action="store_true", help="Fetch the pinned sample from Hugging Face"
+    )
     parser.add_argument(
-        "--run", type=Path, metavar="REPORT", help="Run all 492 requests and create a new JSONL report"
+        "--run", type=Path, metavar="REPORT", help="Run the benchmark and create a new JSONL report"
     )
     parser.add_argument("--port", type=int, default=30000, help="Local endpoint port (default 30000)")
     parser.add_argument("--key-file", type=Path, help="Key for the authenticated Alzeo Nano engine port")
     parser.add_argument(
         "--metrics", action="store_true", help="Sample native vLLM metrics on a dedicated engine port"
     )
+    parser.add_argument(
+        "--burst-32",
+        action="store_true",
+        help="Run three waves of exactly 32 instead. Requires native metrics",
+    )
     args = parser.parse_args()
     tasks = inputs(args.article)
     print("Request fingerprint", verify(tasks), flush=True)
-    if args.run:
+    if args.burst_32:
+        print("Burst fingerprint", verify_bursts(tasks), flush=True)
+        if args.run:
+            run_bursts(Client(args.port, args.key_file), tasks, args.run)
+    elif args.run:
         run(Client(args.port, args.key_file), tasks, args.metrics, args.run)
 
 

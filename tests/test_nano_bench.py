@@ -35,13 +35,84 @@ def events(cached=0, ids=(22, 23), finish="stop"):
     yield (
         46,
         data(
-            usage={"prompt_tokens": 21, "completion_tokens": 4, "prompt_tokens_details": {"cached_tokens": cached}}
+            usage={
+                "prompt_tokens": 21,
+                "completion_tokens": 4,
+                "prompt_tokens_details": {"cached_tokens": cached},
+            }
         ),
     )
     yield 47, b"data: [DONE]\n\n"
 
 
 class NanoBench(unittest.TestCase):
+    def test_exact_waves_are_balanced_distinct_and_synchronized(self):
+        waves = BENCH["burst_plan"](TASKS)
+        self.assertEqual(len(waves), 3 * 32)
+        self.assertEqual(len({json.loads(r)["cache_salt"] for _, _, r in waves}), 96)
+        self.assertEqual(len({seed for _, seed, _ in waves}), 96)
+        self.assertEqual({sum(label == key for label, _, _ in waves) for key in TASKS}, {16})
+        self.assertTrue(all(json.loads(r)["max_tokens"] == 512 for _, _, r in waves))
+
+        class Fake:
+            def __init__(self):
+                self.gate = threading.Barrier(33, timeout=5)
+                self.busy = False
+
+            def request(self, path, body=None, detailed=False):
+                if path == "/v1/models":
+                    return b'{"data":[{"id":"mistral-5-nano","max_model_len":1048576}]}'
+                if path == "/metrics":
+                    peak = 0
+                    if self.busy and self.gate.n_waiting == 32:
+                        self.gate.wait()
+                        self.busy = False
+                        peak = 32
+                    return f"vllm:num_requests_running {peak}\nvllm:num_preemptions_total 0\n".encode()
+                self.busy = True
+                self.gate.wait()
+                return {"tokens": 512, "cached": 0, "decode": 10}
+
+        with tempfile.TemporaryDirectory() as work, contextlib.redirect_stdout(io.StringIO()):
+            target = Path(work) / "waves.jsonl"
+            end = BENCH["run_bursts"](Fake(), TASKS, target)
+            *trials, last = map(json.loads, target.read_text().splitlines())
+            self.assertEqual(last, end)
+            self.assertEqual(end["median"], sorted(r["aggregate"] for r in trials)[1])
+            self.assertEqual(len(trials), 3)
+            for record in trials:
+                self.assertEqual(record["running_peak"], 32)
+                self.assertEqual(record["output_tokens"], 32 * 512)
+                self.assertGreater(record["all_in_flight_s"], 0)
+                self.assertEqual(len(record["rows"]), 32)
+                self.assertEqual(record["aggregate"], round(16384e9 / record["elapsed_ns"], 2))
+            with self.assertRaises(FileExistsError):
+                BENCH["run_bursts"](Fake(), TASKS, target)
+
+    def test_peak_or_cache_cannot_be_assumed(self):
+        class Fake:
+            def request(self, path, body=None, detailed=False):
+                if path == "/metrics":
+                    return b"vllm:num_requests_running 0\nvllm:num_preemptions_total 0\n"
+                return {"tokens": 512, "cached": 0, "decode": 10}
+
+        with self.assertRaisesRegex(ValueError, "fingerprint mismatch"):
+            BENCH["verify_bursts"](TASKS)
+        jobs = BENCH["burst_plan"](TASKS)
+        with self.assertRaisesRegex(ValueError, "exactly 32"):
+            BENCH["burst"](Fake(), jobs[:31])
+        with self.assertRaisesRegex(ValueError, "verify a clean wave"):
+            BENCH["burst"](Fake(), jobs[:32])
+
+        class Cached(Fake):
+            def request(self, path, body=None, detailed=False):
+                if path == "/metrics":
+                    return super().request(path)
+                return {"tokens": 512, "cached": 1, "decode": 10}
+
+        with self.assertRaisesRegex(ValueError, "hit the cache"):
+            BENCH["burst"](Cached(), jobs[:32])
+
     def test_tokens_are_distinct_from_sse_events_and_text(self):
         parse = BENCH["response"]
         result = parse(events(), True)
@@ -180,7 +251,9 @@ class NanoBench(unittest.TestCase):
         self.assertEqual(summaries["speed", 32]["tokens_per_cycle"], 2.5)
         self.assertEqual(summaries["latency", 32]["ttft_p95_ms"], 11)
         for phase, n in (("speed", 252), ("latency", 240)):
-            self.assertEqual(sum(len(r["rows"]) for r in records if r.get("phase") == phase and "rows" in r), n)
+            self.assertEqual(
+                sum(len(r["rows"]) for r in records if r.get("phase") == phase and "rows" in r), n
+            )
 
     def test_scrape_metrics_handles_labels(self):
         client = BENCH["Client"](30001, None)
