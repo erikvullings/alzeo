@@ -22,6 +22,81 @@ target weight change beyond stock, invalid speculation, corruption, crash or mod
 safety regression also blocks a release. A failed gate stays in the record. A corrected build
 requires fresh confirmation. The measurements cannot guarantee identical answers on future inputs.
 
+## What the binary preserves
+
+We tested [this GB10 package](../images/nano-gb10/Dockerfile) on 21 December 2026.
+The checkpoint already has mixed formats. We keep its precision for the target.
+The draft uses a smaller, 65,536-token vocabulary and NVFP4. It proposes tokens.
+The target can reject proposals and still emit any of its 262,144 tokens.
+
+### Weight layouts
+
+During a model load, we inverted the layouts below and compared them directly to the
+values supplied to each packer. This checks **lossless storage** in these layouts.
+It cannot establish that a kernel computes the same floating-point result.
+
+| Layout | Matrices | Weight values checked | Scales checked |
+| --- | ---: | ---: | ---: |
+| Expert W2 | 29 | 46,707,769,344 | 1,459,617,792 |
+| MX16 | 94 | 1,305,477,120 | 40,796,160 |
+| Slim BF16 | 32 | 1,811,939,328 | 0 |
+| Paired BF16 | 90 | 287,834,112 | 0 |
+| Target output head | 1 | 805,306,368 | 0 |
+| **Total** | **246** | **50,918,326,272** | **1,500,413,952** |
+
+All comparisons matched. When a pair falls outside the table, the decoder uses the original
+BF16 values. We exclude duplicate representations and the temporary draft head from the total.
+We also verified the binding to the target head and the draft token map. The total covers
+these transformations only. It is not the model's parameter count.
+
+### Sampling and block verification
+
+We independently enumerated [Sun et al., Algorithm 2](https://arxiv.org/pdf/2403.10444#page=4)
+with fractions. We concatenate blocks until we have four tokens, then truncate. For each of
+nine target and draft pairs, four initial states and draft depths 0 to 3, the distribution
+over all 256 four-token strings equaled direct sampling from the target. **144/144** finite
+cases matched. This calculation tests the reference rule.
+
+We then sampled **445,440** four-token sequences with the packaged GPU routines at
+temperature 1 and min-p 0.005. For a dependent four-symbol chain starting in state 0,
+we tested the full first block and the first four emitted tokens against the two exact
+distributions. No outputs fell outside the expected support.
+
+| Padded width | Symbol IDs | Draws per depth | Largest deviation, first block | Largest deviation, four tokens |
+| ---: | --- | ---: | ---: | ---: |
+| 32 | 0, 3, 7, 16 | 98,304 | 2.517 | 3.055 |
+| 8,208 | 1, 1024, 8191, 8194 | 12,288 | 3.455 | 2.439 |
+| 262,144 | 0, 65535, 131071, 262143 | 768 | 2.089 | 3.317 |
+
+For each cell with expected probability `p`, count `c` and sample size `N`, the deviation
+is `abs(c - N*p) / max(1, sqrt(N*p*(1-p)))`. The diagnostic limit was 6.5. Even the widest
+test uses only four symbols. These diagnostics cannot rule out small biases or cover
+every real vocabulary distribution.
+
+<details>
+<summary>Transition probabilities and boundary checks</summary>
+
+Rows give the current symbol, columns the next symbol. Values are percentages after filtering.
+The target test input replaces each zero weight with 0.00001 before applying min-p.
+
+| State | Target | Draft |
+| ---: | --- | --- |
+| 0 | 41, 25, 0, 34 | 18, 47, 35, 0 |
+| 1 | 0, 12, 23, 65 | 2, 0, 16, 82 |
+| 2 | 29, 0, 71, 0 | 60, 22, 18, 0 |
+| 3 | 0, 0, 19, 81 | 55, 45, 0, 0 |
+
+- At temperature 0, 256 sequences across the smallest and largest widths followed the
+  target's highest scoring token at every accepted step.
+- The min-p routine matched stock bit for bit on 57,962,624 FP32 scores across 25 shapes.
+  We included the cutoff and its two neighboring floats, checked padding, and verified
+  rejection of three unsupported layouts before any write.
+- With the real model, 138 requests produced 1,801 tokens at concurrency 1, 2, 3, 4, 8, 16
+  and 32. We checked token restrictions, bias, token IDs, lengths and log probability
+  consistency under mixed sampling settings.
+
+</details>
+
 ## Numerical agreement
 
 We compare both engines to one stock MTP3 run. We repeat stock and Alzeo twice each from
