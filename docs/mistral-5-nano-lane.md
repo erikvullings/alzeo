@@ -8,9 +8,9 @@ The API model name is `mistral-5-nano`.
 ## Load it
 
 On an [installed box](install.md), open **Lanes**, choose **Mistral 5 Nano** and review the **Load**
-steps. The first Load assembles the arm64 runtime and checks the checkpoint. If the steps include
-**Point the boot**, confirming them also selects the lane for the next boot. **Stop** ends active requests.
-Use the terminal procedure below to keep your boot choice.
+steps. Select the [context and memory](#context-and-memory) you need. The first Load assembles
+the arm64 runtime and checks the checkpoint. Leave **Make Nano the model that starts at boot**
+unchecked to keep the current boot selection. **Stop** ends active requests.
 
 Nano and [OvisOCR3](ocr-lane.md) take turns on the GPU. Nano left as little as
 [14.43 GiB available](mistral-5-nano-evidence.md#power-and-available-memory)
@@ -76,11 +76,57 @@ a memory path before listing its tools. Add `--include-home-path` to the project
 to include your `/home/USER` path in that local prompt. The probe creates an empty home
 with that name. It never mounts your actual home. This flag requires `--project`.
 
-The service allows **1,048,576 tokens per request** including the reply. The runtime shares a
-memory pool among up to 32 active sequences. Available memory at launch determines the pool size.
-A long session, images, agent calls and pending replies compete for space. The setting does not
-reserve a million tokens for each agent. Leave room for the reply, tools and template.
-[Client budgets](../clients/oc-limits.sh) also leave space for compaction.
+## Context and memory
+
+In **Now** or **Lanes**, choose **Load** and check **Context & memory**.
+
+* **Per request** includes instructions, history, images, tool results and the answer.
+  A new installation starts at **1M**. Choose a smaller limit to bound individual conversations.
+* **Shared memory** sets the engine's target across all requests. Choose **Compact** to
+  leave room for other apps, **Balanced** for several agents or **Maximum** (the default)
+  to dedicate the Spark to Nano. The operating system uses some of the memory outside
+  the target. Actual cache capacity depends on memory available at startup.
+
+The service shares one cache across up to 32 running requests. Selecting 1M lets one
+request reach that size. Several long requests can compete for space or wait in the queue.
+Changing the memory setting keeps the per-request window you chose. Finish active work
+before reloading the service. A reload clears the GPU cache.
+
+From a terminal, prepare the lane as above, stop the running model and set both choices.
+This example preserves the boot selection and updates managed clients.
+
+```bash
+./switch-model.sh mistral-5-nano --nano-load 256k shared
+sudo systemctl start qwen38-mistral-5-nano
+```
+
+The window argument accepts `128k`, `256k`, `512k` or `1m`. The memory argument accepts
+`compact`, `shared` (Balanced) or `dedicated` (Maximum). Use `--nano-profile` in place
+of `--nano-load` to also select Nano at boot. The installed service remembers both choices.
+
+### When OpenCode compacts
+
+These are the defaults with Alzeo-managed **OpenCode 2.5.1**. OpenCode counts the
+last measured turn plus an estimate of new content. It can start preparing a summary
+in the background well before it replaces older messages. The reply budget shrinks
+as a conversation fills up, then expands again after a summary.
+
+| Per request | Engine limit | OpenCode context | Automatic compaction near | Reply cap on a short prompt |
+| --- | ---: | ---: | ---: | ---: |
+| 128K | 131,072 | 129,000 | 119,808 | 32,000 |
+| 256K | 262,144 | 259,000 | 247,808 | 64,000 |
+| 512K | 524,288 | 519,000 | 505,808 | 64,000 |
+| 1M | 1,048,576 | 1,038,000 | 1,019,808 | 64,000 |
+
+A large paste, image or tool result can trigger compaction sooner. OpenCode
+[shortens long tool results](https://github.com/anomalyco/opencode/blob/d98c6c183c72d0f9aa66108721b2a27c04936df2/packages/core/src/session/recent-text.ts)
+in the recent history included with a summary. The agent may need to read a file
+again. A summary can omit details. Store important project decisions in a file.
+
+OpenCode applies its buffer across a running instance. Use the cockpit to change
+lanes and reopen any running terminal client to pick up the settings. A manual
+provider change inside OpenCode can keep the previous buffer. Alzeo respects an
+existing custom buffer and `auto: false`. Those settings can change these thresholds.
 
 ## What runs locally
 

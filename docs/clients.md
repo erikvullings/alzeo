@@ -191,7 +191,10 @@ set `reasoning_effort` at the top level. For Anthropic Messages, use `output_con
 levels are `low`, `high` and `max`. The proxy maps `none` and `minimal` to `low`, `medium` to `high` and
 `xhigh` to `max`. Even `low` allows reasoning tokens. Allow room for them in the output budget.
 The [automatic warmup](mistral-5-nano-lane.md#first-turn-and-cache) uses clean client sessions.
-Including project instructions requires an explicit local command.
+Including project instructions requires an explicit local command. Choose
+[128K to 1M per request](mistral-5-nano-lane.md#context-and-memory) at load time. The
+[OpenCode compaction table](mistral-5-nano-lane.md#when-opencode-compacts) shows when
+a long session normally switches to a summary.
 
 The two TensorFold lanes, Qwen4 35B-A3B FP8 and Cyber-Frost 35B FP8 (TensorFold as MiaAI-Lab's recipe builds it,
 [docs/tensorfold-lanes.md](tensorfold-lanes.md)), take text and images (50 a request at most) and render Qwen's chat
