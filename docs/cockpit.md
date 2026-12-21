@@ -92,7 +92,7 @@ question you had when you opened the page.
 
 | View | What it answers | What you can do there |
 |---|---|---|
-| **Now** | Is the box serving, and on what? The pool of unified memory and what holds it, the twenty-two lanes with each one's engine and its version, activity (how far a long prompt has got), the last events | Load a lane from the rack; the Engine actions button at the top, on every view, runs a smoke generation, flushes the prefix cache, aborts every generation, writes a diagnostics bundle and fits opencode's limits |
+| **Now** | Is the box serving, and on what? The pool of unified memory and what holds it, the 23 lanes with their engines and versions, activity (how far a long prompt has got), the last events | Load a lane from the rack; the Engine actions button at the top, on every view, runs a smoke generation, flushes the prefix cache, aborts every generation, writes a diagnostics bundle and fits opencode's limits |
 | **Agent** | opencode's own web interface, framed behind this login | Run a session on the box from a laptop or a phone, no terminal |
 | **Lanes** | Which lanes exist, which one serves, each one's versions by their official names and its engine with its version, what the probes and containers say, the engine's facts and the proxy | Act on any lane this repo installed: Load runs the switch-stop-start journey in one path |
 | **Traffic** | What the engine and the proxy each did with the same traffic: live feed, abandoned-request guard, pool and decode, and the last 5 minutes from the engine's own counters (prompt tokens from the cache, decode speed, first token, tokens per second) | Read a dead decode from both sides of the wire |
@@ -251,7 +251,7 @@ themes.
   browser"); the diagnostics
   bundle masks it.
 - **Checkpoints.** Library lists every lane's checkpoints, the text lanes', the image
-  and video lanes', Kolibri's, the two Nemotron lanes' (their drafters too), Qwen3.8 Flash-Next FP4-Local's, Ornith's, the Qwen3.8 Flash-Next Unsloth GGUF lane's (its draft too), the NVIDIA Nemotron Transcribe lane's, the two Liquid AI lanes' (LFM2.5's draft too), the Inkling 2 Mini lane's and the Qwen4 35B-A3B lane's, in the caches the lanes read (each lane's unit says
+  and video lanes', Kolibri's, the two Nemotron lanes' (their drafters too), Qwen3.8 Flash-Next FP4-Local's, Ornith's, the Qwen3.8 Flash-Next Unsloth GGUF lane's (its draft too), the NVIDIA Nemotron Transcribe lane's, the two Liquid AI lanes' (LFM2.5's draft too), the Inkling 2 Mini lane's, the Qwen4 35B-A3B lane's and Mistral 5 Nano's, in the caches the lanes read (each lane's unit says
   which), each revision pinned or stray, with what it holds on disk. A stray revision
   is one no pin, no installed unit and no ref names: the line says what deleting it
   frees, or why it stays (a ref names it, and a load by name reads it), and one button

@@ -119,7 +119,8 @@ Served model names: `qwen3.8-27b` (27B lane, both context modes),
 `kolibri-1` (Kolibri lane), `nemotron-3.5-bolt` (Nemotron lane), `nemotron-3.5-super-vl`
 (Nemotron Super lane), `ornith-1.5-122b` (Ornith lane), `lfm2.5-24b-a2b` (Liquid AI LFM2.5 24B-A2B lane),
 `lfm3-1.7b` (Liquid AI LFM3 lane), `inkling-2-mini` (Inkling 2 Mini lane), `qwen4-35b-a3b` (Qwen4 35B-A3B lane),
-`qwen4-35b-a3b-fp8` (Qwen4 35B-A3B FP8 lane), `cyber-frost-35b-fp8` (Cyber-Frost 35B FP8 lane) and
+`qwen4-35b-a3b-fp8` (Qwen4 35B-A3B FP8 lane), `cyber-frost-35b-fp8` (Cyber-Frost 35B FP8 lane),
+`mistral-5-nano` (Mistral 5 Nano, beta) and
 `deepseek-v4.1-flash` (DeepSeek V4.1 Flash 1214 lane, beta). Send the name, not the checkpoint path. A client set up for one lane
 keeps working on another: SGLang answers any name, and on the vLLM lanes, whose vLLM
 refuses a model it does not serve, the proxy gives such a request the served name
@@ -185,6 +186,13 @@ and `ultra` xhigh), top-level or in `chat_template_kwargs`, and `enable_thinking
 `tool_calls`. `/v1/systemone` is not served on it: System One is not measured on Qwen4 yet. Its window
 is 1,048,576 tokens, and its KV cache holds it whole (1,278,336 tokens at its share of 0.72).
 
+[Mistral 5 Nano](mistral-5-nano-lane.md) accepts text, image attachments and tool calls. For OpenAI chat,
+set `reasoning_effort` at the top level. For Anthropic Messages, use `output_config.effort`. The available
+levels are `low`, `high` and `max`. The proxy maps `none` and `minimal` to `low`, `medium` to `high` and
+`xhigh` to `max`. Even `low` allows reasoning tokens. Allow room for them in the output budget.
+The [automatic warmup](mistral-5-nano-lane.md#first-turn-and-cache) uses clean client sessions.
+Including project instructions requires an explicit local command.
+
 The two TensorFold lanes, Qwen4 35B-A3B FP8 and Cyber-Frost 35B FP8 (TensorFold as MiaAI-Lab's recipe builds it,
 [docs/tensorfold-lanes.md](tensorfold-lanes.md)), take text and images (50 a request at most) and render Qwen's chat
 template for Qwen4, with the same four levels. TensorFold takes a `reasoning_effort` of `none`, `minimal`, `low`,
@@ -227,7 +235,7 @@ ceiling (`FLASH_PROMPT_CEILING_TOKENS`, 250,000 by default), which keeps a long
 flash prefill off the memory edge. The engine itself refuses a request whose
 prompt plus `max_tokens` passes its window (262,144 tokens on most lanes;
 1,010,000 on the 27B in 1M mode; 1,048,576 on Super VL, Ornith, and FP4-Local
-with its 1M option, the Inkling 2 Mini lane and the Qwen4 35B-A3B lane; 524,288 on the two TensorFold lanes; 131,072 on the
+with its 1M option, Inkling 2 Mini, Qwen4 35B-A3B and Mistral 5 Nano; 524,288 on the two TensorFold lanes; 131,072 on the
 Liquid AI LFM2.5 24B-A2B lane). A 413 means a body over `MAX_BODY_BYTES` (256 MiB), refused before a
 byte of it is read.
 
