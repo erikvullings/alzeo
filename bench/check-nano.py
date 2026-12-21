@@ -86,6 +86,23 @@ def point_gates(points):
     return gates
 
 
+def paired_outcomes(rows):
+    """Count complete successes on identical items. Keep partial credit visible."""
+    matrix = [[0] * 3 for _ in range(3)]
+    for _, stock, alzeo, _, _ in rows:
+        matrix[stock][alzeo] += 1
+    both = matrix[2][2]
+    lost = matrix[2][0] + matrix[2][1]
+    gained = matrix[0][2] + matrix[1][2]
+    return {
+        "both_full": both,
+        "stock_only_full": lost,
+        "alzeo_only_full": gained,
+        "neither_full": len(rows) - both - lost - gained,
+        "fail_partial_pass": matrix,
+    }
+
+
 def recompute(data):
     import numpy as np
 
@@ -139,6 +156,7 @@ def recompute(data):
         mean, boot = paired(scores / 2, [r[0] for r in rows], rng)
         report[name] = interval(mean, boot)
         report[name]["half_points"] = points[name]
+        report[name]["paired_outcomes"] = paired_outcomes(rows)
         report[name]["truncated"] = [sum(r[i] for r in rows) for i in (3, 4)]
         center += mean / len(TASKS)
         combined += boot / len(TASKS)

@@ -53,6 +53,24 @@ class TestNanoEvidence(unittest.TestCase):
             with self.subTest(change=change), self.assertRaises(ValueError):
                 CHECK["validate"](data)
 
+    def test_equal_totals_can_hide_changed_answers(self):
+        rows = [[0, 2, 0, 0, 1], [0, 0, 2, 0, 0], [0, 2, 2, 0, 0], [0, 0, 0, 1, 0]]
+        summary = CHECK["paired_outcomes"](rows)
+        self.assertEqual(summary["both_full"], 1)
+        self.assertEqual(summary["stock_only_full"], 1)
+        self.assertEqual(summary["alzeo_only_full"], 1)
+        self.assertEqual(summary["neither_full"], 1)
+        self.assertEqual(summary["fail_partial_pass"], [[1, 0, 1], [0, 0, 0], [1, 0, 1]])
+
+    def test_tool_partial_scores_are_separate(self):
+        rows = [[0, a, b, 0, 0] for a, b in ((2, 1), (2, 1), (1, 2), (1, 0), (0, 1))]
+        result = CHECK["paired_outcomes"](rows)
+        self.assertEqual(result["both_full"], 0)
+        self.assertEqual(result["stock_only_full"], 2)
+        self.assertEqual(result["alzeo_only_full"], 1)
+        self.assertEqual(result["neither_full"], 2)
+        self.assertEqual(result["fail_partial_pass"], [[0, 1, 0], [1, 0, 1], [0, 2, 0]])
+
     def test_discrete_margins_and_vision_floor(self):
         points = {k: (0, 0) for k in CHECK["TASKS"]}
         # 33/1140 lost answers pass the three-point limit, 35/1140 do not.

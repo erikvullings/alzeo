@@ -513,6 +513,19 @@ two percentage points. No individual observed score may drop by more than three 
 Vision must also reach at least 80% correct. This overall test cannot establish non-inferiority
 on each individual skill.
 
+### Which tasks did each engine solve?
+
+The verifier pairs attempts on **the same item**. Two equal scores can hide different
+failures. For each task set, `paired_outcomes` counts full passes by both engines, by
+stock alone, by Alzeo alone and by neither. The fraction of stock successes that also
+pass on Alzeo is `both_full / (both_full + stock_only_full)`. It is undefined when stock
+has no full pass. Show the numerator and denominator for each task set.
+
+A partial tool result earns one of two points. The `fail_partial_pass` table keeps all
+nine combinations, with stock on the rows and Alzeo on the columns. The main capability
+score continues to use points. A different outcome on a single sampled answer can also
+reflect random variation.
+
 ### Recreate the 2,485 requests
 
 [The recipe](../bench/prepare-nano.py) runs offline and includes the synthetic image
