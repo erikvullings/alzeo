@@ -217,6 +217,68 @@ class PinnedBySha256(unittest.TestCase):
         self.b = Box(["model.safetensors"])          # the box writes "w" in each file
         self.good = hashlib.sha256(b"w").hexdigest()
 
+    def test_multiple_shards_checked_individually(self):
+        names = [f"params/part-{i}.safetensors" for i in range(6)]
+        box = Box(names)
+        pins = [v for n in names for v in ("--sha256", f"{n}={self.good}")]
+        rc, _, err, _ = box.run("--offline-first", *pins)
+        self.assertEqual(rc, 0, err)
+        for i in (0, 3, 5):
+            bad = pins.copy()
+            bad[2 * i + 1] = names[i] + "=" + "0" * 64
+            rc, out, err, _ = box.run("--offline-first", *bad)
+            self.assertNotEqual(rc, 0)
+            self.assertIn(f"{names[i]}: sha256 {self.good}", err)
+            self.assertNotIn(str(box.snap), out)
+
+    def test_empty_and_partial_last_read_with_hub_links(self):
+        names = ["empty.bin", "large.bin", "model.safetensors"]
+        box = Box(names)
+        pins = []
+        blobs = box.cache / "blobs"
+        blobs.mkdir(exist_ok=True)
+        for name, data in zip(names, (b"", b"x" * (2 << 20) + b"yz", b"0123" * (1 << 18))):
+            sha = hashlib.sha256(data).hexdigest()
+            (blobs / sha).write_bytes(data)
+            (box.snap / name).unlink()
+            (box.snap / name).symlink_to("../../blobs/" + sha)
+            pins.extend(["--sha256", name + "=" + sha])
+        rc, _, err, _ = box.run("--offline-first", *pins)
+        self.assertEqual(rc, 0, err)
+        with (box.snap / "large.bin").open("r+b") as f:
+            f.seek(-1, os.SEEK_END)
+            f.write(b"x")
+        rc, _, err, _ = box.run("--offline-first", *pins)
+        self.assertNotEqual(rc, 0)
+        self.assertIn("large.bin: sha256", err)
+
+    def test_replaced_path_during_hash_is_refused(self):
+        # Swap in a different inode of the same size while the pinned one is open.
+        with (self.b.d / "py/sitecustomize.py").open("a") as f:
+            f.write("""
+_fstat = os.fstat
+def mutate(fd):
+    before = _fstat(fd)
+    name = os.path.join(os.environ["SNAP"], "model.safetensors")
+    if os.path.samestat(before, os.stat(name)):
+        with open(name + ".new", "wb") as replacement:
+            replacement.write(b"x")
+        os.replace(name + ".new", name)
+    return before
+os.fstat = mutate
+""")
+        rc, out, err, _ = self.b.run("--offline-first", "--sha256", f"model.safetensors={self.good}")
+        self.assertNotEqual(rc, 0)
+        self.assertIn("changed during verification", err)
+        self.assertNotIn(str(self.b.snap), out)
+
+    def test_disallowed_paths_checked_before_open(self):
+        for bad in ("/etc/hosts", "../other", "x/../y", "x//file", "./foo"):
+            with self.subTest(path=bad):
+                rc, _, err, _ = self.b.run("--offline-first", "--sha256", f"{bad}={self.good}")
+                self.assertNotEqual(rc, 0)
+                self.assertIn("snapshot-relative", err)
+
     def test_the_file_that_hashes_to_its_pin_passes(self):
         rc, out, err, _ = self.b.run("--offline-first", "--sha256", f"model.safetensors={self.good}")
         self.assertEqual(rc, 0, err)

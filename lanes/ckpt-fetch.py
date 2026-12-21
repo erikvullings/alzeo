@@ -219,23 +219,42 @@ def room(repo, rev, kw, need_gb, free_gb, known=False):
 
 
 def pinned(path, specs):
-    """Each PATH=SHA256 of the snapshot, verified: a file that does not hash to its pin is refused
-    whatever put it in the cache (a pin that moved upstream, a damaged blob), with both digests
-    said. The digest is of the file's bytes, the whole file, as the Hub's LFS pointers carry it."""
-    for spec in specs:
+    """Check all bytes of every pinned file, even for an already cached revision.
+
+    Large snapshots consist of independent shards. Keep memory bounded per reader,
+    and surface any failures in manifest order regardless of completion order.
+    """
+    def verify(spec):
         rel, _, want = spec.partition("=")
         if not re.fullmatch(r"[0-9a-f]{64}", want):
             raise SystemExit(f"--sha256 {spec}: SHA256 must be 64 lowercase hexadecimal characters")
+        if not rel or os.path.isabs(rel) or any(part in ("", ".", "..") for part in rel.split("/")):
+            raise SystemExit(f"--sha256: {rel}: expected a snapshot-relative file name")
         f = os.path.join(path, rel)
         if not os.path.isfile(f):
             raise SystemExit(f"--sha256: {rel} is not in the snapshot at {path}: the pin names a file the revision does not hold")
         h = hashlib.sha256()
-        with open(f, "rb") as fh:
-            for chunk in iter(lambda: fh.read(1 << 24), b""):
-                h.update(chunk)
+        with open(f, "rb", buffering=0) as fh:
+            first = os.fstat(fh.fileno())
+            buf = memoryview(bytearray(1 << 20))
+            while n := fh.readinto(buf):
+                h.update(buf[:n])
         got = h.hexdigest()
         if got != want:
             raise SystemExit(f"{rel}: sha256 {got}, the pin says {want}: refused, the file is not the one pinned")
+        return rel, f, first
+
+    if len(specs) <= 1:
+        checked = [verify(spec) for spec in specs]
+    else:
+        from concurrent.futures import ThreadPoolExecutor
+        with ThreadPoolExecutor(max_workers=min(4, len(specs))) as readers:
+            checked = list(readers.map(verify, specs))
+    for rel, f, first in checked:
+        last = os.stat(f)
+        if (not os.path.samestat(first, last) or first.st_size != last.st_size or
+                first.st_mtime_ns != last.st_mtime_ns or first.st_ctime_ns != last.st_ctime_ns):
+            raise SystemExit(f"{rel}: changed during verification, try again")
 
 
 def refs_main(path, rev, mode):
