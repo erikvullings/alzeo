@@ -80,6 +80,25 @@ with tempfile.TemporaryFile() as archive:
 if any(files.values()):
     raise ValueError("Missing upstream runtime files")
 PY
+# Build FlashInfer's upstream sampling extension once for the GB10.
+RUN python -IB - <<'PY'
+import os
+import shutil
+import tempfile
+
+with tempfile.TemporaryDirectory() as work:
+    os.environ.update(FLASHINFER_WORKSPACE_BASE=work, FLASHINFER_CUDA_ARCH_LIST="12.1a",
+                      MAX_JOBS="2", CUDA_VISIBLE_DEVICES="")
+    from flashinfer.jit.sampling import gen_sampling_module
+
+    mod = gen_sampling_module()
+    assert mod.name == "sampling" and not mod.is_aot
+    mod.build()
+    assert "code=sm_121a" in mod.ninja_path.read_text()
+    mod.aot_path.parent.mkdir(exist_ok=True, parents=True)
+    shutil.copyfile(mod.jit_library_path, mod.aot_path)
+    assert mod.is_aot and mod.try_load() is not None
+PY
 COPY --from=engine /opt/ /opt/
 ENV VLLM_NO_USAGE_STATS=1 DO_NOT_TRACK=1 PYTHONDONTWRITEBYTECODE=1
 # NVIDIA ships the aarch64 cuSPARSELt wheel with an internal SBSA tag.
