@@ -3951,8 +3951,8 @@ def lane_images() -> list:
         except Exception:  # noqa: BLE001
             continue
         for image in images:
-            # a mount's target and its flag that engine-inputs.py's local-tag pattern also takes (Kolibri's
-            # /qwen38-auth:ro), no image: said as one, it was "not on this disk" on every box
+            # Older installed copies of engine-inputs.py can still report /opt/qwen38-auth:ro
+            # as an image while the cockpit and the checkout are being upgraded separately.
             if re.search(r":(?:ro|rw)$", image):
                 continue
             here = bool(run(["docker", "image", "inspect", "--format", "{{.Id}}", image], timeout=10).strip())

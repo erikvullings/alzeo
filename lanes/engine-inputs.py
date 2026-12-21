@@ -100,8 +100,10 @@ def inputs(unit, config_dir, hf_cache, ckpts, text=None):
     # repo gives them, and whatever reference sits where the image goes, right before the
     # server command. A moving tag (IMAGE=lmsysorg/sglang:v0.5.19, a local SERVE_IMAGE)
     # matched neither of the first two, so a pull that moved it kept the engine.
+    # A local image may follow whitespace, a quote or an assignment. A path component
+    # such as /opt/qwen38-auth:ro is a mount destination and grants no image identity.
     images = sorted(set(re.findall(r"[a-z0-9][a-z0-9./_-]*@sha256:[0-9a-f]{64}", body))
-                    | set(re.findall(r"\bqwen38-[a-z0-9-]+:[A-Za-z0-9._-]+", body))
+                    | set(re.findall(r"(?<![\w./:-])qwen38-[a-z0-9-]+:[A-Za-z0-9._-]+", body))
                     | set(re.findall(r"(?m)([^\s\\]+)\s*\\?\s*\n?\s*python3 -m sglang\.launch_server", body)))
     # docker's --name, every container of this repo named qwen38-: TensorFold's own --name, after its serve, is the
     # model's served name (the TensorFold lanes' units), no container, and read as one it said the lane never ran

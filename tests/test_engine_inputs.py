@@ -108,6 +108,27 @@ class WhatTheEngineReads(unittest.TestCase):
         self.assertIn(DIGEST, out.stdout.splitlines()[1])
         self.assertIn("qwen38-sglang", out.stdout.splitlines()[2])
 
+    def test_vllm_mounts_cannot_supply_a_container_image(self):
+        box = Box()
+        image = "qwen38-mistral-5-nano:0123456789abcdef01234567"
+        box.unit.write_text(
+            f"[Service]\nExecStart=/usr/bin/docker run --name qwen38-mistral-5-nano "
+            f"-v {box.cfg}/vllm-auth:/opt/qwen38-auth:ro -v {box.cfg}/cache:/opt/qwen38-cache:rw "
+            f"{image} /model\n")
+        box.started = int(time.time()) + 2
+        refs = f"{image}=sha256:nano\ncontainer:qwen38-mistral-5-nano=sha256:wrong\n"
+        box.images.write_text(refs)
+        fingerprint = box.run("fingerprint")
+        self.assertIn("another image", box.run("running"))
+        # Even if these unrelated tags happen to exist, the named image is still Nano.
+        for mount in ("qwen38-auth:ro", "qwen38-cache:rw"):
+            with self.subTest(mount=mount):
+                box.images.write_text(refs + f"{mount}=sha256:wrong\n")
+                self.assertEqual(fingerprint, box.run("fingerprint"))
+                self.assertIn("another image", box.run("running"))
+        box.images.write_text(refs.replace("sha256:wrong", "sha256:nano"))
+        self.assertEqual("yes", box.run("running"))
+
     def test_the_guard_the_unit_runs_first_is_no_input(self):
         """Every engine unit runs engine-preflight.sh before it starts the engine, which never
         reads it: a new guard, or one rewritten after the start, must not restart a healthy
