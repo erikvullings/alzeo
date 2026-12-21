@@ -117,9 +117,21 @@ class NanoBench(unittest.TestCase):
         parse = BENCH["response"]
         result = parse(events(), True)
         self.assertEqual((result["ttft_ms"], result["payload_ms"], result["gap_p95_ms"]), (11, 13, 30))
+        self.assertEqual(result["gap_max_ms"], 30)
         self.assertEqual(parse(events(cached=16), False)["decode"], 100)
         self.assertNotIn("part", json.dumps(result))
         self.assertEqual(BENCH["percentile95"](list(range(20, 0, -1))), 19)
+
+    def test_latency_counts_streams_with_long_pauses_at_thresholds(self):
+        rows = [
+            {"ttft_ms": 10, "payload_ms": 20, "gap_p95_ms": 55, "gap_max_ms": gap}
+            for gap in (499.999, 500, 999.999, 1000, 1499)
+        ]
+        result = BENCH["summarize"]("latency", [{"rows": rows}], 5)
+        self.assertEqual(result["gap_p95_ms"], 55)
+        self.assertEqual(result["gap_max_ms"], 1499)
+        self.assertEqual(result["streams_paused_500ms"], 4)
+        self.assertEqual(result["streams_paused_1s"], 2)
 
     def test_refuse_incomplete_cached_or_malformed_latency(self):
         for rows in (
@@ -250,6 +262,8 @@ class NanoBench(unittest.TestCase):
         self.assertEqual(summaries["speed", 1]["by_task"], dict.fromkeys(TASKS, 100))
         self.assertEqual(summaries["speed", 32]["tokens_per_cycle"], 2.5)
         self.assertEqual(summaries["latency", 32]["ttft_p95_ms"], 11)
+        self.assertEqual(summaries["latency", 32]["gap_max_ms"], 30)
+        self.assertEqual(summaries["latency", 32]["streams_paused_500ms"], 0)
         for phase, n in (("speed", 252), ("latency", 240)):
             self.assertEqual(
                 sum(len(r["rows"]) for r in records if r.get("phase") == phase and "rows" in r), n

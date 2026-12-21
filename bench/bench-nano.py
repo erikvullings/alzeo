@@ -174,7 +174,9 @@ def response(rows, detailed):
             "Expected zero cached prompt tokens. Check prompt details and use a fresh server",
         )
         row["ttft_ms"] = round(tokens[0], 3)
-        row["gap_p95_ms"] = round(percentile95([b - a for a, b in itertools.pairwise(content)]), 3)
+        gaps = [b - a for a, b in itertools.pairwise(content)]
+        row["gap_p95_ms"] = round(percentile95(gaps), 3)
+        row["gap_max_ms"] = round(max(gaps), 3)
     else:
         row["decode"] = round(1000 * (total - 1) / (content[-1] - content[0]), 2)
     return row
@@ -275,6 +277,9 @@ def summarize(phase, trials, n):
         "ttft_p95_ms": percentile95([r["ttft_ms"] for r in rows]),
         "payload_ms": median(r["payload_ms"] for r in rows),
         "gap_p95_ms": median(r["gap_p95_ms"] for r in rows),
+        "gap_max_ms": max(r["gap_max_ms"] for r in rows),
+        "streams_paused_500ms": sum(r["gap_max_ms"] >= 500 for r in rows),
+        "streams_paused_1s": sum(r["gap_max_ms"] >= 1000 for r in rows),
     }
 
 
