@@ -257,8 +257,8 @@ class AWeightIsOneFigureInItsUnit(unittest.TestCase):
     def test_the_whole_box_total_counts_every_lane(self):
         """The whole-box total is the one `./install.sh --help` counts (the lanes listed after it are each on
         their own, as measured, v1.59.1), and the list has every lane: the embeddings lane's 3 GB arrived and the total
-        stayed 1216, without it (the blind review of 2026-11-20). The README's Quickstart said it until v1.64.0; the table of
-        docs/install.md says it now, a row per lane of the registry."""
+        stayed 1216, without it (the blind review of 2026-11-20). Check the quick start and the table of
+        docs/install.md against the installer's current estimate, with a row per lane of the registry."""
         page = (REPO / "docs" / "install.md").read_text()
         seg = page[page.index("Free disk for the whole box"):page.index("Each lane checks its own room")]
         total = int(re.search(r"about \*\*(\d+) GB\*\*", seg).group(1))
@@ -269,6 +269,9 @@ class AWeightIsOneFigureInItsUnit(unittest.TestCase):
         self.assertEqual(len(lanes), len(lane_registry.LANES), f"a row per lane of the registry: {lanes}")
         counted = int(re.search(r"about\s+(\d+) GB of disk", (REPO / "install.sh").read_text()).group(1))
         self.assertEqual(total, counted, f"docs/install.md's whole-box total {total} is not the installer's {counted}")
+        quickstart = (REPO / "README.md").read_text().split("## Quick start", 1)[1].split("\n## ", 1)[0]
+        self.assertIn(f"about {counted} GB of disk", quickstart)
+        self.assertIn("--all-weights", quickstart)
         sizes = [int(size) for _, size in lanes]
         self.assertLess(sum(sizes), total, f"the lanes it lists ({sizes}) take more than the total")
 

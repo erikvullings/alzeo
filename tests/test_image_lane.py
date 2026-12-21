@@ -680,10 +680,11 @@ class TheOneLinerReachesIt(unittest.TestCase):
         # MODEL_CHOICE=stock
         self.assertIn("about 64 GB of downloads (about 11\nminutes at 100 MB/s)", self.text)
         self.assertIn("about 41 GB of downloads\n(about 7 minutes)", self.text)
-        self.assertIn("and weights, about 1877 GB of disk", self.text)   # --all-weights: the whole box, the LFM2.5 lane's 26 GB,
+        self.assertIn("and weights, about 1976 GB of disk", self.text)   # --all-weights: the whole box, the LFM2.5 lane's 26 GB,
         # the LFM3 lane's 41, the Inkling 2 Mini lane's 75, the Qwen4 35B-A3B lane's 101, the embeddings lane's 3, the Mistral
         # Multimodal Embed 1B lane's 3 and the OvisOCR3 lane's 2 with it (its image is the 27B's, counted once), and the two
-        # TensorFold lanes' 69 and 62 (their image counted once, v1.65.0), and the DeepSeek V4.1 Flash 1214 lane's 322 (v1.69, beta)
+        # TensorFold lanes' 69 and 62 (their image counted once, v1.65.0), DeepSeek V4.1 Flash 1214's 322 (v1.69, beta)
+        # and Nano's 99, including the Docker build allowance (64 GB plus 32 GiB rounded up).
 
     def test_the_end_of_a_run_says_the_sizes_the_help_says(self):
         # the 27B lane and the three lanes in its image: one size each, in the help and at the end of a run (review of
