@@ -46,6 +46,43 @@ def events(cached=0, ids=(22, 23), finish="stop"):
 
 
 class NanoBench(unittest.TestCase):
+    def test_published_speed_checks_decode_task_order_and_rounded_batch_time(self):
+        checker = runpy.run_path(str(BENCH_DIR / "check-nano-speed.py"))
+        # First one-stream pass on stock A.
+        rates = [30.54, 27.84, 28.33, 28.78, 30.71, 30.72]
+        rows = [dict(task=t, tokens=512, finish="length", decode=v) for t, v in zip(TASKS, rates)]
+        trial = dict(rows=rows, aggregate=28.50, decode=29.49, elapsed_s=107.8)
+        jobs = next(BENCH["batches"]("speed", 1))
+        check = checker["check_trial"]
+        check("speed", trial, jobs)
+        for override in (dict(aggregate=29), dict(elapsed_s=107.4), dict(decode=30),
+                         dict(rows=rows[::-1]), dict(rows=rows[1:])):
+            with self.subTest(field=next(iter(override))), self.assertRaises(ValueError):
+                check("speed", {**trial, **override}, jobs)
+
+    def test_published_latency_requires_a_cold_prompt_and_ordered_timestamps(self):
+        check = runpy.run_path(str(BENCH_DIR / "check-nano-speed.py"))["check_trial"]
+        row = dict(task="code", tokens=64, prompt=453, finish="length", cached=0, ttft_ms=593.505,
+                   payload_ms=647.639, gap_p95_ms=60.69, gap_max_ms=61.702, elapsed_s=2.8222708250104915)
+        jobs = next(BENCH["batches"]("latency", 1))
+        check("latency", {"rows": [row]}, jobs)
+        for change in (dict(cached=1), dict(payload_ms=580), dict(tokens=63), dict(gap_p95_ms=70)):
+            with self.subTest(field=next(iter(change))), self.assertRaises(ValueError):
+                check("latency", {"rows": [row | change]}, jobs)
+
+    def test_rankings_keep_restarts_of_the_selected_package_and_omit_the_exclusion(self):
+        groups = runpy.run_path(str(BENCH_DIR / "check-nano-speed.py"))["groups"]
+        starts, scores = {}, {}
+        # X was excluded due to host activity. E is the older build.
+        for name, value in zip("ABEFGX", (29.49, 29.35, 57.44, 60.68, 58.95, 59.30)):
+            side = "stock" if name in "AB" else "alzeo"
+            starts[name] = dict(engine=side, package="older" if name == "E" else side, eligible=name != "X")
+            scores[name] = {"1": dict(decode=value, aggregate=0)}
+        chosen = dict(stock="A", alzeo="F")
+        self.assertEqual(groups(starts, chosen, scores), (["A", "B"], ["E", "F", "G"], ["F", "G"]))
+        with self.assertRaises(ValueError):
+            groups(starts, dict(stock="B", alzeo="F"), scores)
+
     def test_exact_waves_are_balanced_distinct_and_synchronized(self):
         waves = BENCH["burst_plan"](TASKS)
         self.assertEqual(len(waves), 3 * 32)

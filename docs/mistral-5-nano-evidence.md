@@ -126,6 +126,12 @@ By the single-stream selection rule we use stock **A** and Alzeo **F** for the c
 | Math | 31.90 D | 67.20 E | +110.7% |
 | Tool calling | 31.40 D | 71.87 F | +128.9% |
 
+**Which numbers apply to the release package?** Starts F and G used the same Alzeo GB10 Engine
+package (`0dda15b2`). Together they set five of the six Alzeo task results above. For math the
+earlier build E led with 67.20 tok/s. The release package reached 62.32 in F and 66.45 in G.
+The [offline checker](#recalculate-speed-and-latency) also reports the best result per row
+restricted to this package, including latency measurements.
+
 ## Aggregate output, time to first token and pauses
 
 Each cell gives **stock / Alzeo**. Pick the best available median throughput and the lowest measured latency or gap separately. A configuration that wins at one load can lose at another. Use the next table to compare two fixed configurations.
@@ -245,23 +251,18 @@ It includes all reported starts. The original clients ran on the same host as a 
 
 Speed passes record whole-batch output rates before rounding durations to 0.1 seconds. Use the recorded rates to reproduce medians. Recalculating rates from rounded times will give small differences. The separate first-token trials require zero cached tokens and every generated token ID. Prompt lengths and request counts are reported for those trials.
 
-With the JSON file in the repository root, recompute each summary using the public client.
+Download `nano-performance.json` from the release. From the repository root, run
 
 ```bash
-python3 -I - <<'PY'
-import json, runpy
-from pathlib import Path
-bench = runpy.run_path('bench/bench-nano.py')
-data = json.loads(Path('nano-performance.json').read_bytes())
-assert data['request_manifest'] == bench['PLAN']
-for name, run in data['starts'].items():
-    for phase in ('speed', 'latency'):
-        for width, raw in run[phase + '_trials'].items():
-            summary = bench['summarize'](phase, raw['trials'], int(width))
-            assert summary == raw['summary']
-            print(name, run['eligible'], phase, width, summary)
-PY
+python3 -I bench/check-nano-speed.py nano-performance.json
 ```
+
+[The checker](../bench/check-nano-speed.py) verifies the file digest, workload fingerprint,
+request order and token counts. It recomputes 96 summaries from 3,936 measurements across
+eight starts. The table shows the best stock result, the best Alzeo result and the best
+eligible start of the selected Alzeo package. Each number includes the start letter.
+The checker retains X for inspection and excludes it from all three rankings.
+These checks cover the recorded timings and arithmetic. Repeating the benchmark requires the hardware.
 
 ## What the binary preserves
 
