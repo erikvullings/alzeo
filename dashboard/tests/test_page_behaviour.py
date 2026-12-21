@@ -3736,6 +3736,14 @@ class EachLaneSaysItsEngine(unittest.TestCase):
         # a lane that does not serve keeps its pin's version
         self.assertIn("EngineSGLang 1.0.0", r["other"])
 
+    def test_another_image_can_report_the_same_upstream_version(self):
+        body = self.LIVE.replace("pin: 'q', reports:", "pin: 'q', pinned: false, reports:")
+        r = run(self, body % "'0.0.0.dev1+g53295c697'")
+        self.assertEqual(r["ver"], "SGLang, another image")
+        self.assertIn("EngineSGLang, another image", r["card"])
+        r = run(self, body % "'0.0.0.dev1+g043cfc4aa'")
+        self.assertEqual(r["ver"], "SGLang 0.0.0.dev1+g043cfc4aa")
+
     def test_a_phone_capsule_keeps_the_lanes_state_and_a_bay_title_breaks_before_its_build(self):
         # 375 to 430 px: "Qwen3.8 27B NV..." left "ready" out of the capsule (captures of 2026-11-08), and a bay's title
         # broke right after its " · ". The part after the family is its own element: a phone hides it in the capsule,

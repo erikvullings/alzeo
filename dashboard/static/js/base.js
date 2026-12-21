@@ -512,7 +512,8 @@ function engineLabel(unit){
   if (!e) return '';
   // the engine's own word, for the lane that serves (F.liveEngine, cleared once that lane no longer serves)
   const live = F.liveEngine && F.liveEngine.unit === unit ? String(F.liveEngine.version || '').replace(/^vLLM /, '') : '';
-  if (live) return e.reports && live !== e.reports ? `${e.engine} ${live}` : e.label;
+  if (live && e.reports && live !== e.reports) return `${e.engine} ${live}`;
+  // Two different images can share the same upstream build, including Nano's binary overlay.
   // a lane its installer set on an image of the operator's: not the pin's version (pinned, read in its unit)
   return e.pinned === false ? `${e.engine}, another image` : e.label;
 }

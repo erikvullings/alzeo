@@ -34,9 +34,9 @@ def _tensorfold_image() -> str:
 TENSORFOLD_IMAGE = _tensorfold_image()
 
 ENGINES = {
-    # Nano combines the binary package and the pinned arm64 runtime.
+    # Identify the Nano package by its digest. vLLM itself reports the upstream revision.
     "qwen38-mistral-5-nano.service": {
-        "engine": "vLLM", "version": "Alzeo GB10 16916ca8 + b12x", "reports": "0.1.dev1+g16916ca8d.d20261217",
+        "engine": "vLLM", "version": "Alzeo 0dda15b2", "reports": "0.1.dev1+g16916ca8d.d20261217",
         "pin": "ghcr.io/hasso5703/nano-gb10@sha256:0dda15b22bbdbfdefc7ce8cee96b8b2cc6b6a09584e755714fb01e09070f73bb",
         "unit_image": "qwen38-mistral-5-nano:e7a89b39230c9fcd6f038308"},
     # install.sh IMAGE ; the image's sglang distribution says 1.0.0
