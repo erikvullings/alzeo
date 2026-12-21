@@ -22,6 +22,58 @@ target weight change beyond stock, invalid speculation, corruption, crash or mod
 safety regression also blocks a release. A failed gate stays in the record. A corrected build
 requires fresh confirmation. The measurements cannot guarantee identical answers on future inputs.
 
+## What counts as stock
+
+Stock uses Mistral's preview at `16916ca8` with two hardware compatibility edits.
+On SM12x the [MXFP4 expert dispatch](https://github.com/mistral/Mistral5-NemoChonk-Preview/blob/16916ca8d880553d3fa46e40715654c1b6d2f2c3/vllm/models/mistral/mistral_large5/nvidia/mxfp4_routed_experts.py#L499-L509)
+takes the existing SM90 branch, and the [sparse attention capability check](https://github.com/mistral/Mistral5-NemoChonk-Preview/blob/16916ca8d880553d3fa46e40715654c1b6d2f2c3/vllm/models/mistral/mistral_large5/nvidia/sparse_mqa.py#L225-L230)
+allows major version 12. This is a local GB10 build.
+We used the arm64 [vLLM wheel](https://wheels.vllm.ai/5443de9e975463966b139b7d0432f074b3f0cfc2/vllm-0.35.0rc1.dev1031%2Bg5443de9e9-cp311-abi3-manylinux_2_28_aarch64.whl)
+with SHA-256 `580cdc7b90b56f04fa707fa7a9bd03b9415faa99655034de06d788d24af5f65a`.
+We rebuilt `_C_stable_libtorch` and `_moe_C_stable_libtorch` from Mistral's tree for
+architecture 12.0 with CUDA 13.0.3 and PyTorch 2.14.0 on both sides.
+
+<details>
+<summary>Stock launch settings and measurement order</summary>
+
+For the full-window speed grid we tried one and two draft tokens with probabilistic
+drafts and block verification. We also tried two draft tokens with
+[Mistral's defaults](https://github.com/mistral/Mistral5-NemoChonk-Preview/blob/16916ca8d880553d3fa46e40715654c1b6d2f2c3/vllm/config/speculative.py#L608-L700)
+of greedy drafting and standard rejection. The target samples at temperature 1 in all three.
+The following example uses one probabilistic draft token. Set `num_speculative_tokens` to 2
+for the second setting. Remove the two sampling method fields for the third.
+
+```bash
+vllm serve /model --served-model-name mistral-5-nano \
+  --revision 8b1fcd46eae2d962c3ccdab0d1dc929990ac2a07 \
+  --tokenizer-mode mistral --config-format mistral --load-format mistral \
+  --reasoning-parser mistral --tool-call-parser mistral --enable-auto-tool-choice \
+  --max-model-len 1048576 --gpu-memory-utilization 0.82 --max-num-seqs 32 \
+  --speculative-config '{"method":"mtp","num_speculative_tokens":1,"draft_sample_method":"probabilistic","rejection_sample_method":"block"}' \
+  --moe-backend humming --mm-encoder-attn-backend TORCH_SDPA \
+  --kv-cache-dtype fp8_ds_mla --linear-backend b12x --max-num-batched-tokens 8192 \
+  --enable-prompt-tokens-details --anthropic-disabled-thinking-effort low \
+  --allowed-media-domains media.invalid --prefix-match-unit 64 \
+  --enable-mamba-shared-prefix-checkpoint --override-generation-config.temperature=1.0 \
+  --override-generation-config.top_p=1.0 --override-generation-config.min_p=0.005 \
+  --host 127.0.0.1 --port 30040
+```
+
+Here `/model` points to the pinned snapshot. Use a private, isolated machine for this
+unauthenticated benchmark. The example uses loopback. We used Docker bridge networking
+with the port published only on host loopback, a 110 GiB container limit and no additional
+container swap. The [Alzeo lane](../systemd/qwen38-mistral-5-nano.service.template)
+uses authentication. For the speed comparison we used isolated servers with the same
+network path and no authentication on both sides. A fresh server first had to pass ten
+functional checks including vision and tools. We then measured throughput at increasing
+concurrency, followed by separate latency bursts. Compilation caches could persist across
+starts. No other model served traffic during these measurements.
+
+The grid covers the tested configurations on one machine. Other settings, other revisions,
+long prompts and the overhead of real clients can change the ranking.
+
+</details>
+
 ## What the binary preserves
 
 We tested [this GB10 package](../images/nano-gb10/Dockerfile) on 21 December 2026.
