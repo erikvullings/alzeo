@@ -1,6 +1,19 @@
 # Mistral 5 Nano measurements on GB10
 
-[Load the lane and repeat the speed test](mistral-5-nano-lane.md) · [Model card](models/mistral-5-nano.md)
+[Try Nano](mistral-5-nano-lane.md#load-it) · [Verify the results](#check-the-arithmetic) · [Model card](models/mistral-5-nano.md)
+
+## What we verified
+
+- [Weights](#weight-layouts). Reversing the layouts recovered all 50,918,326,272 values
+  and 1,500,413,952 scales we checked. The checkpoint already contains MXFP4 weights.
+  Both engines use an FP8 KV cache.
+- [Next-token probabilities](#numerical-agreement). The initial comparison passed 8 of 10
+  checks. The two KL upper bounds exceeded the limits. This matters even when a top
+  choice agrees. The [capability tests](#capability-tasks) measure answers separately.
+- [Speed](#decode-speed). On one GB10 at temperature 1, the median of three single-stream
+  six-task averages was 29.49 tok/s for stock and 60.68 for Alzeo. A second start
+  gave 29.35 and 58.95. At [32 streams](#aggregate-output-time-to-first-token-and-pauses) we count total output
+  across all requests.
 
 ## How we decide whether to ship
 
@@ -22,8 +35,7 @@ checks and all eight capability checks. After seeing that outcome we defined one
 [replication](#independent-replication-plan) with the same margins. It must pass both
 on fresh data and with the original study included. The eight capability checks still apply.
 Any unresolved target weight change beyond stock, invalid speculation, corruption,
-crash or model-serving
-safety regression also blocks a release. A failed gate stays in the record. A corrected build
+crash or model-serving safety regression also blocks a release. A failed gate stays in the record. A corrected build
 requires fresh confirmation. The measurements cannot guarantee identical answers on future inputs.
 
 ## What counts as stock
@@ -409,6 +421,24 @@ Differences are Alzeo minus stock. KL and NLL use nats per token. Other entries 
 We drew 50,000 paired bootstrap samples within the ten groups, using NumPy PCG64 seed
 128203 for each schedule. Each draw keeps both engines and both repeats for a given excerpt
 together. Intervals describe variation across these excerpts given these specific starts.
+
+The 0.00050 margin is an internal engineering choice. We wanted to detect changes smaller
+than the roughly 0.00158 excess KL seen in a previous prototype on a different set of
+excerpts. In that earlier 3,216-position experiment, removing one small-batch MXFP8
+projection that rounded its input to FP8 brought the excess down to about 0.000006.
+We excluded the FP8 input path from the candidate. A KL margin has no known conversion
+to a change in task accuracy.
+
+| Tokens retained | Stock restart 1 | Stock restart 2 | Alzeo restart 1 | Alzeo restart 2 |
+| --- | ---: | ---: | ---: | ---: |
+| 4 | 0.0030932 | 0.0029544 | 0.0035105 | 0.0033715 |
+| 1, 2, 3, 4 | 0.0030475 | 0.0029365 | 0.0030593 | 0.0034334 |
+
+All four columns show KL in nats per token relative to one shared stock anchor. The two
+Alzeo restarts differ by 0.0003741 in the cyclic schedule. That exceeds the mean excess
+over stock on this schedule. With four tokens retained throughout, the corresponding
+difference is 0.0001390. Two restarts per engine give limited information about variation
+across starts.
 
 In the table below each cell gives **stock / Alzeo**. After filtering, even a small change
 near the cutoff can alter the set of eligible tokens. The next columns show how often this
