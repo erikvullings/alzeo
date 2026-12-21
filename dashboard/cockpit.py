@@ -1239,11 +1239,12 @@ ORNITH_CANNOT = {
     "flush_cache": "The Ornith 1.5 122B lane has no cache flush route: vLLM evicts its prefix cache by itself.",
     "fit_opencode": "The Ornith 1.5 122B lane's opencode limits are its own, set when it is loaded: its window decides them, not its pool.",
 }
-# and on the Liquid AI LFM3 lane, in its own name
+# Nano derives its OpenCode limits from the selected per-request window.
 MISTRAL_5_NANO_CANNOT = {
     "flush_cache": "The Mistral 5 Nano lane evicts prefixes automatically. This engine has no manual flush endpoint.",
-    "fit_opencode": "Mistral 5 Nano sets OpenCode limits from the context window you choose at load.",
+    "fit_opencode": "The Mistral 5 Nano lane sets OpenCode limits from the window you choose at load.",
 }
+# and on the Liquid AI LFM3 lane, in its own name
 LFM3_CANNOT = {
     "flush_cache": "The Liquid AI LFM3 lane has no cache flush route: vLLM evicts its prefix cache by itself.",
     "fit_opencode": "The Liquid AI LFM3 lane's opencode limits are its own, set when it is loaded: its window decides them, not its pool.",

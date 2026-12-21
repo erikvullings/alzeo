@@ -4480,18 +4480,6 @@ if not same:
 print(f"{'kept' if same else 'wrote'} {cfg_dir}/opencode.json (default {default}, "
       f"providers: {', '.join(providers) or 'none'})")
 PYEOF
-echo "opencode limits: context $OC_CTX, output $OC_OUT, port $OC_PORT"
-if [ "${OC_SERVE_MAJOR:-1}" = "2" ]; then
-  # OpenCode 2 keeps 15% of the window free before auto compaction, at least 16,000 tokens
-  # above a 32,000-token window (calculateCeiling, packages/core/src/session/compaction.ts
-  # of 2.3.2), and keeps OC_KEEP verbatim beside the summary (keep.tokens)
-  OC_BUF=$((OC_CTX * 15 / 100))
-  if [ "$OC_CTX" -ge 32000 ] && [ "$OC_BUF" -lt 16000 ]; then OC_BUF=16000; fi
-  echo "  compaction fires at $((OC_CTX - OC_BUF)) tokens and keeps $OC_KEEP verbatim (keep.tokens, background summary on)"
-else
-  # opencode's threshold is limit.input - min(20,000, limit.output) (see oc-limits.sh)
-  echo "  compaction fires at $((OC_CTX - (OC_OUT < 20000 ? OC_OUT : 20000))) tokens and keeps $OC_KEEP verbatim"
-fi
 OC_USER_CFG="$HOME/.config/opencode/opencode.json"
 # A box with no opencode config of its own gets this one. There is nothing to merge
 # into and nothing of the user's to keep, and nothing else points opencode at the file
@@ -4690,6 +4678,33 @@ if [ -f "$OC_USER_CFG" ]; then
   python3 "$REPO_DIR/clients/oc-point-default.py" "$OC_USER_CFG" "$OC_POINT_LANE" "$OC_POINT_CHOICE" "$OC_POINT_WINDOW" || true
 fi
 [ -z "${OC_STAYS:-}" ] || printf -v "$OC_STAYS" 0
+# Read the selected provider after oc-point-default has applied its buffer. The
+# generic 27B pair can be unrelated to the lane selected for this box.
+python3 -IB - "$CONFIG_DIR/opencode.json" "$OC_PORT" <<'OCLIMITS'
+import json
+import sys
+
+with open(sys.argv[1]) as f:
+    cfg = json.load(f)
+provider, _, model = cfg.get("model", "").partition("/")
+entry = cfg.get("provider", {}).get(provider, {}).get("models", {}).get(model, {})
+limit = entry.get("limit", {})
+context = limit.get("context")
+output = limit.get("output")
+if context and output:
+    print(f"OpenCode defaults for {provider}/{model} on port {sys.argv[2]}")
+    window = min(context, limit.get("input") or context)
+    print(f"  context {context}, input {window}, output up to {output}")
+    cfg = cfg.get("compaction", {})
+    if cfg.get("auto") is not False and "keep" in cfg:
+        # OpenCode 2.5.1, packages/core/src/session/compaction.ts, calculateCeiling.
+        reserve = cfg.get("buffer")
+        if not isinstance(reserve, int) or not 0 <= reserve < window:
+            reserve = max(window * 15 // 100, 16000 if window >= 32000 else 0)
+        print(f"  compaction near {window - reserve} tokens, keeps {cfg['keep']['tokens']} recent tokens")
+    elif cfg.get("auto") is not False and "preserve_recent_tokens" in cfg:
+        print(f"  compaction near {window - min(output, 20000)} tokens, keeps {cfg['preserve_recent_tokens']} recent tokens")
+OCLIMITS
 # pi and omp (docs/pi.md): their files are regenerated from the opencode.json written above, as
 # switch-model.sh does after a switch (block 4f), and only on a box that asked for them once
 # (./clients/pi-gen.py made the directories). An update left them behind it: v1.30.0's changed Kolibri's

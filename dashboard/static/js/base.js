@@ -942,7 +942,7 @@ const DEEPSEEK_V41_CANNOT = {
   fit_opencode: 'The DeepSeek V4.1 Flash 1214 lane\'s opencode limits are its own: the 512K window it gives its clients decides them, not its pool.'};
 const MISTRAL_5_NANO_CANNOT = {
   flush_cache: 'The Mistral 5 Nano lane evicts prefixes automatically. This engine has no manual flush endpoint.',
-  fit_opencode: 'Mistral 5 Nano sets OpenCode limits from the context window you choose at load.'};
+  fit_opencode: 'The Mistral 5 Nano lane sets OpenCode limits from the window you choose at load.'};
 function cannotWhy(name){
   const s = servingEngine();
   return !s ? '' : s[0] === KOLIBRI_UNIT ? (KOLIBRI_CANNOT[name] || '') : s[0] === FLASH_LOCAL_UNIT ? (FLASH_LOCAL_CANNOT[name] || '')

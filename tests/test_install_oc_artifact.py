@@ -39,7 +39,12 @@ Q4_READS = "".join(l + "\n" for l in INSTALL.read_text().splitlines()
 assert Q4_READS.count("\n") == 3 and Q4_READS.startswith("QWEN4_35B_POINT_CHOICE="), "install.sh no longer reads the Qwen4 checkpoint at the top level"
 
 
-def generate(lane, mode, unit_ctx=None, flash_unit=False, model="RadixArk/Qwen3.8-27B-NVFP4",
+def generate(*args, **kwargs):
+    with tempfile.TemporaryDirectory(prefix="oc-art-") as work:
+        return _generate(pathlib.Path(work), *args, **kwargs)
+
+
+def _generate(t, lane, mode, unit_ctx=None, flash_unit=False, model="RadixArk/Qwen3.8-27B-NVFP4",
              pair=None, names=False, flash_running=None, kolibri_unit=False, kolibri_boot=False, doc=False,
              nemotron_unit=False, nemotron_boot=False, super_unit=False, super_boot=False,
              flocal_unit=False, flocal_boot=False, ornith_unit=False, ornith_boot=False, unsloth_unit=False,
@@ -49,8 +54,7 @@ def generate(lane, mode, unit_ctx=None, flash_unit=False, model="RadixArk/Qwen3.
              inkling_unit=False, inkling_boot=False, qwen4_unit=False, qwen4_unc=False, qwen4_boot=False, major="1", serve_major=None,
              new_box=False, qwen4_want=True, qwen4_target="", recommended=False,
              tf_unit=False, tf_boot=False, cyber_unit=False, cyber_boot=False, deepseek_unit=False, deepseek_boot=False,
-             mistral_unit=False, mistral_boot=False, kept_window=None):
-    t = pathlib.Path(tempfile.mkdtemp(prefix="oc-art-"))
+             mistral_unit=False, mistral_boot=False, kept_window=None, mistral_profile=("1m", "dedicated")):
     kolibri = t / "qwen38-kolibri.service"
     if kolibri_unit:
         kolibri.write_text("ExecStart=... Aleph-Alpha/Kolibri-1 --revision 258cae8f ...\n")
@@ -100,7 +104,10 @@ def generate(lane, mode, unit_ctx=None, flash_unit=False, model="RadixArk/Qwen3.
     # The published service runs a pinned checkpoint inside a private mount.
     m5n = t / "qwen38-mistral-5-nano.service"
     if mistral_unit:
-        m5n.write_text("ExecStart=docker run nano /checkpoint/snapshots/123 --served-model-name mistral-5-nano --max-model-len 1048576\n")
+        # Exercise the actual unit the installer will read, including the shared budget.
+        subprocess.run(["bash", "lanes/install-mistral-5-nano.sh", "--stage", str(m5n),
+                        "--profile", *mistral_profile], cwd=REPO, check=True, timeout=30, capture_output=True,
+                       env={"PATH": "/usr/bin:/bin", "HOME": str(t), "MISTRAL_5_NANO_HF_CACHE": str(t / "hf")})
     if kept_window is not None:
         # the file a build of the DeepSeek lane that offered 1M kept its clients' window in, never published
         (t / "deepseek-v41-window").write_text(kept_window + "\n")
@@ -597,6 +604,60 @@ class ABoxBootingQwen4(unittest.TestCase):
                 self.assertEqual(d["provider"]["qwen4-35b"]["models"]["qwen4-35b-a3b"]["limit"], want)
 
 class ABoxWithMistralNano(unittest.TestCase):
+    def _installed_limits(self, major, window, boot=True):
+        doc = generate("27b", "1m", unit_ctx=1010000, pair=("551000", "160000"), doc=True, major=major,
+                       mistral_unit=True, mistral_boot=boot, mistral_profile=(window, "compact"))
+        installer = INSTALL.read_text()
+        start = installer.index('OC_POINT_LANE="$LANE"; OC_POINT_CHOICE="$MODEL_CHOICE"; OC_POINT_WINDOW="$OC_WINDOW"')
+        end = installer.index("\nOCLIMITS\n", start) + len("\nOCLIMITS\n")
+        with tempfile.TemporaryDirectory() as work:
+            cfg = pathlib.Path(work) / ".config/qwen38"
+            cfg.mkdir(parents=True)
+            generated = cfg / "opencode.json"
+            generated.write_text(json.dumps(doc, indent=2))
+            disabled = " ".join(f"{name}_BOOT=0 OC_{name}=0" for name in (
+                "KOLIBRI", "NEMOTRON", "NEMOTRON_SUPER", "FLASH_LOCAL", "ORNITH_122B", "FLASH_UNSLOTH",
+                "LFM25", "LFM3", "INKLING", "QWEN4_35B", "QWEN4_35B_FP8", "CYBER_FROST_35B", "DEEPSEEK_V41"))
+            served = {"128k": 131072, "256k": 262144, "512k": 524288, "1m": 1048576}[window]
+            script = "\n".join(["set -euo pipefail", 'die(){ echo "DIE: $*"; exit 1; }',
+                                f'REPO_DIR="{REPO}"; CONFIG_DIR="{cfg}"; OC_USER_CFG="{work}/unused"',
+                                f'export OC_MAJOR={major}; LANE=27b; MODEL_CHOICE=stock; OC_WINDOW=1010000; OC_PORT=30001',
+                                disabled, "NEW_BOX_QWEN4=0",
+                                f'MISTRAL_5_NANO_BOOT={int(boot)} OC_MISTRAL_5_NANO=1 OC_MISTRAL_5_NANO_WINDOW={served}',
+                                installer[start:end]])
+            res = subprocess.run(["bash", "-c", script], capture_output=True, text=True, timeout=30,
+                                 env={"PATH": "/usr/bin:/bin", "HOME": work})
+            self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+            return json.loads(generated.read_text()), res.stdout
+
+    def test_summary_reads_the_final_generated_config_including_the_nano_buffer(self):
+        for window, near in (("128k", 119808), ("256k", 247808), ("512k", 505808), ("1m", 1019808)):
+            with self.subTest(window=window):
+                doc, log = self._installed_limits("2", window)
+                model = doc["provider"]["mistral-5-nano"]["models"]["mistral-5-nano"]
+                self.assertIn(window.upper(), model["name"])
+                self.assertEqual(model["limit"]["input"] - doc["compaction"]["buffer"], near)
+                self.assertIn(f"compaction near {near} tokens", log)
+                self.assertIn("OpenCode defaults for mistral-5-nano/mistral-5-nano on port 30001", log)
+        doc, log = self._installed_limits("1", "128k")
+        self.assertNotIn("buffer", doc["compaction"])
+        self.assertIn("compaction near 54000 tokens", log)
+        doc, log = self._installed_limits("2", "128k", boot=False)
+        self.assertNotIn("buffer", doc["compaction"])
+        self.assertIn("OpenCode defaults for qwen38/qwen3.8-27b", log)
+
+    def test_selected_window_reaches_installed_provider(self):
+        for window, budget, context, output in (
+            ("128k", "compact", 129000, 32000), ("256k", "shared", 259000, 64000),
+            ("512k", "dedicated", 519000, 64000), ("1m", "compact", 1038000, 64000),
+        ):
+            with self.subTest(window=window, budget=budget):
+                d = generate("27b", "1m", unit_ctx=1010000, pair=("551000", "160000"), doc=True, major="2",
+                             mistral_unit=True, mistral_boot=True, mistral_profile=(window, budget))
+                self.assertEqual(d["model"], "mistral-5-nano/mistral-5-nano")
+                model = d["provider"]["mistral-5-nano"]["models"]["mistral-5-nano"]
+                self.assertEqual(model["limit"], {"context": context, "input": context - 1000, "output": output})
+
     def test_scoped_provider_and_default(self):
         for major, limits in (("1", (959000, 959000, 64000)), ("2", (1038000, 1037000, 64000))):
             for installed, boot in ((False, False), (True, False), (True, True)):
