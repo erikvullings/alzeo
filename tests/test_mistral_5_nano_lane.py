@@ -143,6 +143,39 @@ class NanoBox(unittest.TestCase):
         self.invoke("switch-model.sh", NAME, "--clients")
         self.assertEqual(config.read_text(), original)
 
+    def test_select_updates_managed_clients_without_changing_boot(self):
+        config = self.config / "opencode.json"
+        original = {"model": "deepseek-v41/deepseek-v4.1-flash", "provider": {"deepseek-v41": {}}}
+        config.write_text(json.dumps(original))
+        (self.config / "opencode.major").write_text("2\n")
+        before = self.unit.read_bytes()
+        for _ in range(2):
+            log = self.invoke("switch-model.sh", NAME, "--select")
+            self.assertNotIn("sudo ", log)
+            self.assertNotIn("docker run", log)
+            self.assertNotIn("systemctl enable", log)
+            doc = json.loads(config.read_text())
+            self.assertEqual(doc["model"], f"{NAME}/{NAME}")
+            self.assertEqual(doc["small_model"], doc["model"])
+            self.assertEqual(before, self.unit.read_bytes())
+        self.assertFalse((self.config / "nano-warmup.py").exists())
+
+    def test_select_respects_unmanaged_defaults(self):
+        original = {"model": "other/active", "provider": {"other": {"name": "Mine"}, "qwen38": {}}}
+        config = self.config / "opencode.json"
+        config.write_text(json.dumps(original))
+        self.invoke("switch-model.sh", NAME, "--select")
+        doc = json.loads(config.read_text())
+        self.assertEqual(doc["model"], original["model"])
+        self.assertNotIn("small_model", doc)
+        self.assertEqual(doc["provider"]["other"], original["provider"]["other"])
+        self.assertIn(NAME, doc["provider"])
+
+    def test_select_rejects_other_targets_before_a_switch(self):
+        log = self.invoke("switch-model.sh", "stock", "--select", ok=False)
+        self.assertNotIn("sudo ", log)
+        self.assertNotIn("docker run", log)
+
     def test_refresh_clients_keeps_selection(self):
         original = {"model": "other/active", "provider": {"other": {"name": "Mine"}, "qwen38": {}}}
         config = self.config / "opencode.json"

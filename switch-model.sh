@@ -32,7 +32,9 @@
 #   ./switch-model.sh cyber-frost-35b # Blackfrost-AI/Cyber-Frost-35B-FP8 and its DFlash2 draft (the same image; a variant, its refusals reduced)
 #   ./switch-model.sh deepseek-v41    # Baekpica/DeepSeek-V4.1-Flash-1214-VQ-GGUF, DeepSeek's Engram beside it (ds4-dfm-rs; beta, the box alone)
 #   ./switch-model.sh <target> --fetch  # that target's checkpoint only, into the cache; nothing else changes
-#   ./switch-model.sh <flash-local|flash-unsloth|flash-unsloth-iq3|deepseek-v41> --clients
+#   ./switch-model.sh mistral-5-nano  # Mistral 5 Nano on GB10, text and images
+#   ./switch-model.sh mistral-5-nano --select  # point managed clients at Nano, keeping the boot lane and running model
+#   ./switch-model.sh <flash-local|flash-unsloth|flash-unsloth-iq3|deepseek-v41|mistral-5-nano> --clients
 #                                     # that lane's clients for its unit's window; nothing else
 #   ./switch-model.sh <qwen4-35b|qwen4-35b-uncensored> --clients
 #                                     # the Qwen4 35B-A3B entry's name for the checkpoint its unit names; nothing else
@@ -105,14 +107,17 @@ case "$CHOICE" in stock|uncensored|fp8|uncensored-fp8|arete|daisyrose|flash|flas
 # without being the boot lane, with an update owed to it, runs it before the restart: a switch would have pointed the boot
 # at it, which no update asks for, and a window chosen with --units-only reached the engine and not the clients (review
 # of v1.48.0, 2026-11-13).
-FETCH_ONLY=0; CLIENTS_ONLY=0
+FETCH_ONLY=0; CLIENTS_ONLY=0; NANO_SELECT=0
 case "${2:-}" in
   "") ;;
   --fetch) FETCH_ONLY=1 ;;
+  --select)
+    [ "$CHOICE" = mistral-5-nano ] || die "--select is available for mistral-5-nano"
+    CLIENTS_ONLY=1; NANO_SELECT=1 ;;
   --clients)
     case "$CHOICE" in flash-local|flash-unsloth|flash-unsloth-iq3|deepseek-v41|mistral-5-nano|qwen4-35b|qwen4-35b-uncensored) CLIENTS_ONLY=1 ;;
       *) die "--clients is for flash-local, flash-unsloth, flash-unsloth-iq3, mistral-5-nano and deepseek-v41, the lanes whose clients follow their unit's window, and for qwen4-35b and qwen4-35b-uncensored, whose entry's name follows its unit's checkpoint" ;; esac ;;
-  *) die "unknown option: $2 (the options are --fetch, and --clients for flash-local, flash-unsloth, flash-unsloth-iq3, deepseek-v41, mistral-5-nano, qwen4-35b and qwen4-35b-uncensored)" ;;
+  *) die "unknown option: $2 (the options are --fetch, --select for mistral-5-nano, and --clients for flash-local, flash-unsloth, flash-unsloth-iq3, deepseek-v41, mistral-5-nano, qwen4-35b and qwen4-35b-uncensored)" ;;
 esac
 fetched(){  # $1 what: in --fetch mode the checkpoint is in the cache, and the run ends here
   # The cockpit offers to stop a switch until this line (its Job.committed): past it the unit is rewritten and
@@ -2585,7 +2590,7 @@ if [ "$CHOICE" = "mistral-5-nano" ]; then
         text_lane_note "$TEXT_UNIT_NAME"; break
       fi
     done
-    # A Switch sets the next boot. Load and --clients follow their own paths.
+    # A switch sets the next boot. Both client-only options skip this block.
     for TEXT_UNIT_NAME in qwen38-sglang.service qwen38-flash.service qwen38-image.service qwen38-video.service qwen38-kolibri.service qwen38-nemotron.service qwen38-nemotron-super.service qwen38-flash-local.service qwen38-ornith-122b.service qwen38-flash-unsloth.service qwen38-image-h3.service qwen38-transcribe.service qwen38-lfm25.service qwen38-lfm3.service qwen38-inkling.service qwen38-qwen4-35b.service qwen38-qwen4-35b-fp8.service qwen38-cyber-frost-35b.service qwen38-deepseek-v41.service; do
       if systemctl is-enabled --quiet "$TEXT_UNIT_NAME" 2>/dev/null; then
         sudo systemctl disable "$TEXT_UNIT_NAME"
@@ -2627,7 +2632,7 @@ if [ "$CHOICE" = "mistral-5-nano" ]; then
     read -r NANO_CONTEXT NANO_INPUT NANO_OUTPUT < <(python3 "$NANO_GEN" --limits "$NANO_CTX" "$NANO_OUT")
     NANO_KEEP="$("$REPO_DIR/clients/oc-limits.sh" --preserve "$NANO_CTX")"
     NANO_NAME_ONLY=()
-    if [ "$CLIENTS_ONLY" -eq 1 ]; then NANO_NAME_ONLY=(--name-only); fi
+    if [ "$CLIENTS_ONLY" -eq 1 ] && [ "$NANO_SELECT" -eq 0 ]; then NANO_NAME_ONLY=(--name-only); fi
     for OC_JSON in "$CONFIG_DIR/opencode.json" "$HOME/.config/opencode/opencode.json"; do
       [ -f "$OC_JSON" ] || continue
       python3 "$NANO_EDIT" "$OC_JSON" --add-providers "$NANO_SRC" >/dev/null || { [ $? -eq 3 ] || echo "Check the Nano provider in $OC_JSON"; continue; }
@@ -2635,7 +2640,7 @@ if [ "$CHOICE" = "mistral-5-nano" ]; then
         || { [ $? -eq 3 ] || echo "Check the Nano limits in $OC_JSON"; }
       python3 "$REPO_DIR/clients/oc-point-default.py" "${NANO_NAME_ONLY[@]}" "$OC_JSON" mistral-5-nano mistral-5-nano "$NANO_WINDOW" \
         || echo "Check the model and label in $OC_JSON"
-      if [ "$CLIENTS_ONLY" -eq 0 ] && [ -n "$NANO_KEEP" ]; then
+      if [ "${#NANO_NAME_ONLY[@]}" -eq 0 ] && [ -n "$NANO_KEEP" ]; then
         python3 "$NANO_EDIT" "$OC_JSON" --compaction "$NANO_KEEP" || echo "Check compaction in $OC_JSON"
       fi
     done
@@ -2649,7 +2654,11 @@ if [ "$CHOICE" = "mistral-5-nano" ]; then
       sudo systemctl restart opencode-web.service || echo "Restart opencode-web.service to pick up the client settings."
     fi
   fi
-  if [ "$CLIENTS_ONLY" -eq 1 ]; then echo "Checked the Nano client settings. The boot lane and selected model are unchanged."; fi
+  if [ "$NANO_SELECT" -eq 1 ]; then
+    echo "Checked managed client defaults for Nano. The boot lane and running model are unchanged."
+  elif [ "$CLIENTS_ONLY" -eq 1 ]; then
+    echo "Checked the Nano client settings. The boot lane and selected model are unchanged."
+  fi
   exit 0
 fi
 
