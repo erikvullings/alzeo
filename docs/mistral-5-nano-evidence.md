@@ -464,6 +464,26 @@ python3 -I bench/check-nano-target.py nano-target-v1.json \
   --sha256 492a886493127260298c138f3b9544af9cf77d514b4d2650dcd89d93c297907b
 ```
 
+### What changes when we turn off the W2 kernel?
+
+We repeated the 80 excerpts on four more starts. We ran stock, then two Alzeo controls
+using the stock Humming output projection for the routed experts, then stock again. The control changed only the W2 kernel choice in the candidate. All runs used the
+original stock anchor. The table shows changes in KL in nats per token, with the same
+two-sided 95% resampling intervals as above.
+
+| KL difference | Keep 4 | Cycle through 1, 2, 3, 4 |
+| --- | ---: | ---: |
+| Later stock minus initial stock | -0.0001323 [-0.0003755, 0.0000917] | -0.0000225 [-0.0003552, 0.0002937] |
+| Alzeo control minus later stock | 0.0002016 [-0.0000486, 0.0004654] | 0.0003615 [0.0000856, 0.0006201] |
+| Alzeo candidate minus Alzeo control | 0.0003479 [0.0001539, 0.0005489] | -0.0000847 [-0.0003924, 0.0002876] |
+
+Switching to the stock projection reduced the observed KL with four tokens retained.
+The cyclic estimate went the other way and its interval includes zero. These comparisons
+use different restarts and reuse the initial excerpts. They help locate a difference
+but cannot assign all of it to one kernel. The control does not replace the candidate
+or change the failed decisions. The five metrics and KL by restart are in `nano-w2.json`
+(SHA-256 `c89b2b2d8b8d9757559ae09cbdd9f674f992f749706bc6873244570b0e72361a`).
+
 ### Independent replication plan
 
 After seeing those two failures, we fixed a single replication on 320 fresh excerpts.
