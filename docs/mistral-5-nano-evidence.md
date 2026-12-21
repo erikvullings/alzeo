@@ -36,6 +36,25 @@ architecture 12.0 with CUDA 13.0.3 and PyTorch 2.14.0 on both sides.
 <details>
 <summary>Stock launch settings and measurement order</summary>
 
+We read the two runtime images offline. Their Python 3.12.3 environments contained the same
+234 distribution names and versions. In `/opt/mistral5/vllm` we checked 7,008 stock files
+and 7,024 Alzeo files against the expected sources, libraries or bytecode. The two trees
+share 6,987 byte-identical files. These counts exclude `__pycache__`. The only file there,
+a stock cache of `envs.py`, matched a fresh compilation at the Python code object level.
+
+| Runtime | SHA-256 of the sorted vLLM file manifest |
+| --- | --- |
+| Stock | `0d283037a9fbfd55c6af12e683a505eba1b16e3114f85fd54879510e121a3ad4` |
+| Alzeo | `e2733943ad61d99e42a1fa4928d57f09f87821a2d2ed13508389c6239f7e3cbc` |
+
+Inside each image, use the following command to identify that exact tree. Rebuilding native
+extensions or generating new version metadata can change the digest.
+
+```bash
+cd /opt/mistral5
+find vllm -type f ! -path '*/__pycache__/*' -print0 | LC_ALL=C sort -z | xargs -0 sha256sum | sha256sum
+```
+
 For the full-window speed grid we tried one and two draft tokens with probabilistic
 drafts and block verification. We also tried two draft tokens with
 [Mistral's defaults](https://github.com/mistral/Mistral5-NemoChonk-Preview/blob/16916ca8d880553d3fa46e40715654c1b6d2f2c3/vllm/config/speculative.py#L608-L700)
