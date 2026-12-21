@@ -69,6 +69,8 @@ vlane_uninstall_unit(){
 # Kolibri's level "none" to the Qwen template, which refused it (found in review, 2026-10-14).
 vlane_uninstall_clients(){
   local oc_lane oc_json was_default oc_sum_before oc_def_ctx oc_def_keep back
+  # Restore each file's own default before considering its sibling.
+  local -x OC_ONE_FILE=1
   # the lane given the boot, or, with none that can start, the one the box comes back to all the same
   back="$(text_lane_back "$VLANE")"; [ -n "$back" ] || back="$(text_lane_home "$VLANE")"
   case "$back" in
@@ -81,7 +83,7 @@ vlane_uninstall_clients(){
     *) oc_lane=27b ;;
   esac
   oc_sum_before="$({ cat "$CONFIG_DIR/opencode.json" "$HOME/.config/opencode/opencode.json" "$HOME/.config/opencode/opencode.jsonc" 2>/dev/null || true; } | sha256sum)"
-  for oc_json in "$CONFIG_DIR/opencode.json" "$HOME/.config/opencode/opencode.json"; do
+  for oc_json in "$CONFIG_DIR/opencode.json" "$HOME/.config/opencode/opencode.json" "$HOME/.config/opencode/opencode.jsonc"; do
     [ -f "$oc_json" ] || continue
     was_default=0
     grep -qsE '"model"[[:space:]]*:[[:space:]]*"'"$VLANE"'/' "$oc_json" && was_default=1

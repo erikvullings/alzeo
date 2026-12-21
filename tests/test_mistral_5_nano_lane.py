@@ -258,6 +258,77 @@ esac''')
                 self.assertEqual(saved["model"], active)
             self.assertFalse(list(self.config.glob(".nano-buffer-*")))
 
+    def test_v1_rollback_cleans_owned_buffers_in_json_and_jsonc_only(self):
+        (self.config / "opencode.major").write_text("2\n")
+        main = self.home / ".config/opencode/opencode.json"
+        main.parent.mkdir()
+        beside = main.with_suffix(".jsonc")
+        for path in (main, beside):
+            path.write_text(json.dumps({"model": "qwen38/qwen3.8-27b", "provider": {"qwen38": {}}}))
+        self.invoke("switch-model.sh", NAME, "--select")
+        for path in (main, beside):
+            self.assertEqual(json.loads(path.read_text())["compaction"]["buffer"], 17192)
+        subprocess.run(["python3", "-IB", "clients/oc-merge-limits.py", str(main), NAME, NAME,
+                        "129000", "32000", "--input", "128000"],
+                       cwd=self.repo, check=True, env={**self.env, "OC_MAJOR": "2"}, stdout=subprocess.PIPE)
+        for path in (main, beside):
+            lim = json.loads(path.read_text())["provider"][NAME]["models"][NAME]["limit"]
+            self.assertEqual(lim, {"context": 129000, "input": 128000, "output": 32000})
+        edited = json.loads(main.read_text())
+        edited["compaction"]["buffer"] = "9%"
+        main.write_text(json.dumps(edited))
+        beside.write_text("// Personal settings\n" + beside.read_text())
+        cmd = ["python3", "-IB", "clients/oc-merge-limits.py", str(main), "--remove-compaction-v2"]
+        for _ in range(2):
+            subprocess.run(cmd, check=True, cwd=self.repo, env={**self.env, "OC_MAJOR": "1"}, stdout=subprocess.PIPE)
+        self.assertIn("// Personal settings", beside.read_text())
+        self.assertEqual(json.loads(main.read_text())["compaction"], {"buffer": "9%"})
+        self.assertEqual(json.loads(beside.read_text().split("\n", 1)[1])["compaction"], {})
+        self.assertFalse(list(self.config.glob(".nano-buffer-*")))
+
+    def test_rollback_of_only_managed_buffer(self):
+        config = self.home / ".config/opencode/opencode.jsonc"
+        config.parent.mkdir()
+        (self.config / "opencode.major").write_text("2\n")
+        config.write_text(json.dumps({"model": "qwen38/qwen3.8-27b", "provider": {"qwen38": {}}}))
+        self.invoke("switch-model.sh", NAME, "--select")
+        saved = json.loads(config.read_text())
+        self.assertEqual(saved["compaction"]["buffer"], 17192)
+        saved["compaction"] = {"buffer": 17192, "auto": False}
+        config.write_text(json.dumps(saved))
+        subprocess.run(["python3", "-IB", "clients/oc-merge-limits.py", str(config.with_suffix(".json")), "--remove-compaction-v2"],
+                       check=True, cwd=self.repo, env={**self.env, "OC_MAJOR": "1"}, stdout=subprocess.PIPE)
+        self.assertEqual(json.loads(config.read_text())["compaction"], {"auto": False})
+        self.assertFalse(list(self.config.glob(".nano-buffer-*")))
+
+    def test_removing_nano_restores_the_default_in_the_only_jsonc(self):
+        target = self.home / ".config/opencode/opencode.jsonc"
+        target.parent.mkdir()
+        (self.config / "opencode.major").write_text("2\n")
+        original = {"model": "qwen38/qwen3.8-27b", "provider": {"qwen38": {"models": {
+            "qwen3.8-27b": {"limit": {"context": 129000, "input": 128000, "output": 32000}}}}}}
+        target.write_text("// Personal settings\n" + json.dumps(original))
+        self.invoke("switch-model.sh", NAME, "--select")
+        self.assertIn('"buffer"', target.read_text())
+        cmd = """
+            set -eu
+            HERE="$PWD"
+            VLANE=mistral-5-nano
+            CONFIG_DIR="$HOME/.config/qwen38"
+            text_lane_back(){ echo qwen38-vllm.service; }
+            . "$HERE/lanes/vllm-lane.sh"
+            vlane_uninstall_clients
+        """
+        subprocess.run(["bash", "-c", cmd], cwd=self.repo, env=self.env, stdout=subprocess.PIPE, check=True)
+        text = target.read_text()
+        self.assertIn("// Personal settings", text)
+        saved = json.loads(text.replace("// Personal settings", ""))
+        self.assertEqual(saved["model"], original["model"])
+        self.assertEqual(saved["small_model"], original["model"])
+        self.assertNotIn(NAME, saved["provider"])
+        self.assertNotIn("buffer", saved["compaction"])
+        self.assertFalse(list(self.config.glob(".nano-buffer-*")))
+
     def test_fetch_only(self):
         before = self.unit.read_bytes()
         log = self.invoke("switch-model.sh", NAME, "--fetch")

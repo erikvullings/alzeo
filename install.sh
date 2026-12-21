@@ -3660,7 +3660,10 @@ fi
 # touched at all.
 if [ "${OPENCODE:-1}" -eq 1 ] && [ "${OC_SERVE_MAJOR:-1}" != 2 ] && [ "${OC_WAS_2:-0}" -eq 1 ]; then
   for OC_V2_CFG in "$CONFIG_DIR/opencode.json" "$HOME/.config/opencode/opencode.json"; do
-    [ -f "$OC_V2_CFG" ] || continue
+    # The helper also checks a managed global JSONC, even when it stands alone.
+    if [ ! -f "$OC_V2_CFG" ] && { [ "$OC_V2_CFG" != "$HOME/.config/opencode/opencode.json" ] || [ ! -f "${OC_V2_CFG}c" ]; }; then
+      continue
+    fi
     python3 "$REPO_DIR/clients/oc-merge-limits.py" "$OC_V2_CFG" --remove-compaction-v2 \
       || echo "NOTE: could not take the v2 compaction keys out of $OC_V2_CFG; remove \"keep\" and \"background\" from its \"compaction\" block by hand"
   done

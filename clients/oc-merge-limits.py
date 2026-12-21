@@ -56,8 +56,8 @@ since 2.3.1; the precomputed summary is what lets the auto compaction swap in at
 once, reading the cached prefix), and the v1 keys taken out of the block, since 2.x
 maps preserve_recent_tokens as a deprecated legacy and drops prune with a warning.
 
---remove-compaction-v2 takes exactly the keys the v2 block carries (keep, background)
-out of the compaction block, and nothing else: the v1 keys, the block's other keys and
+--remove-compaction-v2 removes keep, background and any buffer managed by Nano
+from the compaction block. The v1 keys, the block's other keys and
 the rest of the file stay as they are. install.sh runs it on both configs on a box
 going back from OpenCode 2 to 1.x, so no v2-only key is left where 1.x reads the block.
 A config without those keys is not written at all.
@@ -607,30 +607,32 @@ def merge_compaction_v2(path: str, keep: int) -> int:
 
 # The keys OpenCode 2's compaction block carries and 1.x does not read there (schema
 # config/compaction.ts of 2.3.2): keep and background. A rollback to 1.x takes exactly
-# these two out of the configs the v2 wrote them in.
+# these two out, along with a Nano buffer only while we still own its value.
 COMPACTION_V2_KEYS = ("keep", "background")
 
 
 def remove_compaction_v2(path: str) -> int:
     """Take OpenCode 2's compaction keys (keep, background) out of the compaction block,
-    leaving the v1 keys and every other key of the block and of the file as they are. A
+    and any Nano-managed buffer, preserving v1 keys and personal buffer settings. A
     config without them is not written at all: no edit, no backup."""
     opened = _open(path)
     if opened is None:
         return 1
     text, doc = opened
-    cur = doc.get("compaction")
-    if not isinstance(cur, dict) or not any(k in cur for k in COMPACTION_V2_KEYS):
-        print(f"no v2 compaction key in {path}: unchanged")
-        return 0
-    gone = [k for k in COMPACTION_V2_KEYS if k in cur]
     want = copy.deepcopy(doc)
-    for k in gone:
-        del want["compaction"][k]
-    new_text = text
+    cur = doc.get("compaction")
+    gone = [k for k in COMPACTION_V2_KEYS if isinstance(cur, dict) and k in cur]
     try:
+        new_text, update = nano_buffer(path, text, want, remove=True)
         for k in gone:
+            del want["compaction"][k]
             new_text = remove_member(new_text, ["compaction", k])
+        if new_text == text:
+            record_nano_buffer(update)
+            print(f"no v2 compaction key in {path}: unchanged")
+            return 0
+        if isinstance(cur, dict) and "buffer" in cur and "buffer" not in want["compaction"]:
+            gone.append("buffer")
     except ValueError as e:
         print(f"{path}: refused, {e}; unchanged")
         return 1
@@ -648,6 +650,7 @@ def remove_compaction_v2(path: str) -> int:
         wrong = str(e)
     if not _landed(path, saved, wrong, "the v2 compaction keys"):
         return 1
+    record_nano_buffer(update)
     print(f"v2 compaction keys out ({', '.join(gone)}) (backup {saved})")
     return 0
 
@@ -1494,7 +1497,15 @@ def shadow(path: str):
 
 
 def main(argv: list[str]) -> int:
-    beside = shadow(argv[1]) if len(argv) in (6, 7) or argv[2:3] == ["--compaction"] else None
+    mirrors = (len(argv) in (6, 7) or (len(argv) in (8, 9) and argv[-2] == "--input")
+               or (len(argv) >= 3 and argv[2] in ("--compaction", "--add-providers", "--remove-compaction-v2")))
+    beside = shadow(argv[1]) if mirrors else None
+    if argv[2:3] == ["--remove-compaction-v2"] and not os.path.lexists(argv[1]):
+        # A global JSONC can also be the only user file. Ignore unmanaged overlays.
+        if beside:
+            return edit([argv[0], beside, *argv[2:]])
+        if _pl.Path(argv[1]) == _pl.Path.home() / ".config/opencode/opencode.json":
+            return 0
     rc = edit(argv)
     if beside is None:
         return rc
