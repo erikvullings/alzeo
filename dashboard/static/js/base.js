@@ -1390,7 +1390,7 @@ function besideJourneySteps(unit){
   // In its turn it is not enabled at boot: the box boots its boot lane alone, as before. The lanes beside on
   // the CPU are refused there instead (roomWarns).
   const s = unit === OCR_UNIT && !up ? servingEngine() : null;
-  const avail = ((F.machine || {}).mem || {}).MemAvailable, room = BESIDE_ROOM_GIB[unit], little = s ? leavesLittle(s[0]) : 0;
+  const avail = ((F.machine || {}).mem || {}).MemAvailable, room = BESIDE_ROOM_GIB[unit], little = s ? leavesLittle(s[0], unit) : 0;
   const turn = !!s && (!!little || (avail != null && avail / GIB < room));
   if ((F.units[unit] || {}).enabled !== 'enabled' && !turn)
     steps.push({name: 'unit', params: {verb: 'enable', unit}, title: `Enable ${LANE_NAME[unit]} at boot`,
@@ -1501,10 +1501,10 @@ function laneJourneySteps(target){
   const at = steps.findIndex(s => s.name === 'unit' && s.params.unit === unit && s.params.verb !== 'stop');
   // a lane that takes the box alone stops every lane beside first, the embeddings lane too
   for (const b of [EMBED_UNIT, CLIPSTRAL_UNIT, OCR_UNIT])
-    if (at >= 0 && unit !== UFLASH && besideUp(b) && (ALONE.has(unit) || (b !== EMBED_UNIT && LEAVES_LITTLE_GIB(unit, target))))
+    if (at >= 0 && unit !== UFLASH && besideUp(b) && (ALONE.has(unit) || (b !== EMBED_UNIT && LEAVES_LITTLE_GIB(unit, target, b))))
       steps.splice(at, 0, {name: 'unit', params: {verb: 'stop', unit: b}, title: `Stop ${LANE_NAME[b]}`,
         desc: ALONE.has(unit) ? `${LANE_NAME[unit]} takes the box alone, ${ALONE.get(unit)}: this lane stops first. Start it again once another lane serves.`
-          : `${LANE_NAME[unit]} leaves the box as little as ${LEAVES_LITTLE_GIB(unit, target)} GiB, and this lane holds ${BESIDE_HOLDS_GIB[b]}: start it again once another lane serves.`});
+          : `${LANE_NAME[unit]} leaves the box as little as ${LEAVES_LITTLE_GIB(unit, target, b)} GiB, and this lane holds ${BESIDE_HOLDS_GIB[b]}: start it again once another lane serves.`});
   // the speech lane, on the CPU, is no lane of the units collector: a lane its launcher refuses to run beside stops it first,
   // as it stops the lanes beside every lane (found in review, 2026-12-17: it kept its host memory beside the DeepSeek lane)
   if (at >= 0 && SPEECH_REFUSED.has(unit) && F.speech && F.speech.installed && ['active', 'activating', 'reloading'].includes(F.speech.active))
@@ -1544,9 +1544,11 @@ function updateOwed(unit){
 // fixed (its unit's head).
 const BESIDE_ROOM_GIB = {[EMBED_UNIT]: 9, [CLIPSTRAL_UNIT]: 12, [OCR_UNIT]: 16},
       BESIDE_HOLDS_GIB = {[EMBED_UNIT]: 1, [CLIPSTRAL_UNIT]: 5, [OCR_UNIT]: 13};
-const LEAVES_LITTLE_GIB = (unit, target) => ({[UFLASH]: 6.9, [NEMOTRON_SUPER_UNIT]: 9.1})[unit] || (unit === KOLIBRI_UNIT && target === 'kolibri' ? 10.9 : 0)
-  || (unit === QWEN4_35B_UNIT ? 13.5 : 0) || (unit === DEEPSEEK_V41_UNIT ? 4.3 : 0);
-const leavesLittle = u => LEAVES_LITTLE_GIB(u, laneTarget(u));
+// Nano dropped to 14.43 GiB available. Only the GPU OCR lane needs a separate turn.
+const LEAVES_LITTLE_GIB = (unit, target, beside) => ({[UFLASH]: 6.9, [NEMOTRON_SUPER_UNIT]: 9.1})[unit] || (unit === KOLIBRI_UNIT && target === 'kolibri' ? 10.9 : 0)
+  || (unit === QWEN4_35B_UNIT ? 13.5 : 0) || (unit === DEEPSEEK_V41_UNIT ? 4.3 : 0)
+  || (unit === MISTRAL_5_NANO_UNIT && beside === OCR_UNIT ? 14.4 : 0);
+const leavesLittle = (u, beside) => LEAVES_LITTLE_GIB(u, laneTarget(u), beside);
 // The lanes that take the box alone, each with why (the Qwen4 35B-A3B lane with all the context it can hold, the DeepSeek V4.1
 // Flash 1214 lane with its weights, 105.8 GiB on ds4-dfm-rs, which left 9.5 GiB once it served and 4.26 GiB at the
 // lowest under prompts of 518,269 tokens, 2026-12-17): their Load stops every lane beside first, and no lane beside starts
@@ -1574,9 +1576,9 @@ function ocrTurn(){
   if (s && s[0] === u){ ocrTurnSet(null); return null; }
   return besideUp(OCR_UNIT) ? u : null;
 }
-function tightLane(){
+function tightLane(beside){
   const s = servingEngine(), b = bootUnit();
-  return s && leavesLittle(s[0]) ? s[0] : b && b !== UFLASH && leavesLittle(b) ? b : null;
+  return s && leavesLittle(s[0], beside) ? s[0] : b && b !== UFLASH && leavesLittle(b, beside) ? b : null;
 }
 function roomWarns(unit, target, steps){
   const does = verbs => steps.some(s => s.name === 'unit' && s.params.unit === unit && verbs.includes(s.params.verb));
@@ -1587,7 +1589,7 @@ function roomWarns(unit, target, steps){
     const sv = servingEngine(), alone = [sv && sv[0], bootUnit()].find(u => u && ALONE.has(u));
     if (starts && alone && unit !== OCR_UNIT)
       return [`${LANE_NAME[alone]} takes the box alone, ${ALONE.get(alone)}: this lane does not start beside it, nor while it is the boot lane. Load another lane first.`];
-    const tight = starts ? tightLane() : null, little = tight ? leavesLittle(tight) : 0, holds = BESIDE_HOLDS_GIB[unit];
+    const tight = starts ? tightLane(unit) : null, little = tight ? leavesLittle(tight, unit) : 0, holds = BESIDE_HOLDS_GIB[unit];
     if (tight && unit === CLIPSTRAL_UNIT) out.push(`${LANE_NAME[tight]} leaves the box as little as ${little} GiB, and this lane holds ${holds}: its start would be refused. Load another lane first.`);
     // the boot lane, stopped, that leaves the box too little (the one that serves would have stopped first, above): the two
     // never run together, and the OvisOCR3 lane's unit's head and that lane's Load see to it

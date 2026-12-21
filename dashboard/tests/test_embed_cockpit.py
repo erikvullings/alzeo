@@ -499,10 +499,25 @@ class ItsLoadStopsNothing(unittest.TestCase):
         for page, said in (("flash-lane.md", "(MemAvailable sampled throughout, floor 6.9 GiB)"),
                            ("nemotron-super-lane.md", "| MemAvailable, lowest seen | 9.1 GiB "), ("kolibri-lane.md", "| MemAvailable, lowest seen | 10.9 GiB |"),
                            ("qwen4-35b-lane.md", "MemAvailable, lowest seen: 13.5 GiB"),
-                           ("deepseek-v41-lane.md", "| lowest seen | 4.3 GiB ")):
+                           ("deepseek-v41-lane.md", "| lowest seen | 4.3 GiB "),
+                           ("mistral-5-nano-lane.md", "14.43 GiB available")):
             self.assertIn(said, (REPO / "docs" / page).read_text(), page)
-        js = (REPO / "dashboard" / "static" / "js" / "base.js").read_text()
-        self.assertIn("({[UFLASH]: 6.9, [NEMOTRON_SUPER_UNIT]: 9.1})[unit] || (unit === KOLIBRI_UNIT && target === 'kolibri' ? 10.9 : 0)\n  || (unit === QWEN4_35B_UNIT ? 13.5 : 0) || (unit === DEEPSEEK_V41_UNIT ? 4.3 : 0);", js)
+        # Exercise the actual policy, including the target and the other
+        # service. Whitespace in the JS implementation is immaterial.
+        row = pagejs.run(self, HELPERS + r"""
+        report([
+          LEAVES_LITTLE_GIB(UFLASH, 'flash', OCR_UNIT),
+          LEAVES_LITTLE_GIB(NEMOTRON_SUPER_UNIT, 'nemotron-super', OCR_UNIT),
+          LEAVES_LITTLE_GIB(KOLIBRI_UNIT, 'kolibri', OCR_UNIT),
+          LEAVES_LITTLE_GIB(KOLIBRI_UNIT, 'kolibri-nvfp4', OCR_UNIT),
+          LEAVES_LITTLE_GIB(QWEN4_35B_UNIT, 'qwen4-35b', OCR_UNIT),
+          LEAVES_LITTLE_GIB(DEEPSEEK_V41_UNIT, 'deepseek-v41', OCR_UNIT),
+          LEAVES_LITTLE_GIB(MISTRAL_5_NANO_UNIT, 'mistral-5-nano', OCR_UNIT),
+          LEAVES_LITTLE_GIB(MISTRAL_5_NANO_UNIT, 'mistral-5-nano', CLIPSTRAL_UNIT),
+          LEAVES_LITTLE_GIB(MISTRAL_5_NANO_UNIT, 'mistral-5-nano', EMBED_UNIT)
+        ]);
+        """)
+        self.assertEqual(row, [6.9, 9.1, 10.9, 0, 13.5, 4.3, 14.4, 0, 0])
 
     def test_a_start_the_box_had_too_little_memory_for_says_that(self):
         """Its card and its bay read "cannot start: a file is missing", the word of another refusal (review of v1.60.0). And a lane

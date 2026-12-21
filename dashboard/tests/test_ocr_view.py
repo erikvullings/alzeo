@@ -274,14 +274,15 @@ class InItsTurnWhenTheBoxCannotHoldBoth(unittest.TestCase):
         if (a.turn) localStorage.setItem('cockpit.ocr.turn', a.turn);
         const units = {'qwen38-keepalive.service': {active: 'active', enabled: 'enabled'}}, engs = {};
         const T = {'qwen38-sglang.service': 'stock', 'qwen38-flash.service': 'flash', 'qwen38-nemotron-super.service': 'nemotron-super',
-                   'qwen38-lfm25.service': 'lfm25', 'qwen38-ocr.service': 'ocr'};
+                   'qwen38-lfm25.service': 'lfm25', 'qwen38-ocr.service': 'ocr',
+                   'qwen38-mistral-5-nano.service': 'mistral-5-nano', 'qwen38-clipstral.service': 'clipstral'};
         for (const [u, s] of Object.entries(a.engines)){
           units[u] = {active: s === 'ready' ? 'active' : 'inactive', enabled: a.boot === u ? 'enabled' : 'disabled'};
           engs[u] = {state: s, target: T[u], elapsed: 600};
         }
         __fetch = () => __response(200, {port: 30032, model: 'ovisocr3', modes: ['document']});
         feed({config: CONFIG, units: {units}, lifecycle: {engines: engs, events: [], blocked: {}},
-              lanes_ready: {ocr: true, '27b': true, flash: true, 'nemotron-super': true, lfm25: true},
+              lanes_ready: {ocr: true, '27b': true, flash: true, 'nemotron-super': true, lfm25: true, 'mistral-5-nano': true, clipstral: true},
               machine: {mem: {MemTotal: 121.6 * GIB, MemAvailable: a.avail * GIB, Cached: 2 * GIB, SwapTotal: 0, SwapFree: 0}, disks: {}, net: {}}});
         if (a.view){
           showView('ocr', false); await __advance(50);
@@ -321,6 +322,26 @@ class InItsTurnWhenTheBoxCannotHoldBoth(unittest.TestCase):
         stop, start = self.at(r["steps"], "Stop Qwen3.8 Flash-Next"), self.at(r["steps"], "Start OvisOCR3")
         self.assertTrue(0 <= stop < start, r)
         self.assertIn("Qwen3.8 Flash-Next leaves the box as little as 6.9 GiB", r["steps"][stop])
+
+    def test_nano_and_ocr_take_turns_even_with_room_at_the_time_of_load(self):
+        nano, ocr = "qwen38-mistral-5-nano.service", "qwen38-ocr.service"
+        r = self.journey("ocr", 40, {nano: "ready", ocr: "stopped"})
+        stop, start = self.at(r["steps"], "Stop Mistral 5 Nano"), self.at(r["steps"], "Start OvisOCR3")
+        self.assertTrue(0 <= stop < start, r)
+        self.assertEqual(self.at(r["steps"], "Enable OvisOCR3"), -1, r)
+        r = self.journey("mistral-5-nano", 60, {nano: "stopped", ocr: "ready", "qwen38-clipstral.service": "ready"})
+        stop, start = self.at(r["steps"], "Stop OvisOCR3"), self.at(r["steps"], "Start Mistral 5 Nano")
+        self.assertTrue(0 <= stop < start, r)
+        self.assertEqual(self.at(r["steps"], "Stop Mistral Multimodal Embed 1B"), -1, r)
+        self.assertEqual(sum("Stop OvisOCR3" in text for text in r["steps"]), 1, r)
+
+    def test_nano_as_boot_lane_warns_only_for_ocr(self):
+        nano = "qwen38-mistral-5-nano.service"
+        r = self.journey("ocr", 60, {nano: "stopped", "qwen38-ocr.service": "stopped"}, boot=nano)
+        self.assertTrue(any("Mistral 5 Nano" in w and "boot lane" in w for w in r["warns"]), r)
+        r = self.journey("clipstral", 60, {nano: "ready", "qwen38-clipstral.service": "stopped"}, boot=nano)
+        self.assertGreaterEqual(self.at(r["steps"], "Start Mistral Multimodal Embed 1B"), 0, r)
+        self.assertFalse(r["warns"], r)
 
     def test_in_its_turn_beside_the_qwen4_lane(self):
         # its share of 0.72 left the box 13.5 GiB under 24 agents, less than the 16 this lane starts with (2026-12-04): a box

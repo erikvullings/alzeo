@@ -107,6 +107,26 @@ class NanoBox(unittest.TestCase):
             self.invoke(INSTALL, "--stage", str(self.unit), ok=False)
             self.assertEqual(self.unit.read_bytes(), before)
 
+    def test_refuse_an_active_ocr_lane_before_warmup_or_inference(self):
+        unit = self.unit.read_text()
+        start = unit.split("ExecStart=/bin/bash -c '", 1)[1]
+        head = start.split("/usr/bin/python3 -IB ", 1)[0].replace("\\\n", " ").replace("$$", "$")
+        self.assertIn("qwen38-ocr.service", head)
+        self.assertIn("Before=qwen38-ocr.service", unit.split("[Service]")[0])
+        self.assertIn("RestartPreventExitStatus=78", unit)
+        fake = ('sleep(){ :; }; systemctl(){ [ "$*" = "show -p ActiveState --value qwen38-ocr.service" ] '
+                '|| exit 1; echo "$FAKE_STATE"; }; ')
+        for state in ("active", "activating", "reloading", "deactivating", "", "failed", "inactive"):
+            allowed = state in ("failed", "inactive")
+            with self.subTest(state=state):
+                got = subprocess.run(
+                    ["bash", "-c", fake + head + "exit 0"], env={**self.env, "FAKE_STATE": state},
+                    capture_output=True, text=True, check=False,
+                )
+                self.assertEqual(got.returncode, 0 if allowed else 78, got.stderr)
+                if not allowed:
+                    self.assertIn("qwen38-mistral-5-nano.service lacks room", got.stderr)
+
     def test_isolated_warmup_and_auth(self):
         unit = self.unit.read_text()
         self.assertNotRegex(unit, r"__[A-Z_]+__")

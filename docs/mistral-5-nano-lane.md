@@ -12,6 +12,12 @@ steps. The first Load assembles the arm64 runtime and checks the checkpoint. If 
 **Point the boot**, confirming them also selects the lane for the next boot. **Stop** ends active requests.
 Use the terminal procedure below to keep your boot choice.
 
+Nano and [OvisOCR3](ocr-lane.md) take turns on the GPU. Nano left as little as
+[14.43 GiB available](mistral-5-nano-evidence.md#power-and-available-memory)
+during a test. OCR needs 16 GiB to start. The cockpit shows which lane it will stop
+before you confirm. Let any active requests finish first. For a terminal start,
+stop OCR with `sudo systemctl stop qwen38-ocr` if it is running.
+
 Allow 99 GB of free space for the first build, including 32 GiB on Docker's disk. The runtime
 and checkpoint take about 80 GB before caches. When the disks differ, check each one.
 The installer uses the Hugging Face cache. Set `MISTRAL_5_NANO_HF_CACHE` to an absolute directory

@@ -16,10 +16,9 @@ UNIT=qwen38-mistral-5-nano.service
 # These settings are read by lanes/vllm-lane.sh.
 # shellcheck disable=SC2034
 {
-  CONTAINER=qwen38-mistral-5-nano
-VLANE=mistral-5-nano
-  VLANE_SHORT="Mistral 5 Nano"
-  IMAGE_GB=32
+VLANE=mistral-5-nano; VLANE_SHORT="Mistral 5 Nano"
+CONTAINER=qwen38-mistral-5-nano
+IMAGE_GB=32
 }
 MISTRAL_5_NANO_REPO="mistralai/NemoChonk-Nano-95B-A7B-Preview"
 MISTRAL_5_NANO_REV="8b1fcd46eae2d962c3ccdab0d1dc929990ac2a07"
@@ -172,9 +171,9 @@ if [ "$SMOKE" = 0 ]; then exit 0; fi
 # shellcheck disable=SC2034
 {
 VLANE_SERVED=mistral-5-nano; VLANE_KWARGS='{}'
-  VLANE_TOP=',"reasoning_effort":"low","temperature":1.0,"top_p":1.0,"min_p":0.005'
-  VLANE_REPLY_TOKENS=1024; VLANE_TOOL_TOKENS=4096; VLANE_ASK_S=240
-  VLANE_PARSERS="the Mistral parser is"; VLANE_BOOT="the first load includes GPU compilation"; VLANE_WAIT_MIN=60
+VLANE_TOP=',"reasoning_effort":"low","temperature":1.0,"top_p":1.0,"min_p":0.005'
+VLANE_REPLY_TOKENS=1024; VLANE_TOOL_TOKENS=4096; VLANE_ASK_S=240
+VLANE_PARSERS="the Mistral parser is"; VLANE_BOOT="the first load includes GPU compilation"; VLANE_WAIT_MIN=60
 }
 vlane_prove
 step "Done: the Mistral 5 Nano lane passed its reply and tool checks. Select Load in Lanes or run ./switch-model.sh mistral-5-nano."

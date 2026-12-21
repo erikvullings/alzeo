@@ -179,6 +179,17 @@ class ItsHead(Staged):
                           f"this lane holds {holds}: ", said)
             self.assertEqual(lc.parse_preflight(said.splitlines())["verdict"], "lacks room", said)
         self.assertEqual(starts({ds: "inactive"}, (ds,), (ds,))[0], 0)
+        # A long Nano turn can leave less than our 16 GiB startup budget even
+        # when this snapshot looks safe. Check systemd restarts as well.
+        nano = "qwen38-mistral-5-nano.service"
+        for state, repeats in (("active", 0), ("activating", 0), ("reloading", 0),
+                               ("active", 2), ("deactivating", 1), ("inactive", 0)):
+            rc, said = starts({nano: state}, (nano,), (), n=repeats)
+            self.assertEqual(rc, 78, (state, repeats, said))
+            self.assertIn(f"{nano} leaves", said)
+            self.assertEqual(lc.parse_preflight(said.splitlines())["verdict"], "lacks room")
+        self.assertEqual(starts({nano: "inactive"}, (nano,), (nano,))[0], 0)
+        self.assertEqual(starts({nano: "failed"}, (nano,), ())[0], 0)
         # stopped since the box booted (its Load in its turn), failed for good, the flash lane on its way (it sizes itself by what
         # is left), another lane, Kolibri-1 in NVFP4, a start of systemd's own after a death (the room it asks alone)
         for states, enabled, since, n in (({vl: "inactive"}, (vl,), (vl,), 0), ({vl: "failed"}, (vl,), (), 0),
@@ -354,6 +365,7 @@ class AnUpdateKeepsTheCodeTheFrontRuns(Staged):
         old.mkdir()
         (old / "ocr_pages.py").write_text("x")
         front = subprocess.Popen([sys.executable, "-I", "-c", "import time; time.sleep(60)", str(old / "ocr-server.py")])
+        self.addCleanup(front.wait, timeout=5)
         self.addCleanup(front.kill)
         self.run_drop(cfg, installed, front.pid)
         self.assertTrue((old / "ocr_pages.py").exists(), "the folder the running front reads ocr_pages.py from was dropped")
