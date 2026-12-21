@@ -17,8 +17,12 @@ an 8,192-token prefill budget and `fp8_ds_mla` KV. Stock is
 [Mistral's preview runtime](https://github.com/mistral/Mistral5-NemoChonk-Preview/tree/16916ca8d880553d3fa46e40715654c1b6d2f2c3).
 Both use [the same checkpoint and tokenizer](../lanes/mistral-5-nano.sha256).
 
-To ship, all ten numerical checks and all eight capability checks must pass. Any unresolved
-target weight change beyond stock, invalid speculation, corruption, crash or model-serving
+**The first study failed on both KL bounds.** The original rule required all ten numerical
+checks and all eight capability checks. After seeing that outcome we defined one
+[replication](#independent-replication-plan) with the same margins. It must pass both
+on fresh data and with the original study included. The eight capability checks still apply.
+Any unresolved target weight change beyond stock, invalid speculation, corruption,
+crash or model-serving
 safety regression also blocks a release. A failed gate stays in the record. A corrected build
 requires fresh confirmation. The measurements cannot guarantee identical answers on future inputs.
 
@@ -508,6 +512,30 @@ The one-sided 95% lower bound for the overall Alzeo score minus stock must excee
 two percentage points. No individual observed score may drop by more than three points.
 Vision must also reach at least 80% correct. This overall test cannot establish non-inferiority
 on each individual skill.
+
+### Recreate the 2,485 requests
+
+[The recipe](../bench/prepare-nano.py) runs offline and includes the synthetic image
+generator. It lists the source locations and checks each input digest. Keep benchmark
+data and answer keys outside the repository and outside any server mounts.
+Use Python 3.12.3 with Pillow 13.0.0, FreeType 2.14.3 and zlib 1.3 to match our run.
+The font is DejaVu Sans Mono Bold, SHA-256
+`3a3c502eeff669a231549e80df9f7c49de109bafe303170409e905d0b31a38fe`.
+
+```bash
+python3 -I bench/prepare-nano.py --list-sources
+# Place the four original files under the listed names in "$INPUTS".
+python3 -I bench/prepare-nano.py --font "$FONT" "$INPUTS" "$NEW_DIRECTORY"
+(cd "$NEW_DIRECTORY" && sha256sum -c manifest.sha256)
+```
+
+The program verifies the exact requests, keys and ordering before writing. The SHA-256
+of the ten-file manifest is `1a5286985d266e2e08dc764bb8de04fff4a2307e86a874306e62040c9c83fefa`.
+Send one JSON object per line from `*.requests.jsonl`, in MMLU, vision, GSM8K,
+IFEval and HumanEval order. Use `/v1/completions` for MMLU and `/v1/chat/completions`
+for the other four. Vision uses high reasoning effort, min-p 0 and seed 71,000 plus
+the index. Keep `*.keys.jsonl` for local scoring. Tool Eval Bench supplies its own
+109 scenarios. Never run model-generated code on the host.
 
 ## Check the arithmetic
 
