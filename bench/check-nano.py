@@ -37,12 +37,11 @@ def groups(rows, n, size):
     check(Counter(row[0] for row in rows) == dict.fromkeys(range(n), size), "Unbalanced strata")
 
 
-def validate(data):
-    check(data["protocol"] == PROTOCOL, "Wrong protocol")
-    check(set(data["target"]) == set(MODES) and set(data["tasks"]) == set(TASKS), "Missing or unexpected set")
+def validate_target(target, size):
+    check(set(target) == set(MODES), "Missing or unexpected schedule")
     for mode in MODES:
-        rows = data["target"][mode]
-        groups(rows, 10, 8)
+        rows = target[mode]
+        groups(rows, 10, size)
         for group, *runs in rows:
             check(len(runs) == 4, "Expected two stock and two Alzeo starts")
             for run in runs:
@@ -55,6 +54,13 @@ def validate(data):
                         check(abs(value * 161 - round(value * 161)) < 1e-8, "Unexpected position count")
                     if name == "kl":
                         check(value >= -1e-10, "Invalid KL")
+    check([r[0] for r in target["all"]] == [r[0] for r in target["ragged"]], "Misaligned excerpt groups")
+
+
+def validate(data):
+    check(data["protocol"] == PROTOCOL, "Wrong protocol")
+    check(set(data["tasks"]) == set(TASKS), "Missing or unexpected set")
+    validate_target(data["target"], 8)
     for name, shape in TASKS.items():
         rows = data["tasks"][name]
         groups(rows, *shape)

@@ -373,6 +373,76 @@ A top-choice match compares which token ranks first on the same prefix. A disagr
 come from a near tie. It does not measure a percentage of intelligence lost. KL and total
 variation compare probability distributions across the vocabulary.
 
+### Initial study, 21 December 2026
+
+**Eight checks passed. Both KL checks failed.** Although the estimated increases were
+below 0.00050, the data could not rule out a larger increase. Each schedule covered
+12,880 positions twice per engine. No full vector of target logits matched the anchor
+bit for bit, including in the stock repeats. The weight storage checks answer a separate question.
+
+The stock and Alzeo columns measure distance from the same reference. NLL change is the
+change in negative log probability of the recorded next token relative to that reference.
+Differences are Alzeo minus stock. KL and NLL use nats per token. Other entries are fractions.
+
+| Retained | Metric | Stock | Alzeo | Difference | Two-sided 95% interval | Upper 95% | Result |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | --- |
+| 4 | KL | 0.0030238 | 0.0034410 | 0.0004172 | 0.0001605 to 0.0007046 | 0.0006564 | **Fail** |
+| 4 | NLL change | -0.0008934 | -0.0003659 | 0.0005275 | -0.0005574 to 0.0016719 | 0.0014839 | Pass |
+| 4 | TV | 0.0164939 | 0.0170176 | 0.0005237 | 0.0001966 to 0.0008938 | 0.0008277 | Pass |
+| 4 | TV after min-p | 0.0166754 | 0.0172027 | 0.0005273 | 0.0001943 to 0.0008985 | 0.0008327 | Pass |
+| 4 | Top-1 mismatch | 0.0228649 | 0.0202640 | -0.0026009 | -0.0042314 to -0.0009705 | -0.0012422 | Pass |
+| 1, 2, 3, 4 | KL | 0.0029920 | 0.0032464 | 0.0002544 | -0.0001024 to 0.0006882 | 0.0006115 | **Fail** |
+| 1, 2, 3, 4 | NLL change | 0.0002210 | -0.0007601 | -0.0009811 | -0.0020654 to 0.0000969 | -0.0000756 | Pass |
+| 1, 2, 3, 4 | TV | 0.0167282 | 0.0168178 | 0.0000896 | -0.0002259 to 0.0004274 | 0.0003711 | Pass |
+| 1, 2, 3, 4 | TV after min-p | 0.0169057 | 0.0170085 | 0.0001029 | -0.0002192 to 0.0004461 | 0.0003894 | Pass |
+| 1, 2, 3, 4 | Top-1 mismatch | 0.0223214 | 0.0215839 | -0.0007376 | -0.0024457 to 0.0009705 | 0.0006988 | Pass |
+
+We drew 50,000 paired bootstrap samples within the ten groups, using NumPy PCG64 seed
+128203 for each schedule. Each draw keeps both engines and both repeats for a given excerpt
+together. Intervals describe variation across these excerpts given these specific starts.
+
+In the table below each cell gives **stock / Alzeo**. After filtering, even a small change
+near the cutoff can alter the set of eligible tokens. The next columns show how often this
+happened, how much reference probability disappeared, how much test probability landed on
+newly eligible tokens and the Jensen-Shannon divergence in nats.
+
+| Retained | Top-1 match | Set changed | Removed mass | Added mass | JS divergence |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 4 | 97.714% / 97.974% | 38.517% / 38.890% | 0.117% / 0.121% | 0.106% / 0.115% | 0.0014249 / 0.0015573 |
+| 1, 2, 3, 4 | 97.768% / 97.842% | 38.995% / 38.894% | 0.117% / 0.119% | 0.107% / 0.107% | 0.0014347 / 0.0014830 |
+
+With four tokens retained, 522 of 25,760 top choices differed on Alzeo and 589 on stock.
+At those positions the median reference gap between the top two logits was 0.0546 on the
+Alzeo disagreements and 0.0528 on the stock disagreements. Agreement on the single highest
+score can improve even when the distribution over all tokens moves farther from the reference.
+
+The [target verifier](../bench/check-nano-target.py) recomputes the ten decisions from
+`nano-target-v1.json`. The file includes per-excerpt means and diagnostics by group and
+restart. The following command exits with status 1 because both KL bounds failed.
+
+```bash
+python3 -I bench/check-nano-target.py nano-target-v1.json \
+  --sha256 492a886493127260298c138f3b9544af9cf77d514b4d2650dcd89d93c297907b
+```
+
+### Independent replication plan
+
+After seeing those two failures, we fixed a single replication on 320 fresh excerpts.
+The plan has SHA-256 `fb4cd27542bf6615856e94740fbe3c415ea72bc15510685d9d4ebad5f4a4a4ea`.
+The package, generation settings, ten categories and all five margins stay fixed. New
+panels A and B have 16 excerpts per category each, their own stock anchor and two fresh
+starts per engine. After each anchor, the order is stock, Alzeo, Alzeo, stock on A and
+Alzeo, stock, stock, Alzeo on B. No two excerpts across the new panels share a 64-token
+span, and none share one with an excerpt from the initial study.
+
+We require **all ten** one-sided upper bounds at 97.5% to pass on the new panels alone.
+We also require all ten one-sided upper bounds at 95% to pass when including all 400
+excerpts. Resample within each panel and category with the same paired bootstrap, using
+seed 512731 for the new panels and 512732 for the combined analysis. Each excerpt carries
+the same weight. The combined result depends on both studies. This follow-up was chosen
+after observing the first result and gives no overall false-positive guarantee across
+attempts. The initial result stays in the record.
+
 ## Capability tasks
 
 We score both engines on the same items with one attempt each. Each row has equal weight
