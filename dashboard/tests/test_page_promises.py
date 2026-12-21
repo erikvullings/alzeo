@@ -54,7 +54,8 @@ class TheLoadSheetSaysItsDownload(unittest.TestCase):
     askJourney('flash-nvda');
     const before = {status: txt('sh-status'), step: $('sh-journey').children[0].querySelector('.d').textContent};
     await __settle(); await __settle();
-    report({before, asked: window.__asked, status: txt('sh-status'), step: $('sh-journey').children[0].querySelector('.d').textContent, warns: txt('sh-warns')});
+    report({before, asked: window.__asked, status: txt('sh-status'), step: $('sh-journey').children[0].querySelector('.d').textContent, warns: txt('sh-warns'),
+            note: txt('sh-lede')});
     """
 
     def sheet(self, plan):
@@ -90,6 +91,35 @@ class TheLoadSheetSaysItsDownload(unittest.TestCase):
         r = self.sheet("{target: 'flash-nvda', state: 'absent', mount: '/mnt/ssd', free: 2e9}")
         self.assertIn("Its checkpoint takes about 133 GB, and /mnt/ssd has 2.0 GB free", r["warns"])
 
+    def test_nano_load_warns_before_a_checkpoint_that_will_not_fit(self):
+        plan = "{target: 'mistral-5-nano', state: 'absent', mount: '/mnt/ssd', free: 48e9}"
+        sheet = self.SHEET.replace("flash-nvda", "mistral-5-nano").replace("lifecycle: life({", """
+          lifecycle: life({[MISTRAL_5_NANO_UNIT]: eng('stopped', {
+            target:'mistral-5-nano', nano:{window:'1m', budget:'dedicated', windows:{
+              '1m':{tokens:1048576, compaction:1040000, memory:{dedicated:0.82}}}}}),
+        """)
+        r = run(self, sheet % plan)
+        self.assertEqual(r["asked"], "/api/load-plan?target=mistral-5-nano")
+        self.assertIn("Its checkpoint takes about 64 GB, and /mnt/ssd has 48.0 GB free", r["warns"])
+        self.assertIn("about 64 GB to download first", r["status"])
+        self.assertIn("64 GB of weights", r["note"])
+        self.assertIn("Keeps the current startup settings", r["step"])
+        self.assertNotIn("enabled at boot", r["step"])
+
+    def test_a_missing_nano_profile_cannot_fall_back_to_switching_the_boot_lane(self):
+        r = run(self, """
+          feed({config: CONFIG, units: UNITS, lifecycle: life({
+            [MISTRAL_5_NANO_UNIT]: eng('stopped', {target:'mistral-5-nano'})})});
+          askJourney('mistral-5-nano');
+          report({closed: $('scrim').hidden, steps: SHEET && SHEET.steps});
+        """)
+        self.assertTrue(r["closed"])
+        self.assertFalse(r.get("steps"))
+
+    def test_nano_size_survives_a_reworded_note(self):
+        r = run(self, "TARGET_NOTE['mistral-5-nano'] = 'Nano'; report(targetGB('mistral-5-nano'));")
+        self.assertEqual(r, 64)
+
     def test_every_version_names_what_its_first_switch_downloads(self):
         r = run(self, "report(Object.fromEntries(Object.values(LANE_TARGETS).flat().map(t => [t, targetGB(t)])));")
         self.assertEqual([t for t, gb in r.items() if not gb], [], "no size in the note")
@@ -99,7 +129,8 @@ class TheLoadSheetSaysItsDownload(unittest.TestCase):
                                     ("install-ornith-122b.sh", "ORNITH_122B_GB", "ornith-122b"), ("install-flash-unsloth.sh", "FLASH_UNSLOTH_GB", "flash-unsloth"),
                                     ("install-flash-unsloth.sh", "FLASH_UNSLOTH_IQ3_GB", "flash-unsloth-iq3"), ("install-transcribe.sh", "TRANSCRIBE_GB", "transcribe"),
                                     ("install-lfm25.sh", "LFM25_GB", "lfm25"), ("install-lfm3.sh", "LFM3_GB", "lfm3"), ("install-inkling.sh", "INKLING_GB", "inkling"),
-                                    ("install-ocr.sh", "OCR_GB", "ocr"), ("install-deepseek-v41.sh", "DEEPSEEK_V41_GB", "deepseek-v41")):
+                                    ("install-ocr.sh", "OCR_GB", "ocr"), ("install-deepseek-v41.sh", "DEEPSEEK_V41_GB", "deepseek-v41"),
+                                    ("install-mistral-5-nano.sh", "MISTRAL_5_NANO_GB", "mistral-5-nano")):
             m = re.search(rf'^{var}="(\d+)"', (REPO / where(script)).read_text(), re.M)
             self.assertEqual(r[target], int(m.group(1)), target)
 

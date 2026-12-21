@@ -311,6 +311,8 @@ const TARGET_LINE = {
   embeddings: 'The one version: 0.6B in float32, 1024 dimensions',
   clipstral: 'The one version: 1.24B, texts and images in 1024 dimensions',
   ocr: 'The one version: 0.8B in bfloat16, its prompts from its own folder'};
+// New targets can give the load planner a size even if their display text changes.
+const CHECKPOINT_GB = Object.freeze({'mistral-5-nano': 64});
 const TARGET_NOTE = {
   embeddings: 'Perplexity’s pplx-embed-v1-0.6b (MIT), 0.6B in float32 with mean pooling, served by this project’s own server on the CPU, capped by its cgroup and pinned to the A725 cores, its vectors the int8 ones of the ONNX export Perplexity publishes. On the reference box: 736 to 741 tokens/s over 16 inputs of 512 tokens, a question of twelve words in 0.11 s, 1 GiB of its own. For texts: documents, code, an index to search with words. The first Load downloads about 3 GB, and the Qwen3.8 27B lane’s image on a box without it.',
   clipstral: 'Mistral’s Multimodal Embed 1B (codename Clipstral, Apache-2.0): texts and images in one space, so that a sentence finds the photos it describes, served by this project’s own server on the CPU, its vectors those of the code Mistral publishes. On the reference box: 0.91 s a photo, 1,024 tokens/s of texts when indexing, ready in 7 to 9 s, 6.4 GiB at its highest. Documents, OCR-heavy content and code are out of its scope, by its card. The first Load downloads about 3 GB, and the Qwen3.8 27B lane’s image on a box without it.',
@@ -344,10 +346,15 @@ const TARGET_NOTE = {
   'qwen4-35b': 'Qwen’s Qwen4-35B-A3B (Apache-2.0), a mixture of experts: 35B parameters with 3B active per token, a 20B n-gram embedding table beside them, Gated DeltaNet and Qwen Sparse Attention over the model’s window of 1,048,576 tokens; text, images and video in. In RadixArk’s NVFP4 build (its routed experts in NVFP4, the rest as Qwen published it), served by SGLang from the image its cookbook gives Qwen4 (it is in no SGLang release yet) with the DFlash2 arm of the cookbook’s DGX Spark recipe: RadixArk’s DFlash2 draft proposing 7 tokens at a time, its own KV cache in BF16, a memory share of 0.72, and the model’s KV cache in FP8 so that it holds the whole window, Qwen’s tokenizer and the sampling of Qwen’s card (temperature 1.0 when it reasons, 0.7 when it does not). It reasons at the effort a request asks (off, low, high or xhigh, high by default; the proxy maps the other levels clients send onto these four). It reads images. On the reference box (2026-12-04, the GPU clock capped at 2,000 MHz): 61 tok/s on one stream (1,024 tokens in, 512 out), 85 to 127 on bench.sh’s greedy probes and up to 151 on its sampled one, 41 requests at a time, a KV cache of 1,278,336 tokens, a needle found at 900,000 tokens, GSM8K 0.976. The first switch downloads about 48 GB.',
   'qwen4-35b-fp8': 'Qwen’s own FP8 of Qwen4-35B-A3B (Apache-2.0), with RadixArk’s DFlash2 draft for it, served by TensorFold (Zig and CUDA, Apache-2.0) from the image MiaAI-Lab’s recipe builds, with that recipe’s settings (recipe by MiaAI-Lab, mia-ai.net, github.com/MiaAI-Lab/Qwen4-35B-FP8-DGX-Spark): 524,288 tokens of context for each of 16 requests at once, the KV cache in FP8, a prompt cache of 16 GiB, temperature 0.6, top_p 0.95, top_k 20, reasoning on (off, low, high or xhigh per request), images in. Measured on the reference box (2026-12-07, the checkpoint as it was before Qwen’s update of its MTP weights that day, the GPU clock capped at 2,000 MHz): ready in 110 s, an agent’s turns of 44,500 tokens read back from its cache whole, 54.4 tokens/s on one stream of prose, 533.9 in all at 16, 61 to 69 GiB of the box’s memory left. Its view of the checkpoint is links to the cache, read-only: nothing is written there. The first Load downloads about 61 GB, and the TensorFold image.',
   'cyber-frost-35b': 'Blackfrost AI’s Cyber-Frost-35B-FP8 (Apache-2.0), a modification of Qwen4-35B-A3B, with its own DFlash2 draft and Qwen’s tokenizer and chat template of Qwen4-35B-A3B-FP8, served by TensorFold as the Qwen4 35B-A3B FP8 lane is (recipe by MiaAI-Lab). Warning, from its card: it is published for authorized cybersecurity research, defensive engineering, vulnerability analysis and red and purple team work; its refusals were reduced on purpose (it refused 24.6 % of the card’s 443 prompts that stock Qwen4-35B-A3B refused 79.5 % of, and 28 to 38 % of AdvBench and StrongREJECT); its release red-line holdout was waived by its operator; deploy it with application-level policy controls where strict organizational guardrails are required. Never a box’s default. Measured on the reference box (2026-12-07, the GPU clock capped at 2,000 MHz): ready in 85 s, an agent’s turns read back from its cache whole, 73.1 tokens/s on one stream of prose, 533.7 in all at 16. The first Load downloads about 62 GB, and the TensorFold image.',
-  'mistral-5-nano': 'Mistral AI’s NemoChonk-Nano-95B-A7B-Preview. The Mistral 5 Ecosystem Open-Weight License applies. Supports text, images and tools. Each request can use up to 1,048,576 tokens including its answer.',
+  'mistral-5-nano': 'Mistral AI’s NemoChonk-Nano-95B-A7B-Preview. The Mistral 5 Ecosystem Open-Weight License applies. Supports text, images and tools. Allow 32 GiB on Docker’s disk for the runtime build.',
   'deepseek-v41': 'Beta. DeepSeek’s DeepSeek-V4.1-Flash-1214 (MIT) in Baekpica’s hVQ pack for ds4-dfm-rs: its 384 routed experts vector-quantized by 8 dimensions, about 1.6 bits a weight, the rest of the model in Q4_K, 105.8 GiB in the GPU’s memory once loaded; and DeepSeek’s own two Engram tables (203 GB), which the engine reads from the disk row by row as the tokens need them, so from a fast internal disk. Served by ds4-dfm-rs’s own server, from the image its project publishes, pinned by its digest: one request at a time, a conversation’s KV kept on the disk when another request comes, its reasoning, its tool calls and its images. Its window is 524,288 tokens (512K), written in the model by its install: at the model’s own 1,048,576, the engine’s memory admission refused a conversation’s next turn past about 512K on a 128 GB box. Measured on the reference box through the lane (2026-12-17, the GPU clock capped at 2,000 MHz): ready in 169 s; 9.5 GiB of memory available once it serves and 4.3 GiB at the lowest under prompts of 518,269 tokens; 32.2 tok/s decoding one request; 24 of 24 tool-call tasks. It takes the box alone: its Load stops the lanes beside every lane first, and they do not start beside it. Never a box’s default. The first Load downloads about 318 GB, and the ds4-dfm-rs image (about 3.7 GB).'};
-// What the first switch to a target downloads, in GB of 10^9, as its note says it
-const targetGB = t => Number((/The first (?:switch|Load) downloads about (\d+) GB/.exec(TARGET_NOTE[t] || '') || [])[1]) || null;
+function targetNote(t){
+  const note = TARGET_NOTE[t] || '';
+  return Object.hasOwn(CHECKPOINT_GB, t) ? `${note} The first Load downloads about ${CHECKPOINT_GB[t]} GB of weights.` : note;
+}
+// Older targets still carry their checkpoint size in their note, in decimal GB.
+const targetGB = t => Object.hasOwn(CHECKPOINT_GB, t) ? CHECKPOINT_GB[t]
+  : Number((/The first (?:switch|Load) downloads about (\d+) GB/.exec(TARGET_NOTE[t] || '') || [])[1]) || null;
 // What installs a lane this box does not have. Since v1.20 a plain ./install.sh installs
 // every lane, so one missing here was left out (a --no-<lane> on the last run) or did not fit:
 // --with-<lane> installs it beside the lane that serves, which keeps serving. A text lane comes with
@@ -988,7 +995,7 @@ const EXPLAIN = {
     return `systemd starts ${lane}: it loads its weights and answers in ${readyIn(p.unit)}. Follow the boot in the dock and on the Now view.`;
   },
   boot_off: p => `systemd no longer starts ${LANE_NAME[p.unit]} with the box. It stays as it is now, serving or stopped, and after the next boot no lane serves until one is loaded here, or started on the box.`,
-  switch: p => (TARGET_NOTE[p.target] ? TARGET_NOTE[p.target] + '\n\n' : '') +
+  switch: p => (TARGET_NOTE[p.target] ? targetNote(p.target) + '\n\n' : '') +
     `switch-model.sh verifies the checkpoint, makes this lane the one enabled at boot and ${TARGET_UNIT(p.target) === VIDEO_UNIT || TARGET_UNIT(p.target) === IMAGE_H3_UNIT ? 'changes nothing else'
       : TARGET_UNIT(p.target) === TRANSCRIBE_UNIT ? 'fetches what its GGUF files lack and puts in its unit for them: the proxy and opencode, text clients, stay as they are'
       : TARGET_UNIT(p.target) === IMAGE_UNIT ? 'points its unit at this checkpoint'
@@ -1336,7 +1343,7 @@ const LANE_RUNTIME = {flash: 'its SGLang image (about 16 GB to download), its ch
   lfm3: 'vLLM’s own nightly image, about 11.5 GB to download (28 GB on disk), pulled as published',
   inkling: 'SGLang’s own image for it, about 16.4 GB to download (38.6 GB on disk), pulled as its cookbook names it',
   'qwen4-35b': 'SGLang’s own image for Qwen4, about 16.3 GB to download (37.8 GB on disk), pulled as its cookbook names it',
-  'mistral-5-nano': 'the Alzeo GB10 engine, its local runtime and Mistral’s 64 GB checkpoint. Compilation takes several minutes on first load',
+  'mistral-5-nano': 'the Alzeo GB10 engine, its local runtime and Mistral’s checkpoint. Compilation takes several minutes on first load',
   'qwen4-35b-fp8': 'the TensorFold image this project publishes of MiaAI-Lab’s recipe, pulled by its digest (none before it is published: the Load says so and stops)',
   'cyber-frost-35b': 'the Qwen4 35B-A3B FP8 lane’s TensorFold image, pulled once for the two (none before it is published: the Load says so and stops)',
   'deepseek-v41': 'ds4-dfm-rs’s server image (about 3.7 GB to download, pulled by its digest) and its files (about 318 GB: Baekpica’s pack, its model assembled from its parts, and DeepSeek’s Engram tables), into the lane’s own folder, ~/.local/share/qwen38-deepseek-v41 unless its install chose another',
@@ -1663,10 +1670,13 @@ function askJourney(target, opts = {}){
   drawJourney(target, opts, pickNano(target, opts), false);
 }
 function drawJourney(target, opts, nano, refresh){
+  // A generic switch would change the boot lane without the Nano opt-in.
+  if (target === 'mistral-5-nano' && !nano)
+    return toast('Nano settings are unavailable. Refresh the cockpit before loading.', 'warn', 7000);
   const unit = TARGET_UNIT(target), steps = laneJourneySteps(target, nano);
   if (!steps.length && !nano) return toast(`${TARGET_NAME[target]} is already serving.`, 'ok');
   setText('sh-title', nano ? 'Load Mistral 5 Nano' : `Load ${TARGET_NAME[target]}`);
-  setText('sh-lede', (TARGET_NOTE[target] || '') + `\n\nThe page runs these steps one after the other, each as its own job, and stops at the first that fails. Hide puts this window away while they run; closing the page stops the chain after the step that is running.` + (F.config.dry_run ? '\n\nDry run: nothing will really be executed, the state on the box never moves, and a gate can refuse a later step of the walk-through because it still reads the box as it was.' : ''));
+  setText('sh-lede', targetNote(target) + `\n\nThe page runs these steps one after the other, each as its own job, and stops at the first that fails. Hide puts this window away while they run; closing the page stops the chain after the step that is running.` + (F.config.dry_run ? '\n\nDry run: nothing will really be executed, the state on the box never moves, and a gate can refuse a later step of the walk-through because it still reads the box as it was.' : ''));
   const w = $('sh-warns'); clear(w);
   // the Load of a lane beside every lane stops nothing and takes no turn on the GPU: none of the warnings below,
   // which are a Load's that takes that turn from the lane that serves, is true of it (code review of v1.60.0)
@@ -1674,6 +1684,8 @@ function drawJourney(target, opts, nano, refresh){
   const warns = roomWarns(unit, target, steps);
   if (nano){
     setText('sh-lede', 'Text and images · Up to 32 simultaneous requests. The Mistral 5 Ecosystem Open-Weight License applies.'
+      + (steps.some(s => s.name === 'prepare') ? ' First build needs about 32 GiB on Docker’s disk.' : '')
+      + (steps.some(s => s.name === 'switch') ? ` First download includes about ${targetGB(target)} GB of weights.` : '')
       + (F.config.dry_run ? ' Dry run. No changes will be made.' : ''));
     if ((engines()[unit].nano || {}).unknown) warns.push('The installed profile is unrecognized. Loading replaces those settings.');
     if (steps.some(s => s.name === 'unit' && s.params.verb === 'restart'))
