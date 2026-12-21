@@ -1,0 +1,93 @@
+# Mistral 5 Nano on GB10
+
+Use **Mistral 5 Nano** for text, images and tools on a 128 GB DGX Spark. The lane serves
+[`mistralai/NemoChonk-Nano-95B-A7B-Preview`](https://huggingface.co/mistralai/NemoChonk-Nano-95B-A7B-Preview)
+through the local OpenAI and Anthropic interfaces. It accepts images as input and generates text.
+The API model name is `mistral-5-nano`.
+
+## Load it
+
+On an [installed box](install.md), open **Lanes**, choose **Mistral 5 Nano** and review the **Load**
+steps. The first Load assembles the arm64 runtime and checks the checkpoint. If the steps include
+**Point the boot**, confirming them also selects the lane for the next boot. **Stop** ends active requests.
+Use the terminal procedure below to keep your boot choice.
+
+Allow 99 GB of free space for the first build, including 32 GiB on Docker's disk. The runtime
+and checkpoint take about 80 GB before caches. When the disks differ, check each one.
+The installer uses the Hugging Face cache. Set `MISTRAL_5_NANO_HF_CACHE` to an absolute directory
+on a larger drive **before installation** to choose a separate cache for Nano.
+
+```bash
+# From the Alzeo checkout, prepare the runtime and verify the eight pinned files.
+./lanes/prepare-lane.sh mistral-5-nano
+./switch-model.sh mistral-5-nano --fetch
+
+# Once the previous engine has stopped, start Nano for this session.
+sudo systemctl start qwen38-mistral-5-nano
+journalctl -fu qwen38-mistral-5-nano
+```
+
+Leave the log with Ctrl+C. Wait for the model to answer through the proxy, then run
+`./switch-model.sh mistral-5-nano --select` to point Alzeo-managed defaults at it.
+Open a fresh [OpenCode or claude-local session](clients.md). OpenCode lists
+`mistral-5-nano/mistral-5-nano` with low, high and max reasoning effort.
+The selector preserves defaults belonging to other providers. A running OpenCode web service
+may restart to read its new settings. `claude-local` discovers the model through the proxy.
+
+For a **persistent switch**, `./switch-model.sh mistral-5-nano` verifies the checkpoint, selects
+the lane for boot and prints the commands to change the running model. To refresh client limits
+while keeping both the default model and the boot choice, use `--clients`.
+
+## First turn and cache
+
+The first startup compiles GPU kernels. Keep the lane's build cache between starts.
+While the service starts, the optional warmup makes two clean first turns per available client
+inside an isolated local environment, tokenizes them and warms their common prefix with a short
+generation. It uses no chat history or project files. If the client or Bubblewrap is unavailable,
+that client is skipped. Read the recorded prefix sizes with
+`journalctl -u qwen38-mistral-5-nano -g 'Nano .*prefix|Nano .*warmup|Nano .*capture'`.
+A different client version, tool list, path or template can shorten the actual cache hit.
+
+**Optional, one project at a time.** To include the path and the top-level `AGENTS.md` and
+`CLAUDE.md` of a trusted project, run this once while Nano is up. Use the engine port
+(default 30000). This sends the prepared instructions to the local engine and leaves their
+prefix in memory until eviction or shutdown. Only do this on a box you trust.
+
+```bash
+python3 -IB ~/.config/qwen38/nano-warmup.py 30000 --project "$PWD"
+```
+
+The service allows **1,048,576 tokens per request** including the reply. The runtime shares a
+memory pool among up to 32 active sequences. Available memory at launch determines the pool size.
+A long session, images, agent calls and pending replies compete for space. The setting does not
+reserve a million tokens for each agent. Leave room for the reply, tools and template.
+[Client budgets](../clients/oc-limits.sh) also leave space for compaction.
+
+## What runs locally
+
+Alzeo installs a [binary engine package](https://github.com/hasso5703/alzeo/pkgs/container/nano-gb10)
+by digest. The [runtime recipe](../images/nano-gb10/Dockerfile) combines it with the NVIDIA
+arm64 base and pinned inputs from [Mistral's engine](https://github.com/mistral/Mistral5-NemoChonk-Preview/tree/16916ca8d880553d3fa46e40715654c1b6d2f2c3).
+The [installer](../lanes/install-mistral-5-nano.sh) fetches
+[the checkpoint](https://huggingface.co/mistralai/NemoChonk-Nano-95B-A7B-Preview/tree/8b1fcd46eae2d962c3ccdab0d1dc929990ac2a07)
+separately and verifies its [SHA-256 manifest](../lanes/mistral-5-nano.sha256).
+The service mounts it read-only and runs offline. Send image bytes through the client.
+Remote image downloads are restricted.
+
+The original Alzeo components in the binary package are MIT licensed. Third-party notices
+and terms travel with the package. Please credit Alzeo if you use it in your work.
+The weights have their own [Mistral 5 Ecosystem Open-Weight License](https://huggingface.co/mistralai/NemoChonk-Nano-95B-A7B-Preview/blob/main/LICENSE.md).
+Read sections 2 and 3 before offering a model service or deploying at an organization above the
+license's group revenue threshold.
+
+## Maintenance
+
+- To install the service on demand, use the normal [installer](install.md). Pass
+  `--with-mistral-5-nano` for immediate setup and checks or `--no-mistral-5-nano` to skip this run.
+- For a failed load, check `systemctl status qwen38-mistral-5-nano` and
+  `journalctl -u qwen38-mistral-5-nano -b`. Check free memory and both disks before retrying.
+  Rerun the prepare and fetch steps after an interrupted download.
+- To stop the service now, use `sudo systemctl stop qwen38-mistral-5-nano`.
+  Move clients to the next model before resuming work.
+- To remove this lane, switch away first and run
+  `./lanes/install-mistral-5-nano.sh --uninstall`. The checkpoint stays in the cache.
