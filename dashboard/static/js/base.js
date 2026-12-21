@@ -73,7 +73,7 @@ function labelCells(t){
 }
 function facts(dl, rows){
   clear(dl);
-  rows.forEach(([k, v, cls]) => { if (v == null) return; dl.append(el('dt', null, k)); const dd = el('dd', cls || null, v); dl.append(dd); });
+  rows.forEach(([k, v, cls]) => { if (v == null) return; dl.append(el('dt', null, k)); const dd = el('dd', cls || null); dd.append(v); dl.append(dd); });
 }
 
 // ── vocabulary: one word per engine state, everywhere ─────────────────────────
@@ -522,6 +522,11 @@ const laneKind = unit => {
   }
   return w >= 1000000 && /262K tokens/.test(k) ? k.replace('262K tokens', '1M tokens') : k;
 };
+// A lane without a unit is showing the install recipe. Never brand an unknown running build.
+function recipeOnly(unit){
+  const u = (F.units || {})[unit];
+  return !!u && u.enabled === '' && u.active === 'inactive' && !engines()[unit] && F.liveEngine?.unit !== unit;
+}
 function engineLabel(unit){
   // the table the cockpit reads every 30 s (engine_table)
   const e = ((F.engineTable || {})[unit]);
@@ -531,7 +536,17 @@ function engineLabel(unit){
   if (live && e.reports && live !== e.reports) return `${e.engine} ${live}`;
   // Two different images can share the same upstream build, including Nano's binary overlay.
   // a lane its installer set on an image of the operator's: not the pin's version (pinned, read in its unit)
-  return e.pinned === false ? `${e.engine}, another image` : e.label;
+  const running = F.containers?.[unit.replace(/\.service$/, '')]?.image;
+  if (e.pinned === false || (e.distribution && running && running !== e.unit_image)) return `${e.engine}, another image`;
+  if (e.distribution && e.pinned !== true && !recipeOnly(unit)) return `${e.engine}, build unverified`;
+  return e.label;
+}
+function engineBadge(unit){
+  const e = (F.engineTable || {})[unit];
+  if (!e?.distribution || !e.label || engineLabel(unit) !== e.label) return null;
+  const tag = el('span', 'engine-badge', e.distribution);
+  tag.title = (recipeOnly(unit) ? 'On install · ' : '') + e.label;
+  return tag;
 }
 // When systemctl did not say ('?'), the lifecycle's list decides: it leaves out a diffusion lane
 // with no unit file. Read as installed, '?' showed the image and video lanes of a box whose

@@ -228,7 +228,7 @@ function renderLanes(){
       ['Checkpoint', pending ? F.model.split('/').pop() : e && e.model ? e.model.split('/').pop() : !has ? 'not installed' : e || F.life ? 'unknown' : '…'],
       ['Target', laneTarget(unit) ? TARGET_NAME[laneTarget(unit)] : null],
       // the engine and its version the lane's installer pins
-      ['Engine', engineLabel(unit) || null],
+      ['Engine', engineLabel(unit) || null, unit === MISTRAL_5_NANO_UNIT ? 'wrap' : null],
       ['Next start loads', pending ? TARGET_NAME[e.target] : null],
       ['At boot', has ? (en === 'enabled' ? 'starts' : en === '?' ? 'unknown' : 'manual start') : null],
       ['Boot takes', has ? readyIn(unit) : null],
@@ -240,8 +240,12 @@ function renderLanes(){
       !has && !laneFits(unit) ? ['Install', NEEDS_128] : ['Install', !has ? LANE_INSTALL[unit] : null, 'code']]);
     const booting = !!e && TRANSITIONAL.has(st), doing = booting && !e.held ? startFacts(e).slice(0, 3) : [];
     if (!booting) clear(c.watch);
-    facts(c.main, doing.length ? doing : !has ? [['Engine', engineLabel(unit) || 'not read'], [laneFits(unit) ? 'Installs with' : 'This box', laneFits(unit) ? LANE_INSTALL[unit] : NEEDS_128.replace('needs', 'too small:'), 'code'], ['Boot takes', 'not installed']]
-      : [['Engine', engineLabel(unit) || 'not read'], ['Boot takes', readyIn(unit)], ['At boot', en === 'enabled' ? 'starts' : en === '?' ? 'unknown' : 'manual start']]);
+    const engine = ['Engine', engineBadge(unit) || engineLabel(unit) || 'not read'];
+    const install = laneFits(unit) ? ['Installs with', LANE_INSTALL[unit], 'code']
+      : ['This box', NEEDS_128.replace('needs', 'too small:'), 'code'];
+    const spec = unit === MISTRAL_5_NANO_UNIT ? ['Weights', 'Original MXFP4'] : ['Boot takes', 'not installed'];
+    facts(c.main, doing.length ? doing : !has ? [engine, install, spec]
+      : [engine, ['Boot takes', readyIn(unit)], ['At boot', en === 'enabled' ? 'starts' : en === '?' ? 'unknown' : 'manual start']]);
     c.root.classList.toggle('seated-card', here);
     c.root.classList.toggle('serves', live); c.root.classList.toggle('moves', here && !live);
     c.root.classList.toggle('broken', st === 'failed' || st === 'orphan'); c.root.dataset.here = String(has);

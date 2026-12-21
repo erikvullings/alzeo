@@ -153,15 +153,19 @@ function renderRack(){
     } else b.boot.hidden = true;
     // facts: the engine it runs, then what this lane costs, measured on this box
     clear(b.line);
-    const figures = el('div', 'figures'), label = engineLabel(unit);
+    const figures = el('div', 'figures'), label = engineLabel(unit), badge = engineBadge(unit);
     if (label){
       const engine = el('span', 'build');
-      engine.append(el('i', null, 'engine '), el('b', null, label));
+      engine.title = label;
+      if (badge) engine.append(badge);
+      else engine.append(el('i', null, 'engine '), el('b', null, label));
       b.line.append(engine);
     }
     b.line.append(figures);
-    const fact = (k, v) => { const sp = el('span'); sp.append(k + ' '); sp.append(el('b', null, v)); figures.append(sp); };
-    if (e) fact('boot', fmtMin(bootSeconds(unit)));
+    const fact = (k, v) => { const sp = el('span', k === 'up' ? 'uptime' : null); sp.append(k + ' '); sp.append(el('b', null, v)); figures.append(sp); };
+    const offerNano = !has && unit === MISTRAL_5_NANO_UNIT && laneFits(unit);
+    if (offerNano) figures.append(el('span', null, '95B · 7B active · MXFP4'));
+    else if (e) fact('boot', fmtMin(bootSeconds(unit)));
     const pool = e ? lanePool(unit, e) : null;
     if (pool) fact('KV pool', fmtK(pool));
     if (here && e && e.elapsed && (st === 'ready' || st === 'degraded')) fact('up', fmtDur(e.elapsed));
@@ -171,13 +175,13 @@ function renderRack(){
     const en = (F.units[unit] || {}).enabled;
     // installed on demand: a lane whose runtime is not built yet says its first Load builds it
     const unbuilt = has && SIDE_LANE[unit] && (F.lanesReady || {})[SIDE_LANE[unit]] === false;
-    setText(b.note, !has ? (laneFits(unit) ? LANE_INSTALL[unit] : NEEDS_128) : unbuilt ? 'built at its first Load' : en === 'enabled' ? 'starts at boot' : en === '?' ? '' : 'manual start');
+    setText(b.note, offerNano ? '' : !has ? (laneFits(unit) ? LANE_INSTALL[unit] : NEEDS_128) : unbuilt ? 'built at its first Load' : en === 'enabled' ? 'starts at boot' : en === '?' ? '' : 'manual start');
     // the view's name as the button says it: "Open the agent", "Open transcription"
     const viewOpen = v => ({agent: 'the agent', transcribe: 'transcription'})[v] || v;
     const launch = unit === MISTRAL_5_NANO_UNIT ? 'Load' : 'Load this lane';
     const open = unit === MISTRAL_5_NANO_UNIT ? 'Agent' : viewOpen(LANE_META[unit].view);
-    setText(b.act, !has ? 'Not installed' : here ? (st === 'ready' || st === 'degraded' ? (LANE_META[unit].view === 'lanes' ? 'Details' : `Open ${open}`) : 'Details') : launch);
-    b.root.setAttribute('aria-label', `${LANE_META[unit].title}${NEW_LANES.has(unit) ? ', new' : ''}${BETA_LANES.has(unit) ? ', beta' : ''}: ${!has ? 'not installed' : stateLabel(e)}. ${b.act.textContent}.`);
+    setText(b.act, offerNano ? 'Install help' : !has ? 'Not installed' : here ? (st === 'ready' || st === 'degraded' ? (LANE_META[unit].view === 'lanes' ? 'Details' : `Open ${open}`) : 'Details') : launch);
+    b.root.setAttribute('aria-label', `${LANE_META[unit].title}${NEW_LANES.has(unit) ? ', new' : ''}${BETA_LANES.has(unit) ? ', beta' : ''}: ${!has ? 'not installed' : stateLabel(e)}. ${b.act.textContent}.${badge ? ' ' + badge.title + '.' : ''}`);
   });
   soonBays();
 }

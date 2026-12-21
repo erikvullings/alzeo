@@ -130,9 +130,13 @@ existing custom buffer and `auto: false`. Those settings can change these thresh
 
 ## What runs locally
 
-Alzeo installs a [binary engine package](https://github.com/hasso5703/alzeo/pkgs/container/nano-gb10)
-by digest. The [runtime recipe](../images/nano-gb10/Dockerfile) combines it with the NVIDIA
-arm64 base and pinned inputs from [Mistral's engine](https://github.com/mistral/Mistral5-NemoChonk-Preview/tree/16916ca8d880553d3fa46e40715654c1b6d2f2c3).
+The lane runs [Alzeo GB10 Engine](https://github.com/hasso5703/alzeo/pkgs/container/nano-gb10).
+It changes speculative decoding and uses custom GPU kernels for the Nano model, including
+the expert output projection. The cockpit identifies the package by its digest. The API’s
+`/version` endpoint reports the underlying vLLM build, which the stock engine also uses.
+
+The [runtime recipe](../images/nano-gb10/Dockerfile) combines the Alzeo binaries with the NVIDIA
+arm64 base and pinned dependencies from [Mistral’s vLLM fork](https://github.com/mistral/Mistral5-NemoChonk-Preview/tree/16916ca8d880553d3fa46e40715654c1b6d2f2c3).
 The [installer](../lanes/install-mistral-5-nano.sh) fetches
 [the checkpoint](https://huggingface.co/mistralai/NemoChonk-Nano-95B-A7B-Preview/tree/8b1fcd46eae2d962c3ccdab0d1dc929990ac2a07)
 separately and verifies its [SHA-256 manifest](../lanes/mistral-5-nano.sha256).

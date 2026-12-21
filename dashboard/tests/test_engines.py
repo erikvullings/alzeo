@@ -147,11 +147,16 @@ class EveryPinIsItsInstallers(unittest.TestCase):
                     tag = hashlib.sha256((pin + "\n").encode() + recipe).hexdigest()[:24]
                     unit = f["unit"]
                     local = "qwen38-mistral-5-nano:" + tag
-                    self.assertEqual(EN.label(unit), "vLLM Alzeo " + pin.rsplit(":", 1)[1][:8] + " b12x")
+                    self.assertEqual(EN.label(unit), "Alzeo GB10 Engine " + pin.rsplit(":", 1)[1][:8] + " · vLLM b12x")
+                    self.assertEqual(EN.page_table()[unit]["distribution"], "Alzeo GB10 Engine")
+                    self.assertEqual(EN.page_table()[unit]["engine"], "vLLM")
                     self.assertEqual(EN.ENGINES[unit]["unit_image"], local)
                     self.assertRegex(pin, r"^ghcr\.io/hasso5703/nano-gb10@sha256:[0-9a-f]{64}$")
                     self.assertTrue(EN.runs_pin(unit, [local]))
                     self.assertFalse(EN.runs_pin(unit, [local + "0"]))
+                    self.assertFalse(EN.runs_pin(unit, [pin]))  # the overlay alone is not the final runtime
+                    self.assertFalse(EN.runs_pin(unit, [local, "other:latest"]))
+                    self.assertEqual(EN.page_table()[unit]["unit_image"], local)
                     continue
                 if "@sha256:" in pin:
                     self.assertIn(pin, text)

@@ -128,7 +128,7 @@ See [how we measure speed and quality](docs/performance.md) for the workloads an
 
 | Lane | Model | Engine | Speed | 64 GB | Page |
 |---|---|---|---|---|---|
-| **Mistral 5 Nano** (preview) | Mistral AI’s 95B model with 7B active, original MXFP4 weights, text and images | Alzeo GB10, MTP3 | [60.68 tok/s](docs/mistral-5-nano-evidence.md#decode-speed) solo, six tasks at temperature 1 | no | [Load Nano](docs/mistral-5-nano-lane.md) |
+| **Mistral 5 Nano** (preview) | Mistral AI’s 95B model with 7B active, original MXFP4 weights, text and images | Alzeo GB10 Engine, MTP3 | [60.68 tok/s](docs/mistral-5-nano-evidence.md#decode-speed) solo, six tasks at temperature 1 | no | [Load Nano](docs/mistral-5-nano-lane.md) |
 | <a id="qwen4-35b-a3b-qwens-first-qwen4-with-a-dflash2-draft-on-sglang"></a>Qwen4 35B-A3B | Qwen's Qwen4-35B-A3B in RadixArk's NVFP4, RadixArk's DFlash2 draft; text, images and video in, 1M window | SGLang | 118 tok/s, one stream (code and reasoning) | no | [The Qwen4 35B-A3B lane](docs/qwen4-35b-lane.md) |
 | Qwen3.8 27B | six targets, RadixArk's NVFP4 by default, DFlash2 draft; 1M window | SGLang 1.0.0 | 74.1 and 77.4 tok/s, greedy median | yes, in NVFP4 | [The Qwen text lanes](docs/qwen38-lanes.md) |
 | <a id="the-flash-lane-qwen38-flash-next-176b-on-one-spark"></a>Qwen3.8 Flash-Next | the 176B in NVFP4, three targets, its own draft head | SGLang | 47.9 tok/s on code | no | [The flash lane](docs/flash-lane.md) |

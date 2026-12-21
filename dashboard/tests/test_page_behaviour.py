@@ -3237,16 +3237,51 @@ class TheNewLaneOpensBothViews(unittest.TestCase):
         self.assertEqual(r["verbs"], ["switch", "restart"])
         self.assertEqual(r["cmd"], ["bash", "switch-model.sh", "mistral-5-nano", "--nano-load", "128k", "compact"])
 
+    def test_nano_name_requires_its_image_even_when_the_version_matches(self):
+        r = run(self, """
+        const u=MISTRAL_5_NANO_UNIT, e={engine:'vLLM', label:'Alzeo GB10 Engine abcdef12 · vLLM b12x',
+          distribution:'Alzeo GB10 Engine', unit_image:'nano:tag', reports:'same'};
+        F.engineTable = {[u]:e};
+        F.liveEngine = {unit:u, version:'same'};
+        const values = [null, false, true].map(pin=>{
+          e.pinned=pin;
+          return [engineLabel(u),engineBadge(u)?.textContent || null];
+        });
+        F.liveEngine.version='different';
+        values.push([engineLabel(u),engineBadge(u)?.textContent || null]);
+        F.liveEngine.version='same';
+        F.containers={'qwen38-mistral-5-nano':{image:'older:tag'}};
+        values.push([engineLabel(u),engineBadge(u)?.textContent || null]);
+        F.liveEngine=null;
+        F.containers={};
+        F.units={[u]:{active:'inactive',enabled:''}};
+        e.pinned=null;
+        values.push([engineBadge(u)?.title,engineBadge(u)?.textContent]);
+        report(values);
+        """)
+        self.assertEqual(r, [["vLLM, build unverified", None], ["vLLM, another image", None],
+                             ["Alzeo GB10 Engine abcdef12 · vLLM b12x", "Alzeo GB10 Engine"],
+                             ["vLLM different", None], ["vLLM, another image", None],
+                             ["On install · Alzeo GB10 Engine abcdef12 · vLLM b12x", "Alzeo GB10 Engine"]])
+
     def test_phone_keeps_the_engine_build_separate_from_runtime_figures(self):
         r = run(self, r"""
         const unit = MISTRAL_5_NANO_UNIT;
         feed({config: CONFIG, units: UNITS, engine_table: {table: {
-            [unit]: {engine:'vLLM', label:'vLLM Alzeo 12345678', pinned:true}}},
+            [unit]: {engine:'vLLM', label:'Alzeo GB10 Engine 12345678 · vLLM b12x', distribution:'Alzeo GB10 Engine', pinned:true}}},
             lifecycle: life({[unit]:eng('ready', {target:'mistral-5-nano', elapsed:104, pools:{last:4765880}})})});
         const line = BAYS.get(unit).line;
-        report({label:line.querySelector('.build').textContent, figures:line.querySelector('.figures').textContent});
+        const badge = line.querySelector('.engine-badge');
+        report({label:badge.textContent, title:badge.title, action:badge.tagName,
+                announced:BAYS.get(unit).root.getAttribute('aria-label'),
+                lanes:document.querySelector('.lane-panel.nano-art .main .engine-badge')?.textContent,
+                figures:line.querySelector('.figures').textContent});
         """)
-        self.assertEqual(r["label"], "engine vLLM Alzeo 12345678")
+        self.assertEqual(r["label"], "Alzeo GB10 Engine")
+        self.assertEqual(r["lanes"], r["label"])
+        self.assertEqual(r["action"], "SPAN")
+        self.assertIn(r["label"], r["announced"])
+        self.assertEqual(r["title"], "Alzeo GB10 Engine 12345678 · vLLM b12x")
         self.assertIn("KV pool 4.77M", r["figures"])
         phone = {s: d.replace(" ", "") for s, m, d in css_rules() if "max-width:720px" in "".join(m)}
         self.assertIn("grid-area:4/1/5/4", phone[".bay .facts-line .figures"])

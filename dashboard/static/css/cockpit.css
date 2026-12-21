@@ -776,7 +776,7 @@ details.why > div{margin-top:var(--s-3); color:var(--fg-2); font-size:var(--t-14
    at its own place: the name, the state and how it starts, what it does, what it costs (or how far its boot is) and the verb. */
 .rack{display:grid; grid-template-columns:repeat(3, minmax(0,1fr)); gap:var(--s-3); margin-top:var(--s-4)}
 .bay{position:relative; overflow:hidden; display:grid; grid-template-columns:36px minmax(0,1fr) auto; grid-template-rows:21px 19px 18px 21px; align-content:space-between;
-  column-gap:var(--s-3); height:118px; padding:13px var(--s-4); border-radius:var(--r-panel); border:1px solid var(--surface-border); background:var(--surface);
+  column-gap:var(--s-3); min-height:118px; padding:13px var(--s-4); border-radius:var(--r-panel); border:1px solid var(--surface-border); background:var(--surface);
   box-shadow:var(--shadow-1); text-align:left; color:var(--fg-1); font-size:var(--t-13); transition:border-color .2s, background .2s}
 button.bay:hover{border-color:var(--surface-border-hover); background:var(--surface-hover)}
 .bay .top, .bay .foot{display:contents}
@@ -857,13 +857,61 @@ button.bay.soon:hover{border-color:var(--bay-soon-border)}
 .bay .pills{position:absolute; top:13.5px; right:var(--s-4)}
 .bay.pills-1 h3{padding-right:64px}
 .bay.pills-2 h3{padding-right:118px}
+/* The badge identifies the package. Only the card itself is a button. */
+.engine-badge{display:inline-flex; align-items:center; position:relative; isolation:isolate; vertical-align:top;
+  padding:0 10px; gap:7px; color:#fbfaff; font-size:12px; line-height:20px; font-weight:650;
+  letter-spacing:-.01em; white-space:nowrap; font-variant-numeric:normal}
+.engine-badge::before{content:""; position:absolute; inset:0 2px; z-index:-1; transform:skewX(-10deg); border-radius:6px;
+  background:linear-gradient(112deg,#211641,#42307b 65%,#513795); box-shadow:inset 0 0 0 1px #b19cf580}
+.engine-badge::after{content:""; order:-1; width:3px; height:10px; margin:0 5px; background:#b5a2ff;
+  transform:skewX(-19deg); box-shadow:-5px 0 #8e73eb,5px 0 #69f2de; border-radius:1px}
+@media (forced-colors:active){
+  .engine-badge{color:CanvasText; outline:1px solid CanvasText; outline-offset:-1px}
+  .engine-badge::after{display:none}
+}
 .bay.nano-art, button.bay.nano-art:hover, .lane-panel.nano-art{
   container-type:inline-size;
-  background-image:linear-gradient(90deg, var(--bay-veil-a) 50%, var(--bay-veil-b)), url("/static/img/m5-nano.svg");
-  background-position:center, right 10px center; background-size:cover, auto 100%; background-repeat:no-repeat
+  background-image:radial-gradient(ellipse at 94% 46%,color-mix(in srgb, #ff932c 10%, transparent), transparent 49%);
+  background-repeat:no-repeat
 }
-.lane-panel.nano-art{background-position:center, right 4% center; background-size:cover, auto min(100%, 186px)}
-.bay.nano-art .foot .act{padding:0 6px; border-radius:var(--r-tag); background:var(--bay-veil-a)}
+.bay.nano-art:not(.soon), button.bay.nano-art:hover{
+  height:150px; grid-template-rows:21px 19px 22px 21px 22px;
+  background-image:url("/static/img/m5-nano.svg"), radial-gradient(ellipse at 90% 50%, #ff932c1c, transparent 56%);
+  background-size:66px 66px, cover; background-position:right 21px top 48px, center
+}
+.bay.nano-art .facts-line{display:contents}
+.bay.nano-art .facts-line .figures{display:flex; grid-area:4 / 1 / 5 / 4; gap:var(--s-2); padding-right:66px}
+.bay.nano-art .figures span{min-width:0; flex:0 1 auto; overflow:hidden; text-overflow:ellipsis}
+.bay.nano-art .facts-line .build{grid-area:5 / 1 / 6 / 3; align-self:center; justify-self:start; max-width:100%}
+.bay.nano-art .build i{display:none}
+.bay.nano-art .foot .act{grid-row:5; justify-self:end; padding:0 6px; border-radius:var(--r-tag); background:var(--bay-veil-a)}
+.bay.nano-art .kind{padding-right:65px}
+.bay.nano-art.absent .mark img{filter:none; opacity:1}
+.bay.nano-art.absent h3{color:var(--fg-1)}
+.bay.nano-art.absent .foot .act{color:var(--brand-hi)}
+.lane-panel.nano-art .lane-slot{height:auto; min-height:92px}
+.lane-panel.nano-art .lane-slot .desc{-webkit-line-clamp:unset; align-self:stretch; padding-right:106px;
+  background:url("/static/img/m5-nano.svg") no-repeat right center / 96px 96px}
+.lane-panel.nano-art .facts.main dd{height:auto; white-space:normal; overflow-wrap:anywhere}
+@container (max-width:950px){
+  .lane-panel.nano-art .lane-slot .desc{padding-right:82px; background-size:76px 76px}
+}
+@container (max-width:326px){
+  /* Uptime remains in the serving header and the lane's expanded details. */
+  .bay.nano-art .facts-line .figures .uptime{display:none}
+}
+@container (max-width:258px){
+  .bay.nano-art.pills-2 h3{margin-left:-5px; font-size:var(--t-14); padding-right:92px}
+  .bay.nano-art .engine-badge{padding-inline:7px; gap:5px}
+  .bay.nano-art .foot .act{padding-inline:3px}
+  .bay.nano-art .foot .faint{max-width:80px}
+}
+@container (min-width:259px) and (max-width:306px){
+  .bay.nano-art .foot .faint{max-width:88px}
+}
+@container (max-width:306px){
+  .lane-panel.nano-art .lane-slot .desc{padding-right:68px; background-size:62px 62px}
+}
 @container (max-width:388px){
   .nano-art .pills{gap:4px}
   .nano-art .new-pill{font-size:11px; padding:0 6px}

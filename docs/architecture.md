@@ -33,8 +33,9 @@ Each lane supplies its own serving engine.
   Liquid AI's LFM2.5 24B-A2B (v1.51), Thinking Machines' Inkling 2 Mini (v1.59) and Qwen4 35B-A3B (v1.62).
 - **vLLM** serves Kolibri-1 (v1.29), Nemotron 3.5 Bolt (v1.34), Super VL (v1.35), Flash-Next FP4-Local
   (v1.37), Ornith 1.5 122B (v1.38) and LFM3 1.7B (v1.51).
-  [Mistral 5 Nano](mistral-5-nano-lane.md) uses the Alzeo GB10 package with Mistral's vLLM fork.
-  Its installer assembles the local runtime from pinned inputs and downloads the checkpoint separately.
+- **Alzeo GB10 Engine** serves [Mistral 5 Nano](mistral-5-nano-lane.md). It builds on Mistral's vLLM fork
+  with custom kernels for GB10 and a three-token draft verified against the full target vocabulary.
+  The installer combines the pinned binary package with upstream dependencies and verifies the weights separately.
 - [TensorFold](tensorfold-lanes.md) serves the FP8 versions of Qwen4 35B-A3B and Cyber-Frost 35B
   using MiaAI-Lab's recipe (v1.65). [DeepSeek V4.1 Flash](deepseek-v41-lane.md) uses ds4-dfm-rs.
 - The [lane list](../README.md#lanes) covers the GGUF, media and transcription engines too.
