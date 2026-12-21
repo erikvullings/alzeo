@@ -27,7 +27,7 @@ def _vars(path, pattern):
     served drafter and the 27B digest, which were then never checked (found in review,
     2026-09-24)."""
     out = {}
-    for line in open(REPO / where(path)):
+    for line in (REPO / where(path)).read_text().splitlines():
         m = re.match(rf"^({pattern})=(.*)$", line.rstrip())
         if not m or m.group(1) in out:
             continue
@@ -43,14 +43,14 @@ def _between(text, start, end):
 
 
 def _literals(path, pattern):
-    return set(re.findall(pattern, open(REPO / where(path)).read()))
+    return set(re.findall(pattern, (REPO / where(path)).read_text()))
 
 
 class UninstallKnowsEveryResidue(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.install = _vars("install.sh", r"[A-Z0-9_]*_REPO|[A-Z0-9_]*IMAGE[A-Z0-9_]*")
-        ui = open(REPO / "uninstall.sh").read()
+        ui = (REPO / "uninstall.sh").read_text()
         cls.units = set(re.findall(r"for u in (.*?);\s*do", ui, re.S)[0].split())
         cls.local_images = set(re.findall(r"LOCAL_IMAGE_REPOS=\"(.*?)\"", ui)[0].split())
         # The inventory appends reads from lane installers to the original literal.
@@ -90,7 +90,7 @@ class UninstallKnowsEveryResidue(unittest.TestCase):
     def test_the_image_lanes_checkpoint_is_in_the_weights_inventory(self):
         # install-image.sh pins it, not install.sh, and it was the one missing: 31 GB
         # that uninstall.sh neither listed nor offered to reclaim (2026-09-23).
-        m = re.search(r'\bMODEL="\$\{MODEL:-([^}]+)\}"', open(REPO / "lanes/install-image.sh").read())
+        m = re.search(r'\bMODEL="\$\{MODEL:-([^}]+)\}"', (REPO / "lanes/install-image.sh").read_text())
         self.assertIsNotNone(m)
         self.assertIn(m.group(1), self.hf_repos)
 
