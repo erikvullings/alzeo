@@ -154,6 +154,12 @@ with ThreadingHTTPServer(("127.0.0.1", 0), Capture) as server:
         if not cwd.is_absolute() or ".." in cwd.parts or cwd.exists():
             raise SystemExit(2)
         cwd.mkdir(parents=True)
+        if project.get("git_root") is True:
+            # Give both clients the same repository flag as the chosen root.
+            # Create an empty, temporary repository without host Git data.
+            for folder in ("objects", "refs"):
+                (cwd / ".git" / folder).mkdir(parents=True)
+            (cwd / ".git/HEAD").write_text("ref: refs/heads/main\n", encoding="ascii")
         # This folder is new, offline and empty. Allow the top-level AGENTS.md
         # only in this namespace. No host configuration or plugins are mounted.
         os.environ["OPENCODE_DISABLE_PROJECT_CONFIG"] = "false"

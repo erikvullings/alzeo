@@ -57,6 +57,10 @@ prefix in memory until eviction or shutdown. Only do this on a box you trust.
 python3 -IB ~/.config/qwen38/nano-warmup.py 30000 --project "$PWD"
 ```
 
+Run this from the project root. Both clients mention Git in their system prompts. If
+`.git` is a directory or a regular file, the isolated copy gets an empty repository.
+The probe never reads your Git metadata, branch name, history or working tree changes.
+
 For a project outside your home, Claude can miss much of the cache because it includes
 a memory path before listing its tools. Add `--include-home-path` to the project command
 to include your `/home/USER` path in that local prompt. The probe creates an empty home

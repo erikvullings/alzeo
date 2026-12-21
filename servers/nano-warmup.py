@@ -54,6 +54,13 @@ def project_input(client, directory, *, include_home_path=False):
     name = "AGENTS.md" if client == "opencode" else "CLAUDE.md"
     fd = os.open(root, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
     try:
+        # Both clients mention the presence of Git before listing their tools.
+        # Inspect only the entry type. A worktree has a plain .git file.
+        try:
+            mode = os.stat(".git", dir_fd=fd, follow_symlinks=False).st_mode
+            git_root = stat.S_ISDIR(mode) or stat.S_ISREG(mode)
+        except FileNotFoundError:
+            git_root = False
         try:
             src = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=fd)
         except FileNotFoundError:
@@ -74,6 +81,8 @@ def project_input(client, directory, *, include_home_path=False):
     finally:
         os.close(fd)
     data = {"directory": str(root), "text": text}
+    if git_root:
+        data["git_root"] = True
     if include_home_path and client == "claude":
         # A name only. The probe creates an empty home inside its private namespace.
         home = Path.home()

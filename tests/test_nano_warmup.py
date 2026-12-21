@@ -207,6 +207,34 @@ class Prefix(unittest.TestCase):
                 self.assertEqual(run.call_args.kwargs["input"], data)
                 self.assertIn("--project", run.call_args.args[0])
 
+    def test_git_warmup_copies_only_the_repository_flag(self):
+        with tempfile.TemporaryDirectory(dir="/tmp") as work:
+            root = Path(work).resolve()
+            marker = root / ".git"
+
+            def expect(git):
+                expected = {"directory": str(root), "text": ""}
+                if git:
+                    expected["git_root"] = True
+                for client in ("opencode", "claude"):
+                    self.assertEqual(
+                        json.loads(warm.project_input(client, root)), expected
+                    )
+
+            expect(False)
+            marker.write_bytes(b"gitdir: /some/private/path\xff")
+            expect(True)
+            marker.unlink()
+            marker.symlink_to(root)
+            expect(False)
+            marker.unlink()
+            os.mkfifo(marker)
+            expect(False)
+            marker.unlink()
+            marker.mkdir()
+            (marker / "HEAD").write_text("private-branch")
+            expect(True)
+
     def test_project_option_rejects_links_devices_and_oversized_files(self):
         with tempfile.TemporaryDirectory(dir="/tmp") as directory:
             p = Path(directory)
