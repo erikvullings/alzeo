@@ -61,6 +61,25 @@ class Pair(unittest.TestCase):
         self.assertEqual(cl.claude_pair((555_000, 185_000), 1_010_000, 32_000)[:2], (578_000, 185_000))
         self.assertEqual(cl.claude_pair((990_000, 32_000), 0, 32_000)[:2], (1_013_000, 32_000))
 
+    def test_old_profile_cannot_override_a_smaller_served_window(self):
+        for window, cap in ((131072, 32000), (262144, 64000), (524288, 64000)):
+            with self.subTest(window=window):
+                ctx, answer, why = cl.claude_pair((959484, 64000), window, 32000)
+                self.assertEqual(answer, cap)
+                self.assertEqual(ctx - 23000 + answer, window - cl.STEP_MARGIN)
+                self.assertIn("served window", why)
+        for limits, window in (((73303, 32000), 131072), ((959484, 64000), 1048576)):
+            self.assertEqual(cl.claude_pair(limits, window, 32000)[:2], (limits[0] + 23000, limits[1]))
+
+    def test_smaller_actual_window_also_bounds_a_custom_answer(self):
+        for window in (8192, 32768, 131072):
+            with self.subTest(window=window):
+                ctx, answer, _ = cl.claude_pair((10_000, 262144), window, 8_000)
+                self.assertGreater(ctx - 11_000, 0)
+                self.assertGreater(answer, 0)
+                self.assertLessEqual(ctx - 11_000, 10_000)
+                self.assertLessEqual(ctx - 11_000 + answer, window)
+
     def test_a_smaller_output_setting_moves_the_block_with_it(self):
         # Claude Code subtracts min(its output setting, 20,000) + 3,000
         self.assertEqual(cl.claude_pair((205_000, 32_000), 262_144, 8_000)[0], 205_000 + 11_000)
@@ -101,6 +120,7 @@ class EndToEnd(unittest.TestCase):
     @classmethod
     def tearDownClass(cls):
         cls.server.shutdown()
+        cls.server.server_close()
 
     def setUp(self):
         self.d = pathlib.Path(tempfile.mkdtemp(prefix="claude-local-"))
@@ -231,6 +251,7 @@ class EndToEnd(unittest.TestCase):
                 self.send_response(502); self.send_header("Content-Length", "0"); self.end_headers()
         proxy = ThreadingHTTPServer(("127.0.0.1", 0), Proxy)
         threading.Thread(target=proxy.serve_forever, daemon=True).start()
+        self.addCleanup(proxy.server_close)
         self.addCleanup(proxy.shutdown)
         url = f"http://127.0.0.1:{proxy.server_address[1]}"
         r, saw = self.launch(env={"http_proxy": url, "HTTP_PROXY": url, "no_proxy": "localhost"})
@@ -247,6 +268,7 @@ class EndToEnd(unittest.TestCase):
                 self.send_response(401); self.send_header("Content-Length", "0"); self.end_headers()
         srv = ThreadingHTTPServer(("127.0.0.1", 0), Refusing)
         threading.Thread(target=srv.serve_forever, daemon=True).start()
+        self.addCleanup(srv.server_close)
         self.addCleanup(srv.shutdown)
         r, saw = self.launch(env={"CLAUDE_LOCAL_URL": f"http://127.0.0.1:{srv.server_address[1]}"})
         self.assertEqual(r.returncode, 1)
@@ -272,6 +294,7 @@ class EndToEnd(unittest.TestCase):
                 self.wfile.write(raw)
         srv = ThreadingHTTPServer(("127.0.0.1", 0), Saying)
         threading.Thread(target=srv.serve_forever, daemon=True).start()
+        self.addCleanup(srv.server_close)
         self.addCleanup(srv.shutdown)
         url = f"http://127.0.0.1:{srv.server_address[1]}"
         for given in (url, url + "/v1", url + "/v1/"):

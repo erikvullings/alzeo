@@ -168,6 +168,14 @@ def claude_pair(limits: tuple[int, int] | None, window: int, cc_output: int) -> 
     block = min(cc_output, 20_000) + 3_000      # its longest prompt is the context minus this
     if limits and limits != NO_ROOM:
         context, output = limits
+        # The same model ID survives a reload with a smaller context, for
+        # example Nano at 128K after 1M. Old client files can lag the service.
+        # Fit an ordinary step and a whole reply into the advertised window.
+        if window and context + output > window:
+            if output > window // 4:
+                output = min(FALLBACK[1], max(1, window // 4))
+            room = window - output - min(STEP_MARGIN, window // 4)
+            return min(context, max(0, room)) + block, output, "opencode limits capped to the served window"
         return context + block, output, "this lane's opencode limits"
     context, output = FALLBACK
     if window and context - block + output > window:     # a lane smaller than every one today
@@ -289,8 +297,10 @@ def main(argv: list[str]) -> int:
             f"for that model, not for this lane; unset it to get the lane's ({model})")
     if sys.stderr.isatty():
         mine = "CLAUDE_CODE_MAX_CONTEXT_TOKENS" in os.environ or "CLAUDE_CODE_EXTRA_BODY" in os.environ
+        answer = extra.get("max_tokens", output) if isinstance(extra, dict) else None
+        shown = str(answer) if type(answer) is int else "custom"
         say(f"{env['ANTHROPIC_MODEL']} through {base}, context {env['CLAUDE_CODE_MAX_CONTEXT_TOKENS']}, "
-            f"extra body {env['CLAUDE_CODE_EXTRA_BODY']} ({'yours, kept' if mine else why})")
+            f"max_tokens {shown} ({'yours, kept' if mine else why})")
     os.execve(claude, [claude, *session_flags(argv, base), *argv], env)
     return 0  # not reached
 
