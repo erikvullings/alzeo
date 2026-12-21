@@ -217,6 +217,29 @@ class Update:
         return self.rc == 97 and wall.WALL in self.out
 
 
+class TextBootGuard(unittest.TestCase):
+    def test_only_a_text_boot_enables_the_text_unit(self):
+        # Exercise the installer's actual sum and condition with every boot choice.
+        flags = re.findall(r"^([A-Z0-9_]+_BOOT)=0$", TEXT, re.M)
+        self.assertIn("MISTRAL_5_NANO_BOOT", flags)
+        self.assertEqual(len(flags), len(set(flags)))
+        total = re.search(r"^SIDE_BOOT=.*$", TEXT, re.M)[0]
+        self.assertCountEqual(re.findall(r"\b([A-Z0-9_]+_BOOT)\b", total.partition("=")[2]), flags)
+        enable = '  sudo systemctl enable "$UNIT_NAME"'
+        self.assertEqual(TEXT.count(enable), 1)
+        guard = TEXT[:TEXT.index(enable)].splitlines()[-1]
+        script = f'set -eu\n{total}\n{guard}\n  echo enable\nelse\n  echo keep\nfi'
+        for active in (None, "ATS_CANNOT", "STARTS_NONE", *flags):
+            with self.subTest(active=active):
+                env = {flag: "0" for flag in flags}
+                env.update(ATS_CANNOT="", STARTS_NONE="")
+                if active:
+                    env[active] = "1"
+                result = subprocess.run(["bash", "-c", script], env=env, capture_output=True,
+                                        text=True, timeout=5, check=True)
+                self.assertEqual(result.stdout.strip(), "keep" if active else "enable")
+
+
 class NoLaneAtBoot(unittest.TestCase):
     """Nothing is enabled, started or fetched, the rest of the box is brought up to date, and the end says how to
     load a lane."""

@@ -270,9 +270,9 @@ class TheInstaller(Box):
         """Outside ATS the run takes the path that starts nothing (a side lane at boot takes it
         too) and says why at its end."""
         t = self.TEXT
-        self.assertIn('if [ -z "$ATS_CANNOT" ] && [ "$IMAGE_BOOT" -eq 0 ]', t)
+        self.assertIn('if [ -z "$ATS_CANNOT" ] && [ "$SIDE_BOOT" -eq 0 ]', t)
         end = t.index('  if [ -n "$ATS_CANNOT" ]; then\n    step "Done: this box is up to date, and its flash lane')
-        self.assertLess(t.index('if [ -z "$ATS_CANNOT" ] && [ "$IMAGE_BOOT" -eq 0 ]'), end)
+        self.assertLess(t.index('if [ -z "$ATS_CANNOT" ] && [ "$SIDE_BOOT" -eq 0 ]'), end)
         self.assertLess(end, t.index('step "9/10'))
 
     def beside(self, mode, prepared, named=0):

@@ -1064,9 +1064,9 @@ class InstallShSaysTheSame(unittest.TestCase):
         p.same(f"{where} its <LANE>_BOOT=0", [LANE_OF_VAR.get(v, v) for v in got], BOOT_SIDE)
         m, where = one(rel, sh, r"^SIDE_BOOT=\$\(\((.*)\)\)$")
         p.same(f"{where} SIDE_BOOT", [LANE_OF_VAR.get(v, v) for v in re.findall(r"([A-Z0-9_]+)_BOOT", m.group(1))], BOOT_SIDE)
-        m, where = one(rel, sh, r'^if \[ -z "\$ATS_CANNOT" \] (?:&& \[ "\$[A-Z0-9_]+_BOOT" -eq 0 \] ?)+&& \[ -z "\$STARTS_NONE" \]; then$')
-        p.same(f"{where} the text path's [ \"$<LANE>_BOOT\" -eq 0 ]",
-               [LANE_OF_VAR.get(v, v) for v in re.findall(r'"\$([A-Z0-9_]+)_BOOT"', m.group(0))], BOOT_SIDE)
+        # The final text activation uses the same side-lane count as startup detection.
+        one(rel, sh, r'^if \[ -z "\$ATS_CANNOT" \] && \[ "\$SIDE_BOOT" -eq 0 \] && \[ -z "\$STARTS_NONE" \]; then\n'
+                      r'  sudo systemctl enable "\$UNIT_NAME"$')
         got, where = finds(rel, sh, r'^\s*\[ "\$([A-Z0-9_]+)_BOOT" -eq 1 \] && SERVING_LANE="[^"]*"$')
         p.same(f"{where} its SERVING_LANE of each side lane", [LANE_OF_VAR.get(v, v) for v in got], BOOT_SIDE)
         # the text path's lines of the side lanes, one variable each: new, what its install did, to prove
