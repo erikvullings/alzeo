@@ -57,6 +57,11 @@ prefix in memory until eviction or shutdown. Only do this on a box you trust.
 python3 -IB ~/.config/qwen38/nano-warmup.py 30000 --project "$PWD"
 ```
 
+For a project outside your home, Claude can miss much of the cache because it includes
+a memory path before listing its tools. Add `--include-home-path` to the project command
+to include your `/home/USER` path in that local prompt. The probe creates an empty home
+with that name. It never mounts your actual home. This flag requires `--project`.
+
 The service allows **1,048,576 tokens per request** including the reply. The runtime shares a
 memory pool among up to 32 active sequences. Available memory at launch determines the pool size.
 A long session, images, agent calls and pending replies compete for space. The setting does not

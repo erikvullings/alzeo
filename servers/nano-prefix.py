@@ -28,11 +28,23 @@ if sys.argv[3:] == ["--project"]:
     directory = Path(project["directory"])
     if not directory.is_absolute() or ".." in directory.parts or directory.exists():
         raise SystemExit(2)
-    if len(directory.parts) > 3 and directory.parts[1] == "home":
-        # Claude places its memory folder ahead of tools. On opt-in only,
-        # reuse the part of the name already in the project path. Nothing
-        # from the real home directory is mounted in this namespace.
+    # Claude puts its memory folder before the tools. Only reuse a name
+    # already in the project path or separately allowed for this one run.
+    empty_home = None
+    if "home_name" in project:
+        name = project["home_name"]
+        if (
+            case != "claude"
+            or not isinstance(name, str)
+            or name in ("", ".", "..")
+            or "/" in name
+            or "\0" in name
+        ):
+            raise SystemExit(2)
+        empty_home = Path("/home") / name
+    elif len(directory.parts) > 3 and directory.parts[1] == "home":
         empty_home = Path(*directory.parts[:3])
+    if empty_home is not None:
         empty_home.mkdir(exist_ok=True)
         os.environ["HOME"] = str(empty_home)
 elif sys.argv[3:]:

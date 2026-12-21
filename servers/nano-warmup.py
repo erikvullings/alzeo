@@ -35,9 +35,11 @@ def executable(client):
     return None
 
 
-def project_input(client, directory):
+def project_input(client, directory, *, include_home_path=False):
     """Explicit, one-shot opt-in. Read only the client's top-level instructions."""
     if directory is None:
+        if include_home_path:
+            raise ValueError("the home path requires project opt-in")
         return None
     if client not in ("opencode", "claude"):
         raise ValueError("unknown client")
@@ -71,7 +73,14 @@ def project_input(client, directory):
             text = text.decode("utf-8")
     finally:
         os.close(fd)
-    return json.dumps({"directory": str(root), "text": text}).encode("utf-8")
+    data = {"directory": str(root), "text": text}
+    if include_home_path and client == "claude":
+        # A name only. The probe creates an empty home inside its private namespace.
+        home = Path.home()
+        if home.parent != Path("/home") or home.name == "..":
+            raise ValueError("expected /home/USER")
+        data["home_name"] = home.name
+    return json.dumps(data).encode("utf-8")
 
 
 def collect(client, variant, root=ROOT, *, scope=None):
@@ -245,7 +254,9 @@ class Local:
         res = conn.getresponse()
         proof = res.getheader("X-Alzeo-Proof", "")
         digest = hashlib.sha256(self.key.encode("utf-8")).digest()
-        expected = hmac.new(digest, b"alzeo/nano/warmup/v1/" + nonce.encode("ascii"), "sha256")
+        expected = hmac.new(
+            digest, b"alzeo/nano/warmup/v1/" + nonce.encode("ascii"), "sha256"
+        )
         if (
             res.status != 401
             or not proof.isascii()
@@ -319,7 +330,7 @@ class Local:
         return used
 
 
-def main(port, project=None):
+def main(port, project=None, *, include_home_path=False):
     started = time.monotonic()
     samples = {}
     failures = (
@@ -334,7 +345,7 @@ def main(port, project=None):
     )
     for client in ("opencode", "claude"):
         try:
-            scope = project_input(client, project)
+            scope = project_input(client, project, include_home_path=include_home_path)
             first = collect(client, "first", scope=scope)
             if first:
                 second = collect(client, "second", scope=scope)
@@ -374,5 +385,12 @@ if __name__ == "__main__":
         type=Path,
         help="Warm this path once using its root AGENTS.md and CLAUDE.md. Never reads history or settings.",
     )
+    parser.add_argument(
+        "--include-home-path",
+        action="store_true",
+        help="With --project, include the /home/USER path in Claude's local prompt. No home files are mounted.",
+    )
     args = parser.parse_args()
-    main(args.port, args.project)
+    if args.include_home_path and args.project is None:
+        parser.error("--include-home-path requires --project")
+    main(args.port, args.project, include_home_path=args.include_home_path)

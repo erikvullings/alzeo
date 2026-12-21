@@ -111,22 +111,30 @@ class Prefix(unittest.TestCase):
 
         # Stop just before starting the capture server. Simulate the empty
         # mount namespace and assert that no host path is actually created.
-        for directory, expected in (
-            (None, "/home/first"),
-            ("/tmp/work/demo", "/home/first"),
-            ("/home/demo/projects/one", "/home/demo"),
-            ("/etc/../home/demo", None),
-            ("relative/path", None),
+        for directory, hint, expected in (
+            (None, None, "/home/first"),
+            ("/tmp/work/demo", None, "/home/first"),
+            ("/home/demo/projects/one", None, "/home/demo"),
+            ("/etc/../home/demo", None, None),
+            ("relative/path", None, None),
+            ("/mnt/storage/repo", "demo", "/home/demo"),
+            ("/tmp/work/demo", "..", None),
+            ("/tmp/work/demo", "/home/demo", None),
+            ("/tmp/work/demo", "nested/name", None),
+            ("/tmp/work/demo", "", None),
         ):
-            with self.subTest(directory=directory):
+            with self.subTest(directory=directory, hint=hint):
                 script = SRC.with_name("nano-prefix.py")
                 argv = [str(script), "claude", "first"]
                 if directory:
                     argv.append("--project")
-                body = io.StringIO(json.dumps({"directory": directory, "text": ""}))
+                data = {"directory": directory, "text": ""}
+                if hint is not None:
+                    data["home_name"] = hint
+                body = io.StringIO(json.dumps(data))
                 made = []
 
-                def remember(p, **kwargs):
+                def remember(p, made=made, **kwargs):
                     made.append(str(p))
 
                 with (
@@ -142,7 +150,40 @@ class Prefix(unittest.TestCase):
                     with self.assertRaises(Captured if expected else SystemExit):
                         runpy.run_path(str(script))
                     self.assertEqual(os.environ["HOME"], expected or "/home/first")
-                    self.assertEqual(made, [expected] if expected == "/home/demo" else [])
+                    self.assertEqual(
+                        made, [expected] if expected == "/home/demo" else []
+                    )
+
+    def test_home_path_requires_explicit_project_and_only_reaches_claude(self):
+        with self.assertRaises(ValueError):
+            warm.project_input("claude", None, include_home_path=True)
+        with (
+            tempfile.TemporaryDirectory(dir="/tmp") as directory,
+            patch.object(Path, "home", return_value=Path("/home/dev-example")),
+        ):
+            root = Path(directory)
+            self.assertNotIn(
+                "home_name", json.loads(warm.project_input("claude", root))
+            )
+            self.assertNotIn(
+                "home_name",
+                json.loads(
+                    warm.project_input("opencode", root, include_home_path=True)
+                ),
+            )
+            self.assertEqual(
+                json.loads(warm.project_input("claude", root, include_home_path=True)),
+                {
+                    "directory": str(root.resolve()),
+                    "text": "",
+                    "home_name": "dev-example",
+                },
+            )
+            with (
+                patch.object(Path, "home", return_value=Path("/root")),
+                self.assertRaises(ValueError),
+            ):
+                warm.project_input("claude", root, include_home_path=True)
 
     def test_project_option_passes_only_the_document_for_this_client(self):
         with tempfile.TemporaryDirectory(dir="/tmp") as directory:
@@ -188,8 +229,17 @@ class Prefix(unittest.TestCase):
             warm.project_input("claude", Path("/etc"))
 
     def test_no_keys_are_sent_to_unverified_ports(self):
-        for status, proof in ((200, ""), (307, ""), (401, ""), (401, "a" * 64), (401, "ä")):
-            with self.subTest(status=status, proof=proof), patch.object(warm.http.client, "HTTPConnection") as start:
+        for status, proof in (
+            (200, ""),
+            (307, ""),
+            (401, ""),
+            (401, "a" * 64),
+            (401, "ä"),
+        ):
+            with (
+                self.subTest(status=status, proof=proof),
+                patch.object(warm.http.client, "HTTPConnection") as start,
+            ):
                 conn = start.return_value
                 response = conn.getresponse.return_value
                 response.status = status
@@ -210,13 +260,17 @@ class Prefix(unittest.TestCase):
             warm.Local(30040, "bad\nkey")
 
     def test_handshake_stays_on_the_verified_connection(self):
-        spec = importlib.util.spec_from_file_location("auth", SRC.with_name("vllm_engine_auth.py"))
+        spec = importlib.util.spec_from_file_location(
+            "auth", SRC.with_name("vllm_engine_auth.py")
+        )
         auth = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(auth)
         with tempfile.TemporaryDirectory() as tmp:
             key = Path(tmp) / "key"
             key.write_text("test-only-key\n")
-            with patch.dict(os.environ, QWEN38_NANO_WARMUP="1", QWEN38_KEY_FILE=str(key)):
+            with patch.dict(
+                os.environ, QWEN38_NANO_WARMUP="1", QWEN38_KEY_FILE=str(key)
+            ):
                 middleware = auth.RequireKey(None)
         received = []
 
@@ -228,9 +282,17 @@ class Prefix(unittest.TestCase):
                 pass
 
             def do_GET(self):
-                headers = [(k.lower().encode(), v.encode()) for k, v in self.headers.items()]
-                received.append((self.client_address, self.headers.get("Authorization")))
-                scope = {"client": self.client_address, "method": "GET", "headers": headers}
+                headers = [
+                    (k.lower().encode(), v.encode()) for k, v in self.headers.items()
+                ]
+                received.append(
+                    (self.client_address, self.headers.get("Authorization"))
+                )
+                scope = {
+                    "client": self.client_address,
+                    "method": "GET",
+                    "headers": headers,
+                }
                 if middleware.authorized(scope):
                     self.send_response(200)
                     body = json.dumps({"data": [{"id": warm.MODEL}]}).encode()
@@ -246,12 +308,17 @@ class Prefix(unittest.TestCase):
                 self.wfile.write(body)
 
         with ThreadingHTTPServer(("127.0.0.1", 0), Endpoint) as server:
-            worker = threading.Thread(target=server.serve_forever, args=(.05,), daemon=True)
+            worker = threading.Thread(
+                target=server.serve_forever, args=(0.05,), daemon=True
+            )
             worker.start()
             try:
                 local = warm.Local(server.server_port, "test-only-key")
                 self.assertTrue(local.ready())
-                self.assertEqual(received, [(received[0][0], None), (received[0][0], "Bearer test-only-key")])
+                self.assertEqual(
+                    received,
+                    [(received[0][0], None), (received[0][0], "Bearer test-only-key")],
+                )
                 self.assertFalse(warm.Local(server.server_port, "another-key").ready())
                 Endpoint.close_early = True
                 self.assertFalse(local.ready())
