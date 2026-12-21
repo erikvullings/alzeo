@@ -78,6 +78,9 @@ PIN_MODELS = {
     # lanes/deepseek-v41-files.txt and keeps in a folder of its own, not in a Hugging Face cache (the cockpit's
     # deepseek_v41_state)
     "DEEPSEEK_V41_REV": "Baekpica/DeepSeek-V4.1-Flash-1214-VQ-GGUF",
+    # the Mistral 5 Nano lane (beta): Mistral's NemoChonk-Nano checkpoint, its tekken tokenizer and its MTP head inside it,
+    # which its install fetches by the sha256 of each file (lanes/mistral-5-nano.sha256)
+    "MISTRAL_5_NANO_REV": "mistralai/NemoChonk-Nano-95B-A7B-Preview",
     # the two embeddings lanes': Perplexity's pplx-embed and Mistral's Multimodal Embed
     "EMBED_REV": "perplexity-ai/pplx-embed-v1-0.6b",
     "CLIPSTRAL_REV": "mistralai/Mistral-Multimodal-Embed-1B",
@@ -93,7 +96,8 @@ PIN_FILES = ("switch-model.sh", "lanes/run.sh", "install.sh",
              "lanes/install-flash-unsloth.sh", "lanes/install-image-h3.sh", "lanes/install-transcribe.sh", "lanes/install-lfm25.sh",
              "lanes/install-lfm3.sh", "lanes/install-inkling.sh", "lanes/install-qwen4-35b.sh", "lanes/install-embeddings.sh",
              "lanes/install-clipstral.sh", "lanes/install-ocr.sh", "lanes/install-qwen4-35b-fp8.sh",
-             "lanes/install-cyber-frost-35b.sh", "lanes/install-deepseek-v41.sh")
+             "lanes/install-cyber-frost-35b.sh", "lanes/install-deepseek-v41.sh",
+             "lanes/install-mistral-5-nano.sh")
 
 PIN_RE = re.compile(r'^\s*([A-Z][A-Z0-9_]*REV)="?\$?\{?[A-Z0-9_:-]*?([0-9a-f]{40})',
                     re.MULTILINE)
@@ -104,11 +108,11 @@ PIN_RE = re.compile(r'^\s*([A-Z][A-Z0-9_]*REV)="?\$?\{?[A-Z0-9_:-]*?([0-9a-f]{40
 # FP4-Local lane runs the community b12x image its model card names, pulled by digest, the Unsloth
 # GGUF lane llama.cpp's own server image, and the embeddings lane ran Hugging Face's TEI in v1.60.0. The TensorFold lanes
 # run the TensorFold image this project publishes of MiaAI-Lab's recipe (v1.65.0), and the DeepSeek V4.1 Flash 1214 lane
-# the ds4-dfm-rs image its project publishes, pulled by digest.
+# the ds4-dfm-rs image its project publishes and the assembled Nano runtime.
 ENGINE_IMAGE_RE = re.compile(
     r"^(lmsysorg/sglang|qwen38-flash|qwen38-dflash2|qwen38-sglang|qwen38-kolibri:|qwen38-nemotron:|vllm|eugr/spark-vllm-b12x"
     r"|ghcr\.io/ggml-org/llama\.cpp|ghcr\.io/huggingface/text-embeddings-inference|ghcr\.io/hasso5703/tensorfold-miaai"
-    r"|cr\.hf\.co/baekpica/ds4-dfm-rs)")
+    r"|cr\.hf\.co/baekpica/ds4-dfm-rs|qwen38-mistral-5-nano:)")
 
 
 # Where a lane's unit or launcher says its Hugging Face cache is: a text lane mounts it into
@@ -188,6 +192,18 @@ def allowed(rel: str, allow) -> bool:
     return not allow or any(fnmatch.fnmatchcase(rel, p + "*" if p.endswith("/") else p) for p in allow)
 
 
+def nano_snapshot(root):
+    """Nano needs all four consolidated shards and its Mistral metadata."""
+    index = root / "consolidated.safetensors.index.json"
+    try:
+        shards = {f"consolidated-{i:05d}-of-00004.safetensors" for i in range(1, 5)}
+        actual = set(json.loads(index.read_text())["weight_map"].values())
+        files = shards | {"params.json", "tekken.json", "LICENSE.md"}
+        return actual == shards and all((root / name).is_file() and (root / name).stat().st_size for name in files)
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return False
+
+
 def snapshot_complete(snap: Path, allow=None) -> bool:
     """Every weight file each of the snapshot's indexes names is in it (a file appears there
     only once its blob is whole): the root index of a checkpoint, or one per component in a
@@ -198,6 +214,8 @@ def snapshot_complete(snap: Path, allow=None) -> bool:
     the allow patterns cover counts, as in ckpt-fetch.py's complete(): the video lane serves
     one partition of MiniMax-H3, and the index of another a full pull began does not make
     the lane's checkpoint incomplete (found building the models view, 2026-10-14)."""
+    if snap.parent.parent.name == "models--mistralai--NemoChonk-Nano-95B-A7B-Preview":
+        return nano_snapshot(snap)
     indexes = [p for p in snap.rglob("*.safetensors.index.json") if allowed(p.relative_to(snap).as_posix(), allow)]
     if not indexes:
         # a link counts once its blob is there, as in an index (a link to a blob gone did)

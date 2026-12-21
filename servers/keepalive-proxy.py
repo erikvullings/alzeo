@@ -2055,6 +2055,59 @@ EFFORT_NONE_NAMES = frozenset({"inkling-2-mini"})
 MESSAGES_AND_COUNT = ("/v1/messages", "/v1/messages/count_tokens")
 
 
+# tekken.json, model_settings_builder.reasoning_effort. The engine validates
+# effort at the top level and rejects chat_template_kwargs, even an empty dict.
+_NANO_LEVELS = {"none": "low", "minimal": "low", "low": "low", "medium": "high",
+                "high": "high", "xhigh": "max", "max": "max"}
+
+
+def nano_effort(body, path):
+    """Align chat, Messages and the corresponding token counts on the three Nano levels."""
+    route = path.partition("?")[0]
+    messages = route in MESSAGES_AND_COUNT
+    if not body or (not messages and route not in ("/v1/chat/completions", "/tokenize", "/v1/tokenize")):
+        return body, None
+    names = _SERVED["names"]
+    if names and "mistral-5-nano" not in names:
+        return body, None
+    if not any(k in body for k in (b'"effort"', b'"reasoning_effort"', b'"chat_template_kwargs"')):
+        return body, None
+    try:
+        doc = json.loads(body)
+        if not isinstance(doc, dict) or (not names and doc.get("model") != "mistral-5-nano"):
+            return body, None
+        if messages:
+            field = doc.get("output_config")
+            if not isinstance(field, dict):
+                return body, None
+            level = field.get("effort")
+            if not isinstance(level, str) or level not in _NANO_LEVELS or _NANO_LEVELS[level] == level:
+                return body, None
+            field["effort"] = level = _NANO_LEVELS[level]
+        else:
+            kw = doc.get("chat_template_kwargs")
+            if kw is not None and (not isinstance(kw, dict) or set(kw) - {"reasoning_effort", "enable_thinking"}):
+                # Leave unknown template options to the server's validation.
+                return body, None
+            options = kw or {}
+            level = doc.get("reasoning_effort")
+            if level is None:
+                level = options.get("reasoning_effort")
+            toggle = options.get("enable_thinking")
+            if toggle is not None and not isinstance(toggle, bool):
+                return body, None
+            if level is not None and (not isinstance(level, str) or level not in _NANO_LEVELS):
+                return body, None
+            if kw is None and (level is None or level == _NANO_LEVELS[level]):
+                return body, None
+            level = "low" if toggle is False else _NANO_LEVELS.get(level, "high")
+            doc.pop("chat_template_kwargs", None)
+            doc["reasoning_effort"] = level
+        return rewritten(doc), level
+    except (ValueError, TypeError, RecursionError, OverflowError):
+        return body, None
+
+
 def thinking_display(body, path):
     """(the body to forward, True when changed). v6.68: on an SGLang lane, a Messages request whose thinking asks to be
     displayed as "updates" asks no display, which is what Claude Code sends once it was refused. vLLM takes the value
@@ -5143,7 +5196,7 @@ def route_model_name(body, path):
 LANE_NAMES = frozenset({"qwen3.8-27b", "qwen3.8-flash-next", "qwen3.8-flash-next-fp4", "ornith-1.5-122b",
                         "nemotron-3.5-bolt", "nemotron-3.5-super-vl", "kolibri-1", "qwen3.8-flash-next-unsloth",
                         "lfm2.5-24b-a2b", "lfm3-1.7b", "inkling-2-mini", "qwen4-35b-a3b", "qwen4-35b-a3b-fp8",
-                        "cyber-frost-35b-fp8", "deepseek-v4.1-flash"})
+                        "cyber-frost-35b-fp8", "deepseek-v4.1-flash", "mistral-5-nano"})
 PAIR_FILE = os.path.expanduser(os.environ.get("QWEN38_PAIR_FILE") or "~/.config/qwen38/pair.json")
 PAIR_DIR = os.path.join(os.path.dirname(PAIR_FILE), "pair")
 # made by pair.py, a directory renamed into place whole: a certificate never meets another key
@@ -10554,7 +10607,7 @@ class H(BaseHTTPRequestHandler):
 
     def _served_name(self, body):
         """The body as the engine that serves now takes it (route_reasoning_effort, ds4_effort, ds4_reasoning,
-        route_model_name, thinking_display, qwen4_effort, qwen4_sampling, qwen_effort_none, nemotron_effort, ornith_effort,
+        route_model_name, nano_effort, thinking_display, qwen4_effort, qwen4_sampling, qwen_effort_none, nemotron_effort, ornith_effort,
         escape_native_placeholder, ds4_image_token), and the media its model does not read said in words (unread_media,
         ds4_images), each change said once. Before a hold and again once its engine answers, from the body its client
         sent: the engine that came back may be another."""
@@ -10614,6 +10667,9 @@ class H(BaseHTTPRequestHandler):
             shown = repr(renamed[:60]) + ("..." if len(renamed) > 60 else "")
             log(f"{self._peer} model {shown} is not what this lane serves (vLLM answers 404 to it): "
                 f"relayed as {(_SERVED['names'] or ('?',))[0]}")
+        body, nano_level = nano_effort(body, self.path)
+        if nano_level and _effort_move_logged.first("nano " + nano_level):
+            log(f"{self._peer} Mistral 5 Nano reasoning effort mapped to {nano_level}")
         body, undisplayed = thinking_display(body, self.path)
         if undisplayed and _display_logged.first("updates"):
             log(f"{self._peer} thinking.display updates is not a value SGLang takes before 1.0.0: relayed without it (its "

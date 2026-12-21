@@ -22,9 +22,8 @@ INSTALL = REPO / "install.sh"
 
 def block() -> str:
     text = INSTALL.read_text()
-    start = text.index("OC_27B=0; OC_FLASH=0; OC_KOLIBRI=0; OC_NEMOTRON=0; OC_NEMOTRON_SUPER=0; OC_FLASH_LOCAL=0; OC_ORNITH_122B=0; "
-                       "OC_FLASH_UNSLOTH=0; OC_LFM25=0; OC_LFM3=0; OC_INKLING=0; OC_QWEN4_35B=0; OC_QWEN4_35B_FP8=0; "
-                       "OC_CYBER_FROST_35B=0; OC_DEEPSEEK_V41=0\n")
+    # Anchor the actual block without repeating its growing provider list.
+    start = text.index("OC_27B=0; OC_FLASH=0;")
     end = text.index("\nPYEOF\n", start) + len("\nPYEOF\n")
     return text[start:end]
 
@@ -50,7 +49,7 @@ def generate(lane, mode, unit_ctx=None, flash_unit=False, model="RadixArk/Qwen3.
              inkling_unit=False, inkling_boot=False, qwen4_unit=False, qwen4_unc=False, qwen4_boot=False, major="1", serve_major=None,
              new_box=False, qwen4_want=True, qwen4_target="", recommended=False,
              tf_unit=False, tf_boot=False, cyber_unit=False, cyber_boot=False, deepseek_unit=False, deepseek_boot=False,
-             kept_window=None):
+             mistral_unit=False, mistral_boot=False, kept_window=None):
     t = pathlib.Path(tempfile.mkdtemp(prefix="oc-art-"))
     kolibri = t / "qwen38-kolibri.service"
     if kolibri_unit:
@@ -98,6 +97,10 @@ def generate(lane, mode, unit_ctx=None, flash_unit=False, model="RadixArk/Qwen3.
         # ds4-dfm-rs serves the window its installer writes in the model: the unit says none, its clients get 524,288
         deepseek.write_text("ExecStart=/bin/sh -c 'exec docker run ... ds4-server-rs --model /models/x.gguf "
                             "--model-id deepseek-v4.1-flash --mem-budget-mb 110000 --mem-floor-gb 4 ...'\n")
+    # The published service runs a pinned checkpoint inside a private mount.
+    m5n = t / "qwen38-mistral-5-nano.service"
+    if mistral_unit:
+        m5n.write_text("ExecStart=docker run nano /checkpoint/snapshots/123 --served-model-name mistral-5-nano --max-model-len 1048576\n")
     if kept_window is not None:
         # the file a build of the DeepSeek lane that offered 1M kept its clients' window in, never published
         (t / "deepseek-v41-window").write_text(kept_window + "\n")
@@ -128,6 +131,7 @@ def generate(lane, mode, unit_ctx=None, flash_unit=False, model="RadixArk/Qwen3.
               f'QWEN4_35B_FP8_UNIT_PATH="{tf}"; QWEN4_35B_FP8_BOOT={1 if tf_boot else 0}\n'
               f'CYBER_FROST_35B_UNIT_PATH="{cyber}"; CYBER_FROST_35B_BOOT={1 if cyber_boot else 0}\n'
               f'DEEPSEEK_V41_UNIT_PATH="{deepseek}"; DEEPSEEK_V41_BOOT={1 if deepseek_boot else 0}\n'
+              f'MISTRAL_5_NANO_UNIT_PATH="{m5n}"; MISTRAL_5_NANO_BOOT={1 if mistral_boot else 0}\n'
               # whether this run installs the Qwen4 lane, --recommended, and the checkpoint a caller hands its installer
               f'WANT_QWEN4_35B={1 if qwen4_want else 0}; RECOMMENDED={1 if recommended else 0}\n'
               + (f'export QWEN4_35B_TARGET={qwen4_target}\n' if qwen4_target else "")
@@ -592,6 +596,22 @@ class ABoxBootingQwen4(unittest.TestCase):
                              major=major, doc=True)
                 self.assertEqual(d["provider"]["qwen4-35b"]["models"]["qwen4-35b-a3b"]["limit"], want)
 
+class ABoxWithMistralNano(unittest.TestCase):
+    def test_scoped_provider_and_default(self):
+        for major, limits in (("1", (959000, 959000, 64000)), ("2", (1038000, 1037000, 64000))):
+            for installed, boot in ((False, False), (True, False), (True, True)):
+                with self.subTest(major=major, installed=installed, boot=boot):
+                    d = generate("27b", "1m", unit_ctx=1010000, pair=("551000", "160000"),
+                                 doc=True, major=major, mistral_unit=installed, mistral_boot=boot)
+                    self.assertEqual(d["model"], "mistral-5-nano/mistral-5-nano" if boot else "qwen38/qwen3.8-27b")
+                    self.assertEqual("mistral-5-nano" in d["provider"], installed)
+                    if installed:
+                        model = d["provider"]["mistral-5-nano"]["models"]["mistral-5-nano"]
+                        self.assertTrue(model["attachment"])
+                        self.assertEqual(tuple(model["limit"][k] for k in ("context", "input", "output")), limits)
+                        self.assertEqual(set(model["variants"]), {"high", "low", "max"})
+
+
 class ABoxBootingATensorFoldLane(unittest.TestCase):
     """The two TensorFold lanes (v1.65.0), a provider each from oc-tensorfold.py: the one that serves at boot is
     opencode's default, its compaction sized from its pair; installed beside another lane, offered; with no unit, absent.
@@ -696,7 +716,7 @@ class ABoxBootingTheDeepSeekLane(unittest.TestCase):
             "deepseek-v41": {"models": {"deepseek-v4.1-flash": {"name": "y"}}}}}, indent=2) + "\n")
         off = " ".join(f"{lane}_BOOT=0 OC_{lane}=0" for lane in ("KOLIBRI", "NEMOTRON", "NEMOTRON_SUPER", "FLASH_LOCAL", "ORNITH_122B",
                                                                  "FLASH_UNSLOTH", "LFM25", "LFM3", "INKLING", "QWEN4_35B",
-                                                                 "QWEN4_35B_FP8", "CYBER_FROST_35B"))
+                                                                 "QWEN4_35B_FP8", "CYBER_FROST_35B", "MISTRAL_5_NANO"))
         script = "\n".join(["set -euo pipefail", 'die(){ echo "DIE: $*"; exit 1; }', f'REPO_DIR="{REPO}"; CONFIG_DIR="{d}"',
                              "LANE=27b MODEL_CHOICE=stock OC_WINDOW=1010000 " + off,
                              "DEEPSEEK_V41_BOOT=1 OC_DEEPSEEK_V41=1 OC_DEEPSEEK_V41_WINDOW=524288", text[start:end] + "  || die point"])
@@ -821,7 +841,8 @@ class ABoxBootingFlashUnsloth(unittest.TestCase):
             "flash-unsloth": {"models": {"qwen3.8-flash-next-unsloth": {"name": "y"}}}}}, indent=2) + "\n")
         off = " ".join(f"{lane}_BOOT=0 OC_{lane}=0" for lane in ("KOLIBRI", "NEMOTRON", "NEMOTRON_SUPER", "FLASH_LOCAL", "ORNITH_122B",
                                                                          "LFM25", "LFM3", "INKLING", "QWEN4_35B",
-                                                                         "QWEN4_35B_FP8", "CYBER_FROST_35B", "DEEPSEEK_V41"))
+                                                                         "QWEN4_35B_FP8", "CYBER_FROST_35B", "DEEPSEEK_V41",
+                                                                         "MISTRAL_5_NANO"))
         script = "\n".join(["set -euo pipefail", 'die(){ echo "DIE: $*"; exit 1; }', f'REPO_DIR="{REPO}"; CONFIG_DIR="{d}"',
                              "LANE=27b MODEL_CHOICE=stock OC_WINDOW=1010000 " + off,
                              "FLASH_UNSLOTH_BOOT=1 OC_FLASH_UNSLOTH=1 OC_FLASH_UNSLOTH_TARGET=flash-unsloth-iq3 "

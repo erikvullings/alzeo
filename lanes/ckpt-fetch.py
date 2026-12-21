@@ -73,6 +73,18 @@ def allowed(rel, allow):
     return not allow or any(fnmatch.fnmatchcase(rel, p + "*" if p.endswith("/") else p) for p in allow)
 
 
+def nano_snapshot(root):
+    """Nano needs all four consolidated shards and its Mistral metadata."""
+    index = root / "consolidated.safetensors.index.json"
+    try:
+        shards = {f"consolidated-{i:05d}-of-00004.safetensors" for i in range(1, 5)}
+        actual = set(json.loads(index.read_text())["weight_map"].values())
+        files = shards | {"params.json", "tekken.json", "LICENSE.md"}
+        return actual == shards and all((root / name).is_file() and (root / name).stat().st_size for name in files)
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return False
+
+
 def complete(path, allow=None):
     """Every shard each index of the snapshot names is there (a file appears in a snapshot only
     once its blob is whole, and a link to a blob that is not counts as missing). huggingface_hub's
@@ -88,6 +100,8 @@ def complete(path, allow=None):
     them, is not there yet, and, in a diffusion repository (model_index.json), the weights of
     each folder that holds a config.json, a VAE in one file, and those it names by itself."""
     root = pathlib.Path(path)
+    if root.parent.parent.name == "models--mistralai--NemoChonk-Nano-95B-A7B-Preview":
+        return nano_snapshot(root)
 
     def served(name):
         return [p for p in root.rglob(name) if allowed(p.relative_to(root).as_posix(), allow)]

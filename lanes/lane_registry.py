@@ -178,6 +178,12 @@ LANES = {
                      "targets": ("deepseek-v41",), "heavy_64": (),
                      "served": "deepseek-v4.1-flash", "provider": "deepseek-v41", "ports": (TEXT_PORT,),
                      "fits_64": False, "title": "DeepSeek V4.1 Flash 1214"},
+    # The binary engine runs the Mistral vLLM fork on GB10.
+    "mistral-5-nano": {"unit": "qwen38-mistral-5-nano.service", "installer": "install-mistral-5-nano.sh",
+                       "flags": True, "kind": "text", "engine": "vllm", "b12x": True,
+                       "targets": ("mistral-5-nano",), "heavy_64": (),
+                       "served": "mistral-5-nano", "provider": "mistral-5-nano", "ports": (TEXT_PORT,),
+                       "fits_64": False, "title": "Mistral 5 Nano"},
     # install-embeddings.sh: this repo's pplx-server.py on the CPU, in the 27B lane's SGLang image, beside any lane like the
     # speech lane, PORT 30028 (EMBED_PORT); Perplexity's pplx-embed-v1-0.6b, served under its own name on /v1/embeddings,
     # which the proxy relays to this lane for every request that names no other (no chat, no switch target, no opencode

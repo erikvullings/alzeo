@@ -131,7 +131,7 @@ QWEN4_35B_UNIT = Path(os.environ.get("OC_QWEN4_35B_UNIT", "/etc/systemd/system/q
 V2_RESERVE_SHARE = 0.15
 V2_RESERVE_MIN = 16_000
 V2_HEADROOM = 0.01
-V2_WINDOW = {"qwen4-35b-a3b": 1_048_576}
+V2_WINDOW = {"qwen4-35b-a3b": 1_048_576, "mistral-5-nano": 1_048_576}
 
 
 def v2_ceiling(context: int, input_: int | None = None) -> int:

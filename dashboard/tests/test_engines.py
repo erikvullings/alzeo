@@ -1,6 +1,7 @@
 """dashboard/engines.py names each lane's engine and its version everywhere in the cockpit: a
 version said there must be the one the box installs. Each entry's pin is read back in the lane's installer; a pin
 that moves without the table fails here."""
+import hashlib
 import importlib.util
 import pathlib
 import re
@@ -137,6 +138,17 @@ class EveryPinIsItsInstallers(unittest.TestCase):
             text += "".join((REPO / where(s)).read_text() for s in re.findall(r'^\. "\$HERE/lanes/(tensorfold-lane\.sh)"$', text, re.M))
             pin = EN.ENGINES[f["unit"]]["pin"]
             with self.subTest(lane=lane):
+                if lane == "mistral-5-nano":
+                    self.assertEqual(pin, assigned(f["installer"], "MISTRAL_5_NANO_IMAGE"))
+                    recipe = (REPO / "images/nano-gb10/Dockerfile").read_bytes()
+                    tag = hashlib.sha256((pin + "\n").encode() + recipe).hexdigest()[:24]
+                    unit = f["unit"]
+                    local = "qwen38-mistral-5-nano:" + tag
+                    self.assertEqual(EN.ENGINES[unit]["unit_image"], local)
+                    self.assertRegex(pin, r"^ghcr\.io/hasso5703/nano-gb10@sha256:[0-9a-f]{64}$")
+                    self.assertTrue(EN.runs_pin(unit, [local]))
+                    self.assertFalse(EN.runs_pin(unit, [local + "0"]))
+                    continue
                 if "@sha256:" in pin:
                     self.assertIn(pin, text)
                     continue

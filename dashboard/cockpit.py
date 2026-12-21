@@ -273,7 +273,8 @@ UNITS = ("qwen38-sglang.service", "qwen38-flash.service", "qwen38-image.service"
          "qwen38-nemotron-super.service", "qwen38-flash-local.service", "qwen38-ornith-122b.service",
          "qwen38-flash-unsloth.service", "qwen38-image-h3.service", "qwen38-transcribe.service",
          "qwen38-lfm25.service", "qwen38-lfm3.service", "qwen38-inkling.service", "qwen38-qwen4-35b.service",
-         "qwen38-qwen4-35b-fp8.service", "qwen38-cyber-frost-35b.service", "qwen38-deepseek-v41.service",
+         "qwen38-qwen4-35b-fp8.service", "qwen38-cyber-frost-35b.service", "qwen38-mistral-5-nano.service",
+         "qwen38-deepseek-v41.service",
          "qwen38-embed.service", "qwen38-clipstral.service", "qwen38-ocr.service", "qwen38-keepalive.service")
 # The speech lane (install-speech.sh): Qwen3-ASR and Kokoro on the CPU, beside whichever engine serves. It is
 # none of the engines that take the GPU in turn (lifecycle.ENGINE_UNITS, UNITS above): no Load, no boot to
@@ -294,7 +295,8 @@ SGL_CONTAINERS = ("qwen38-sglang", "qwen38-flash", "qwen38-lfm25", "qwen38-inkli
 SGL_TEXT_CONTAINERS = tuple(c for c in SGL_CONTAINERS if c != "qwen38-ocr")
 CONTAINERS = SGL_CONTAINERS + ("qwen38-kolibri", "qwen38-nemotron", "qwen38-nemotron-super", "qwen38-flash-local",
                                "qwen38-ornith-122b", "qwen38-flash-unsloth", "qwen38-transcribe", "qwen38-lfm3",
-                               "qwen38-qwen4-35b-fp8", "qwen38-cyber-frost-35b", "qwen38-deepseek-v41", "qwen38-embed",
+                               "qwen38-qwen4-35b-fp8", "qwen38-cyber-frost-35b", "qwen38-mistral-5-nano",
+                               "qwen38-deepseek-v41", "qwen38-embed",
                                "qwen38-clipstral")
 
 UNIT2CONT = {"qwen38-sglang.service": "qwen38-sglang",
@@ -312,6 +314,7 @@ UNIT2CONT = {"qwen38-sglang.service": "qwen38-sglang",
              "qwen38-qwen4-35b.service": "qwen38-qwen4-35b",
              "qwen38-qwen4-35b-fp8.service": "qwen38-qwen4-35b-fp8",
              "qwen38-cyber-frost-35b.service": "qwen38-cyber-frost-35b",
+             "qwen38-mistral-5-nano.service": "qwen38-mistral-5-nano",
              "qwen38-deepseek-v41.service": "qwen38-deepseek-v41",
              "qwen38-embed.service": "qwen38-embed",
              "qwen38-clipstral.service": "qwen38-clipstral",
@@ -1167,6 +1170,8 @@ ORNITH_122B_UNIT_PATH = SYSTEMD_DIR / ORNITH_UNIT
 # (TABLE_LANES below), its name in a sentence and its refusals its own.
 LFM3_UNIT = "qwen38-lfm3.service"
 LFM3_UNIT_PATH = SYSTEMD_DIR / LFM3_UNIT
+MISTRAL_5_NANO_UNIT = "qwen38-mistral-5-nano.service"
+MISTRAL_5_NANO_UNIT_PATH = SYSTEMD_DIR / MISTRAL_5_NANO_UNIT
 # each lane's container, lane, served model and precision, by unit: the one table of the family
 # (Bolt's experts in IQ2_XXS, its Mamba layers NVFP4, the rest Q8_0; Super VL in NVFP4; FP4-Local's
 # experts and n-gram table in NVFP4, its other layers in MXFP8; Ornith's experts in NVFP4, its
@@ -1174,12 +1179,14 @@ LFM3_UNIT_PATH = SYSTEMD_DIR / LFM3_UNIT
 NEMOTRON_LANES = {NEMOTRON_UNIT: ("qwen38-nemotron", "nemotron", "nemotron-3.5-bolt", "iq2_xxs"),
                   NEMOTRON_SUPER_UNIT: ("qwen38-nemotron-super", "nemotron-super", "nemotron-3.5-super-vl", "nvfp4"),
                   FLASH_LOCAL_UNIT: ("qwen38-flash-local", "flash-local", "qwen3.8-flash-next-fp4", "nvfp4"),
-                  ORNITH_UNIT: ("qwen38-ornith-122b", "ornith-122b", "ornith-1.5-122b", "nvfp4")}
+                  ORNITH_UNIT: ("qwen38-ornith-122b", "ornith-122b", "ornith-1.5-122b", "nvfp4"),
+                  MISTRAL_5_NANO_UNIT: ("qwen38-mistral-5-nano", "mistral-5-nano", "mistral-5-nano", "mxfp4")}
 # the lane in a sentence, and what its engine drafts with
 B12X_LANE_NAME = {NEMOTRON_UNIT: "the Nemotron 3.5 Bolt lane", NEMOTRON_SUPER_UNIT: "the Nemotron 3.5 Super VL lane",
-                  FLASH_LOCAL_UNIT: "the Qwen3.8 Flash-Next FP4-Local lane", ORNITH_UNIT: "the Ornith 1.5 122B lane"}
+                  FLASH_LOCAL_UNIT: "the Qwen3.8 Flash-Next FP4-Local lane", ORNITH_UNIT: "the Ornith 1.5 122B lane",
+                  MISTRAL_5_NANO_UNIT: "the Mistral 5 Nano lane"}
 B12X_SPEC = {NEMOTRON_UNIT: "LiLiCorr (DFlash)", NEMOTRON_SUPER_UNIT: "LiLiCorr (DFlash)", FLASH_LOCAL_UNIT: "MTP",
-             ORNITH_UNIT: "MTP"}
+             ORNITH_UNIT: "MTP", MISTRAL_5_NANO_UNIT: "MTP"}
 # The vLLM lanes read from a table, the family's and the Liquid AI LFM3 lane's (no drafter), and the name of each in a
 # sentence: what the functions below (nemotron_*, b12x_*) read, whichever of them serves.
 TABLE_LANES = {**NEMOTRON_LANES, LFM3_UNIT: ("qwen38-lfm3", "lfm3", "lfm3-1.7b", "nvfp4")}
@@ -1195,6 +1202,8 @@ def nemotron_unit_path(unit: str) -> Path:
         return ORNITH_122B_UNIT_PATH
     if unit == LFM3_UNIT:
         return LFM3_UNIT_PATH
+    if unit == MISTRAL_5_NANO_UNIT:
+        return MISTRAL_5_NANO_UNIT_PATH
     return NEMOTRON_SUPER_UNIT_PATH if unit == NEMOTRON_SUPER_UNIT else NEMOTRON_UNIT_PATH
 
 
@@ -1231,6 +1240,10 @@ ORNITH_CANNOT = {
     "fit_opencode": "The Ornith 1.5 122B lane's opencode limits are its own, set when it is loaded: its window decides them, not its pool.",
 }
 # and on the Liquid AI LFM3 lane, in its own name
+MISTRAL_5_NANO_CANNOT = {
+    "flush_cache": "The Mistral 5 Nano lane evicts prefixes automatically. This engine has no manual flush endpoint.",
+    "fit_opencode": "The Mistral 5 Nano lane sets OpenCode limits at load using its 1M window.",
+}
 LFM3_CANNOT = {
     "flush_cache": "The Liquid AI LFM3 lane has no cache flush route: vLLM evicts its prefix cache by itself.",
     "fit_opencode": "The Liquid AI LFM3 lane's opencode limits are its own, set when it is loaded: its window decides them, not its pool.",
@@ -1239,7 +1252,8 @@ LFM3_CANNOT = {
 
 # the two of each lane of the family, by its unit
 B12X_CANNOT = {NEMOTRON_UNIT: NEMOTRON_CANNOT, NEMOTRON_SUPER_UNIT: NEMOTRON_SUPER_CANNOT,
-               FLASH_LOCAL_UNIT: FLASH_LOCAL_CANNOT, ORNITH_UNIT: ORNITH_CANNOT}
+               FLASH_LOCAL_UNIT: FLASH_LOCAL_CANNOT, ORNITH_UNIT: ORNITH_CANNOT,
+               MISTRAL_5_NANO_UNIT: MISTRAL_5_NANO_CANNOT}
 
 
 def b12x_cannot(name: str) -> str | None:
@@ -1491,7 +1505,7 @@ LLAMACPP_CANNOT = {FLASH_UNSLOTH_UNIT: FLASH_UNSLOTH_CANNOT}
 # every text lane, as the image and video views ask which one holds the GPU (llm_lane). One tuple, named for its family,
 # where two copies of it were written inline (tests/test_lane_lists_whole.py holds it to that family, v1.48).
 OTHER_TEXT_UNITS = (KOLIBRI_UNIT, NEMOTRON_UNIT, NEMOTRON_SUPER_UNIT, FLASH_LOCAL_UNIT, ORNITH_UNIT, FLASH_UNSLOTH_UNIT,
-                    LFM3_UNIT, "qwen38-qwen4-35b-fp8.service", "qwen38-cyber-frost-35b.service", DEEPSEEK_V41_UNIT)
+                    LFM3_UNIT, "qwen38-qwen4-35b-fp8.service", "qwen38-cyber-frost-35b.service", MISTRAL_5_NANO_UNIT, DEEPSEEK_V41_UNIT)
 
 
 def llamacpp_serving_unit() -> str | None:
@@ -2606,7 +2620,7 @@ def nemotron_engine_info(models: list | None = None):
             "speculative_algorithm": B12X_SPEC.get(unit) if target else None,
             # its draft length, from the unit that started it (the engine does not publish it)
             "speculative_num_draft_tokens": _unit_int(nemotron_unit_path(unit),
-                                                      r"--speculative-config\.num_speculative_tokens (\d+)") if target else None,
+                                                      r"(?m)(?:--speculative-config\.num_speculative_tokens |^Environment=ALZ_NANO_DRAFT_STEPS=)(\d+)") if target else None,
             "version": f"vLLM {version}" if version else None}
     # the one-prompt ceiling the proxy applies to it, read as for the SGLang lanes: the Flash
     # FP4-Local lane gets the flash lane's (proxy v6.43), and 0 read there instead said that no
@@ -3330,7 +3344,7 @@ def collect_opencode():
             for prov, pv in (cfg.get("provider") or {}).items():
                 if prov not in ("qwen38", "flashnext", "kolibri", "nemotron", "nemotron-super", "flash-local", "ornith-122b",
                                 "flash-unsloth", "lfm25", "lfm3", "inkling", "qwen4-35b", "qwen4-35b-fp8", "cyber-frost-35b",
-                                "deepseek-v41"):
+                                "deepseek-v41", "mistral-5-nano"):
                     continue
                 for mid, mv in (pv.get("models") or {}).items():
                     lim = mv.get("limit") or {}
@@ -3358,7 +3372,7 @@ def collect_opencode():
                 "qwen3.8-flash-next-unsloth": "flash-unsloth", "lfm2.5-24b-a2b": "lfm25",
                 "lfm3-1.7b": "lfm3", "inkling-2-mini": "inkling", "qwen4-35b-a3b": "qwen4-35b",
                 "qwen4-35b-a3b-fp8": "qwen4-35b-fp8", "cyber-frost-35b-fp8": "cyber-frost-35b",
-                "deepseek-v4.1-flash": "deepseek-v41"}.get(served)
+                "deepseek-v4.1-flash": "deepseek-v41", "mistral-5-nano": "mistral-5-nano"}.get(served)
         lim = (out["real"]["limits"] or {}).get(f"{prov}/{served}") if prov else None
         if lim and lim.get("context"):
             ctx, outp = int(lim["context"]), int(lim.get("output") or 0)
@@ -3657,7 +3671,8 @@ _ENGINE_INPUTS: dict = {}
 # that list too and stays out here, as engine-inputs.py has it: it runs before the engine and is
 # no input of it, so a new guard restarts nothing (docs/engine-restarts.md).
 VLLM_UNITS = ("qwen38-kolibri.service", "qwen38-nemotron.service", "qwen38-nemotron-super.service",
-              "qwen38-flash-local.service", "qwen38-ornith-122b.service", "qwen38-lfm3.service")
+              "qwen38-flash-local.service", "qwen38-ornith-122b.service", "qwen38-lfm3.service",
+              "qwen38-mistral-5-nano.service")
 VLLM_LANE_FILES = ("vllm-auth/vllm_engine_auth.py",)
 # Each systemctl or docker call engine-inputs.py makes for this collector: a docker that no
 # longer answers held the whole 30 s tier with it, every panel of that tier frozen exactly
@@ -3702,6 +3717,8 @@ def stale_engines() -> dict:
         if unit == "qwen38-keepalive.service" or not path.is_file():
             continue
         extra = [str(CONFIG_DIR / f) for f in VLLM_LANE_FILES] if unit in VLLM_UNITS else []
+        if unit == MISTRAL_5_NANO_UNIT:
+            extra.extend(str(CONFIG_DIR / f) for f in ("nano-warmup.py", "nano-prefix.py", "nano-claude-local.py"))
         try:
             reason = _owed_reason(unit, ei.running(str(path), str(CONFIG_DIR), hf, [],
                                                    extra=extra, timeout=ENGINE_INPUTS_TIMEOUT_S))
@@ -4067,6 +4084,14 @@ def unit_target(unit: str) -> dict:
             return {"model": None, "target": None}
         m = re.search(r"(\S+) --revision [0-9a-f]{40}", "\n".join(_real_unit_lines(text)))
         model = m.group(1) if m else None
+        if unit == MISTRAL_5_NANO_UNIT:
+            clean = "\n".join(_real_unit_lines(text))
+            dirs = rg.cache_dirs([clean])
+            repo = rg.PIN_MODELS["MISTRAL_5_NANO_REV"]
+            mount = (f"--mount type=bind,source={dirs[0]}/hub/models--{repo.replace('/', '--')},"
+                     "target=/checkpoint,readonly") if len(dirs) == 1 else None
+            snap = re.search(r"\s/checkpoint/snapshots/([0-9a-f]{40}) --revision \1(?=\s|$)", clean)
+            model = repo if snap and mount and mount in clean else None
         return {"model": model, "target": TABLE_LANES[unit][1] if model else None}
     if unit in LLAMACPP_LANES:
         # its checkpoint, named in its unit by the path of its first GGUF part in the cache's snapshot (llama-server
@@ -5054,7 +5079,8 @@ def lane_prepared(lane: str):
             "flash-unsloth": FLASH_UNSLOTH_UNIT_PATH, "image-h3": IMAGE_H3_UNIT_PATH,
             "transcribe": TRANSCRIBE_UNIT_PATH, "lfm25": LFM25_UNIT_PATH, "lfm3": LFM3_UNIT_PATH,
             "inkling": INKLING_UNIT_PATH, "qwen4-35b": QWEN4_35B_UNIT_PATH, "qwen4-35b-fp8": QWEN4_35B_FP8_UNIT_PATH,
-            "cyber-frost-35b": CYBER_FROST_35B_UNIT_PATH, "deepseek-v41": DEEPSEEK_V41_UNIT_PATH,
+            "cyber-frost-35b": CYBER_FROST_35B_UNIT_PATH, "mistral-5-nano": MISTRAL_5_NANO_UNIT_PATH,
+            "deepseek-v41": DEEPSEEK_V41_UNIT_PATH,
             "embeddings": EMBED_UNIT_PATH, "clipstral": CLIPSTRAL_UNIT_PATH, "ocr": OCR_UNIT_PATH,
             "flash": UNIT_PATHS["qwen38-flash.service"], "27b": UNIT_PATHS["qwen38-sglang.service"]}[lane]
     try:
@@ -5112,6 +5138,13 @@ def lane_prepared(lane: str):
             whole = False
         return bool(m) and whole and run(["docker", "image", "inspect", "--format", "{{.Id}}", m.group(0)],
                                          timeout=10).strip().startswith("sha256:")
+    if lane == "mistral-5-nano":
+        m = re.search(r"\bqwen38-mistral-5-nano:([0-9a-f]{24})\s", text)
+        if not m:
+            return False
+        build = run(["docker", "image", "inspect", "--format",
+                     '{{index .Config.Labels "io.alzeo.nano.build"}}', m.group(0).strip()], timeout=10).strip()
+        return bool(re.fullmatch(r"[a-f0-9]{64}", build)) and build.startswith(m.group(1))
     if lane in ("flash-local", "ornith-122b", "flash-unsloth", "transcribe", "lfm25", "lfm3", "inkling", "qwen4-35b",
                 "qwen4-35b-fp8", "cyber-frost-35b"):
         # its image is pulled as published, by digest: the one digest its unit names (FP4-Local's and Ornith's one,
@@ -5369,8 +5402,8 @@ def collect_lanes_ready():
     runtime first when it is not)."""
     return {lane: lane_prepared(lane) for lane in ("image", "video", "kolibri", "nemotron", "nemotron-super", "flash-local", "ornith-122b",
                                                    "flash-unsloth", "image-h3", "transcribe", "lfm25", "lfm3", "inkling",
-                                                   "qwen4-35b", "qwen4-35b-fp8", "cyber-frost-35b", "deepseek-v41", "embeddings",
-                                                   "clipstral", "ocr", "flash", "27b")}
+                                                   "qwen4-35b", "qwen4-35b-fp8", "cyber-frost-35b", "mistral-5-nano", "deepseek-v41",
+                                                   "embeddings", "clipstral", "ocr", "flash", "27b")}
 
 
 UNIT_OF_LANE = {"image": "qwen38-image.service", "video": "qwen38-video.service", "kolibri": KOLIBRI_UNIT,
@@ -5378,7 +5411,8 @@ UNIT_OF_LANE = {"image": "qwen38-image.service", "video": "qwen38-video.service"
                 "ornith-122b": ORNITH_UNIT, "flash-unsloth": FLASH_UNSLOTH_UNIT, "image-h3": "qwen38-image-h3.service",
                 "transcribe": TRANSCRIBE_UNIT, "lfm25": LFM25_UNIT, "lfm3": LFM3_UNIT, "inkling": INKLING_UNIT,
                 "qwen4-35b": QWEN4_35B_UNIT, "qwen4-35b-fp8": "qwen38-qwen4-35b-fp8.service",
-                "cyber-frost-35b": "qwen38-cyber-frost-35b.service", "deepseek-v41": DEEPSEEK_V41_UNIT,
+                "cyber-frost-35b": "qwen38-cyber-frost-35b.service", "mistral-5-nano": MISTRAL_5_NANO_UNIT,
+                "deepseek-v41": DEEPSEEK_V41_UNIT,
                 "flash": "qwen38-flash.service", "27b": "qwen38-sglang.service"}
 
 
@@ -5430,7 +5464,8 @@ def lane_startable(lane: str):
             "flash-unsloth": FLASH_UNSLOTH_UNIT_PATH, "image-h3": IMAGE_H3_UNIT_PATH,
             "transcribe": TRANSCRIBE_UNIT_PATH, "lfm25": LFM25_UNIT_PATH, "lfm3": LFM3_UNIT_PATH,
             "inkling": INKLING_UNIT_PATH, "qwen4-35b": QWEN4_35B_UNIT_PATH, "qwen4-35b-fp8": QWEN4_35B_FP8_UNIT_PATH,
-            "cyber-frost-35b": CYBER_FROST_35B_UNIT_PATH, "deepseek-v41": DEEPSEEK_V41_UNIT_PATH}.get(lane) or UNIT_PATHS[unit]
+            "cyber-frost-35b": CYBER_FROST_35B_UNIT_PATH, "mistral-5-nano": MISTRAL_5_NANO_UNIT_PATH,
+            "deepseek-v41": DEEPSEEK_V41_UNIT_PATH}.get(lane) or UNIT_PATHS[unit]
     try:
         text = path.read_text(errors="replace")
     except OSError:
@@ -5493,6 +5528,8 @@ def lane_startable(lane: str):
                 return False
         return True
     model = unit_target(unit).get("model")
+    if lane == "mistral-5-nano" and not model:
+        return False
     if not model or model.startswith(("/", ".")):
         return True
     allow = None
@@ -5578,7 +5615,8 @@ def collect_lanes_startable():
     """30 s tier: which side lanes can start as installed (their Start), lane_startable."""
     return {lane: lane_startable(lane) for lane in ("image", "video", "kolibri", "nemotron", "nemotron-super", "flash-local", "ornith-122b",
                                                     "flash-unsloth", "image-h3", "transcribe", "lfm25", "lfm3", "inkling",
-                                                    "qwen4-35b", "qwen4-35b-fp8", "cyber-frost-35b", "deepseek-v41", "flash",
+                                                    "qwen4-35b", "qwen4-35b-fp8", "cyber-frost-35b", "mistral-5-nano",
+                                                    "deepseek-v41", "flash",
                                                     "27b")}
 
 
@@ -5808,7 +5846,7 @@ SERVING_UNITS = {"qwen38-sglang.service", "qwen38-flash.service",
                  "qwen38-nemotron-super.service", "qwen38-flash-local.service", "qwen38-ornith-122b.service",
                  "qwen38-flash-unsloth.service", "qwen38-image-h3.service", "qwen38-transcribe.service",
                  "qwen38-lfm25.service", "qwen38-lfm3.service", "qwen38-inkling.service", QWEN4_35B_UNIT,
-                 QWEN4_35B_FP8_UNIT, CYBER_FROST_35B_UNIT, DEEPSEEK_V41_UNIT, EMBED_UNIT, CLIPSTRAL_UNIT,
+                 QWEN4_35B_FP8_UNIT, CYBER_FROST_35B_UNIT, MISTRAL_5_NANO_UNIT, DEEPSEEK_V41_UNIT, EMBED_UNIT, CLIPSTRAL_UNIT,
                  OCR_UNIT, AGENT_UNIT}
 # enable: an embed lane's Load makes it the boot lane of its own (beside every lane), the one verb
 # the cockpit's Load of a lane with no switch target needs (the switch enables the others); disable
@@ -5827,7 +5865,7 @@ def _lane_unit_texts() -> list[str]:
                  KOLIBRI_UNIT_PATH, NEMOTRON_UNIT_PATH, NEMOTRON_SUPER_UNIT_PATH, FLASH_LOCAL_UNIT_PATH,
                  ORNITH_122B_UNIT_PATH, FLASH_UNSLOTH_UNIT_PATH, IMAGE_UNIT_PATH, VIDEO_UNIT_PATH, IMAGE_H3_UNIT_PATH,
                  TRANSCRIBE_UNIT_PATH, LFM25_UNIT_PATH, LFM3_UNIT_PATH, INKLING_UNIT_PATH, QWEN4_35B_UNIT_PATH,
-                 QWEN4_35B_FP8_UNIT_PATH, CYBER_FROST_35B_UNIT_PATH, DEEPSEEK_V41_UNIT_PATH, EMBED_UNIT_PATH,
+                 QWEN4_35B_FP8_UNIT_PATH, CYBER_FROST_35B_UNIT_PATH, MISTRAL_5_NANO_UNIT_PATH, DEEPSEEK_V41_UNIT_PATH, EMBED_UNIT_PATH,
                  CLIPSTRAL_UNIT_PATH, OCR_UNIT_PATH):
         try:
             texts.append(path.read_text(errors="replace"))
@@ -5878,7 +5916,7 @@ ACTIONS = {
                               "video", "kolibri", "kolibri-nvfp4", "nemotron", "nemotron-super", "ornith-122b",
                               "flash-unsloth", "flash-unsloth-iq3", "image-h3", "transcribe", "lfm25", "lfm3",
                               "inkling", "qwen4-35b", "qwen4-35b-uncensored", "qwen4-35b-fp8", "cyber-frost-35b",
-                              "deepseek-v41"]},
+                              "mistral-5-nano", "deepseek-v41"]},
         "argv": lambda p: ["bash", str(REPO_DIR / "switch-model.sh"), p["target"]],
         # A switch can download a whole checkpoint (JOB_IDLE_S). Past its deadline the job's
         # whole process group is stopped (run_job): the download went on after the job said
@@ -5958,7 +5996,7 @@ ACTIONS["fetch"] = {
 # have pointed the boot at it (base.js, laneJourneySteps; review of v1.48.0, 2026-11-13).
 ACTIONS["clients"] = {
     "danger": "low",
-    "params": {"target": ["flash-local", "flash-unsloth", "flash-unsloth-iq3", "deepseek-v41"]},
+    "params": {"target": ["flash-local", "flash-unsloth", "flash-unsloth-iq3", "deepseek-v41", "mistral-5-nano"]},
     "argv": lambda p: ["bash", str(REPO_DIR / "switch-model.sh"), p["target"], "--clients"],
     "timeout": 300,
 }
@@ -5985,7 +6023,7 @@ def target_lane(target: str) -> str:
         return "inkling"
     if target in ("qwen4-35b", "qwen4-35b-uncensored"):
         return "qwen4-35b"
-    if target in ("qwen4-35b-fp8", "cyber-frost-35b", "deepseek-v41"):
+    if target in ("qwen4-35b-fp8", "cyber-frost-35b", "mistral-5-nano", "deepseek-v41"):
         return target
     if target in ("embeddings", "clipstral", "ocr"):
         return target
@@ -6035,7 +6073,7 @@ TARGET_PIN = {"stock": "STOCK_REV", "uncensored": "UNC_REV", "fp8": "FP8_REV", "
               "lfm3": "LFM3_REV", "inkling": "INKLING_REV", "qwen4-35b": "QWEN4_35B_REV",
               "qwen4-35b-uncensored": "QWEN4_35B_UNC_REV",
               "qwen4-35b-fp8": "QWEN4_35B_FP8_REV", "cyber-frost-35b": "CYBER_FROST_35B_REV",
-              "deepseek-v41": "DEEPSEEK_V41_REV"}
+              "mistral-5-nano": "MISTRAL_5_NANO_REV", "deepseek-v41": "DEEPSEEK_V41_REV"}
 # The Nemotron lanes load a drafter with the checkpoint, and their Download (the switch's --fetch)
 # fetches both: Library's state of such a target counts its drafter too. Bolt's read whole with its
 # drafter missing, which its Load then fetched (found on the reference box, 2026-10-15). The 27B's
@@ -6232,6 +6270,8 @@ def target_unit(target: str) -> Path:
         return QWEN4_35B_FP8_UNIT_PATH
     if target == "cyber-frost-35b":
         return CYBER_FROST_35B_UNIT_PATH
+    if target == "mistral-5-nano":
+        return MISTRAL_5_NANO_UNIT_PATH
     if target == "deepseek-v41":
         return DEEPSEEK_V41_UNIT_PATH
     if target.startswith("flash"):
@@ -8388,6 +8428,7 @@ def job_diag_bundle(job: Job):
         (tdp / "journal-flash-local.txt").write_text(run(["journalctl", "-u", FLASH_LOCAL_UNIT, "-n", "300", "--no-pager", "-o", "short-iso"], timeout=15))
         (tdp / "journal-ornith-122b.txt").write_text(run(["journalctl", "-u", ORNITH_UNIT, "-n", "300", "--no-pager", "-o", "short-iso"], timeout=15))
         (tdp / "journal-flash-unsloth.txt").write_text(run(["journalctl", "-u", FLASH_UNSLOTH_UNIT, "-n", "300", "--no-pager", "-o", "short-iso"], timeout=15))
+        (tdp / "journal-mistral-5-nano.txt").write_text(run(["journalctl", "-u", MISTRAL_5_NANO_UNIT, "-n", "300", "--no-pager", "-o", "short-iso"], timeout=15))
         (tdp / "journal-deepseek-v41.txt").write_text(run(["journalctl", "-u", DEEPSEEK_V41_UNIT, "-n", "300", "--no-pager", "-o", "short-iso"], timeout=15))
         (tdp / "journal-transcribe.txt").write_text(run(["journalctl", "-u", TRANSCRIBE_UNIT, "-n", "300", "--no-pager", "-o", "short-iso"], timeout=15))
         (tdp / "journal-embed.txt").write_text(run(["journalctl", "-u", EMBED_UNIT, "-n", "300", "--no-pager", "-o", "short-iso"], timeout=15))
@@ -8952,6 +8993,7 @@ COMPILE_CACHES = {"sglang-cache": "qwen38-sglang.service", "lfm25-cache": LFM25_
                   "qwen4-35b-cache": QWEN4_35B_UNIT,
                   "kolibri-cache": KOLIBRI_UNIT, "nemotron-cache": NEMOTRON_UNIT, "nemotron-super-cache": NEMOTRON_SUPER_UNIT,
                   "flash-local-cache": FLASH_LOCAL_UNIT, "ornith-122b-cache": ORNITH_UNIT, "lfm3-cache": LFM3_UNIT,
+                  "mistral-5-nano-cache": MISTRAL_5_NANO_UNIT,
                   "ocr-cache": OCR_UNIT}
 COMPILE_CACHE_MIN = 100 * 2**20      # under it, a cache is no row: nothing to win
 DIFFUSION_UNITS = ("qwen38-image.service", "qwen38-image-h3.service", "qwen38-video.service")

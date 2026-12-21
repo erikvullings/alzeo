@@ -128,13 +128,17 @@ function renderRack(){
     const st = e ? e.state : 'absent';
     b.root.className = 'bay' + (here && (st === 'ready' || st === 'degraded') ? ' seated' : '') + (TRANSITIONAL.has(st) || st === 'stopping' ? ' booting' : '')
       + (st === 'failed' || st === 'wedged' || st === 'orphan' ? ' broken' : '') + (!has ? ' absent' : '') + (ART_LANES.has(unit) ? ' fresh' : '')
+      + (unit === MISTRAL_5_NANO_UNIT ? ' nano-art' : '')
       // room at the name's end for the pills in the top right corner: one, or New and Beta
       + (NEW_LANES.has(unit) && BETA_LANES.has(unit) ? ' pills-2' : NEW_LANES.has(unit) || BETA_LANES.has(unit) ? ' pills-1' : '');
     cap(b.state, !has ? 'not installed' : stateLabel(e), !has ? '' : startKind(e) || stateKind(st), !has ? false : stateLive(st));
     const t = laneTarget(unit);
     // its version's official name once the lane says which it loads, the lane's own title before:
     // the title and a short version after it read "Nemotron 3.5 Bolt Bolt", and named the 27B's default by its id
-    const full = (t && TARGET_NAME[t]) || LANE_META[unit].title, [fam, rest] = nameParts(full, unit);
+    // Nano's checkpoint name does not contain its product name. Keep the checkpoint name visible on hover.
+    const full = unit === MISTRAL_5_NANO_UNIT ? LANE_META[unit].title : (t && TARGET_NAME[t]) || LANE_META[unit].title;
+    const [fam, rest] = nameParts(full, unit);
+    if (unit === MISTRAL_5_NANO_UNIT) b.h.title = TARGET_NAME[t] || full;
     if (b.h.textContent !== full){ clear(b.h); b.h.append(fam); if (rest) b.h.append(' ', el('span', 'ver', rest)); }
     setText(b.kind, laneKind(unit));
     // the boot bar, when it boots
@@ -172,17 +176,12 @@ function renderRack(){
 // Lanes to come (2026-10-25): cards right after the rack's first bay that say no more than that and load nothing; the
 // release that serves one replaces its card with its lane. Qwen named a Qwen4 27B at Apsara (22/09) with no date and has
 // not published its weights: its card opened the rack (2026-11-06), and follows the Qwen4 35B-A3B lane since that lane
-// came (2026-12-04). Mistral AI published NemoChonk-Nano-95B-A7B-Preview (2026-12-17), which this project brings to the
-// GB10: its card follows Qwen4 27B's, with Mistral's mark and none of Qwen's art (`art`, the art behind .bay.soon).
+// came (2026-12-04). Mistral 5 Nano now has its own lane.
 const SOONS = [
   {maker: 'qwen', art: true, title: 'Qwen4 27B', kind: 'Text, not released yet',
    desc: "Qwen's next 27B. It arrives here as a lane, measured on this box, the day Qwen publishes its weights.",
    note: 'announced by Qwen, no date yet', said: 'coming soon, not released yet',
    toast: 'Qwen4 27B is not released yet. It comes in an update.'},
-  {maker: 'mistral', art: false, title: 'NemoChonk-Nano-95B-A7B-Preview', kind: 'Text and images, not in Alzeo yet',
-   desc: "Mistral AI's preview, pretrained with NVIDIA: a mixture of experts, 95B with 7B active. It arrives here as a lane, measured on this box, once it runs on the GB10.",
-   note: 'published by Mistral AI, no date here yet', said: 'coming soon, not in Alzeo yet',
-   toast: 'NemoChonk-Nano-95B-A7B-Preview is not in Alzeo yet. It comes in an update.'},
 ];
 const SOON_BAYS = [];
 function soonBay(s){
@@ -235,7 +234,7 @@ function renderServing(){
   const mark = $('serving-mark'), src = `/static/img/logos/${LANE_META[unit].maker}.svg`;
   if (mark.firstChild.getAttribute('src') !== src) mark.firstChild.setAttribute('src', src);
   mark.hidden = false;
-  const [fam, rest] = nameParts(laneLabel(unit), unit), nm = $('serving-name');
+  const [fam, rest] = nameParts(unit === MISTRAL_5_NANO_UNIT ? LANE_META[unit].title : laneLabel(unit), unit), nm = $('serving-name');
   if (nm.textContent !== `${fam}${rest ? ' ' + rest : ''}, ${stateLabel(e)}`){
     // three parts: a name too long for its place is cut, its state never is
     clear(nm); nm.append(el('span', 'fam', fam)); if (rest) nm.append(el('span', 'ver', ' ' + rest)); nm.append(el('span', 'sep', ', '), el('span', 'st', stateLabel(e)));

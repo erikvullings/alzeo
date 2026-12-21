@@ -418,7 +418,7 @@ unit_needs(){  # $1 a unit or a launcher (a file: read more than once)
   # probe that ran out is the "did not answer" of the line below, never a missing image (fourth review of
   # v1.52.0, 2026-11-19, GLM 5.3, "à vérifier": these two calls had no delay at all)
   for img in $(engine_image "$1") $({ grep -oE '[A-Za-z0-9._/-]+@sha256:[0-9a-f]{64}' "$1" || true; }) \
-             $({ grep -oE 'qwen38-(kolibri|nemotron):[A-Za-z0-9._-]+' "$1" || true; }); do
+             $({ grep -oE 'qwen38-(kolibri|nemotron|mistral-5-nano):[A-Za-z0-9._-]+' "$1" || true; }); do
     case "$seen" in *" $img "*) continue ;; esac
     seen="$seen$img "
     if docker_probe image inspect "$img" >/dev/null 2>&1; then continue; fi
@@ -436,6 +436,17 @@ unit_needs(){  # $1 a unit or a launcher (a file: read more than once)
   [ -n "$repo" ] || repo="$({ grep -m1 -oE -- '--model-id [^ ]*/[^ ]*' "$1" || true; } | awk '{print $2}')"
   rev="$({ grep -m1 -oE -- '--revision [^ ]+' "$1" || true; } | head -1 | cut -d' ' -f2)"
   [ -n "$rev" ] || [ -z "$repo" ] || rev="$(unit_checkpoint_rev "$1" "$repo")"
+  # Nano exposes one repository to the container, without the rest of the HF cache.
+  if grep -qE 'qwen38-mistral-5-nano:[A-Za-z0-9._-]+' "$1"; then
+    if [[ "$rev" =~ ^[0-9a-f]{40}$ ]] &&
+       grep -Fq -- "--mount type=bind,source=$hf/hub/models--mistralai--NemoChonk-Nano-95B-A7B-Preview,target=/checkpoint,readonly" "$1" &&
+       grep -Fq -- " /checkpoint/snapshots/$rev --revision $rev" "$1"; then
+      repo="mistralai/NemoChonk-Nano-95B-A7B-Preview"
+    else
+      echo "unknown checkpoint mount for Mistral 5 Nano"
+      repo=""
+    fi
+  fi
   case "$repo" in
     "") ;;
     /*) unit_path_needs "$repo" "$hf" ;;
@@ -602,7 +613,7 @@ patch_served_checkpoint(){  # 27b|flash, target, unit, hf cache, repo, revision
 # memory, or systemd for the next start of one that failed), and is-active does not see it.
 lane_serving(){
   local u
-  for u in qwen38-sglang.service qwen38-flash.service qwen38-image.service qwen38-video.service qwen38-kolibri.service qwen38-nemotron.service qwen38-nemotron-super.service qwen38-flash-local.service qwen38-ornith-122b.service qwen38-flash-unsloth.service qwen38-image-h3.service qwen38-transcribe.service qwen38-lfm25.service qwen38-lfm3.service qwen38-inkling.service qwen38-qwen4-35b.service qwen38-qwen4-35b-fp8.service qwen38-cyber-frost-35b.service qwen38-deepseek-v41.service; do
+  for u in qwen38-sglang.service qwen38-flash.service qwen38-image.service qwen38-video.service qwen38-kolibri.service qwen38-nemotron.service qwen38-nemotron-super.service qwen38-flash-local.service qwen38-ornith-122b.service qwen38-flash-unsloth.service qwen38-image-h3.service qwen38-transcribe.service qwen38-lfm25.service qwen38-lfm3.service qwen38-inkling.service qwen38-qwen4-35b.service qwen38-qwen4-35b-fp8.service qwen38-cyber-frost-35b.service qwen38-deepseek-v41.service qwen38-mistral-5-nano.service; do
     case "$(systemctl show -p ActiveState --value "$u" 2>/dev/null)" in
       active|activating|reloading) echo "$u"; return 0 ;;
     esac
@@ -828,7 +839,13 @@ def served(name):
 def shards(index):
     return [index.parent / s for s in set(json.loads(index.read_text())["weight_map"].values())]
 try:
-    if (snap / "model.safetensors.index.json").is_file():
+    if repo.name == "models--mistralai--NemoChonk-Nano-95B-A7B-Preview":
+        files = shards(snap / "consolidated.safetensors.index.json")
+        expected = {snap / f"consolidated-{i:05d}-of-00004.safetensors" for i in range(1, 5)}
+        matching = set(files) == expected
+        files.extend(snap / name for name in ("params.json", "tekken.json", "LICENSE.md"))
+        sys.exit(0 if matching and all(f.is_file() and f.stat().st_size for f in files) else 1)
+    elif (snap / "model.safetensors.index.json").is_file():
         files = shards(snap / "model.safetensors.index.json")
     elif (snap / "model_index.json").is_file():
         # a diffusion repository: its weights are in the folders that hold a config.json, at any depth, behind an
@@ -885,8 +902,9 @@ unit_hf_cache(){  # $1... units or launchers; one slash at a time, as a unit ren
   # trailing slash wrote "//" and the home is spelled without it now (install.sh, 2026-10-22). The cache's
   # path may hold a space (a HOME with one): read whole, to the colon that ends it, quotes off (sixth review
   # of v1.52.0, 2026-11-19, GLM 5.3: [^ :]+ stopped at the space and the cache read truncated)
-  { grep -hoE -- '-v [^:]+:/root/\.cache/huggingface' "$@" 2>/dev/null || true; } \
-    | head -1 | sed -e 's/^-v //' -e 's|:/root/\.cache/huggingface$||' -e 's/^"//' -e 's/"$//' | tr -s /
+  # A lane mounting only its checkpoint can declare HF_HOME in its unit.
+  { grep -hoE -- '-v [^:]+:/root/\.cache/huggingface|^Environment=HF_HOME=/.*' "$@" 2>/dev/null || true; } \
+    | head -1 | sed -e 's/^Environment=HF_HOME=//' -e 's/^-v //' -e 's|:/root/\.cache/huggingface$||' -e 's/^"//' -e 's/"$//' | tr -s /
 }
 # The window one request of a llama.cpp unit gets (v1.48): the -c of its engine, which its requests at once share with
 # -kvu (one request may take it whole), or which holds a window for each of its -np requests without it. Read in the

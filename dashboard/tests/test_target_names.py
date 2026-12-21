@@ -31,6 +31,7 @@ PINS = {"stock": ("install.sh", "STOCK_REPO"), "uncensored": ("install.sh", "UNC
         "qwen4-35b": ("install-qwen4-35b.sh", "QWEN4_35B_REPO"), "qwen4-35b-uncensored": ("install-qwen4-35b.sh", "QWEN4_35B_UNC_REPO"),
         "qwen4-35b-fp8": ("install-qwen4-35b-fp8.sh", "QWEN4_35B_FP8_REPO"),
         "cyber-frost-35b": ("install-cyber-frost-35b.sh", "CYBER_FROST_35B_REPO"),
+        "mistral-5-nano": ("install-mistral-5-nano.sh", "MISTRAL_5_NANO_REPO"),
         "deepseek-v41": ("install-deepseek-v41.sh", "DEEPSEEK_V41_REPO"),
         "embeddings": ("install-embeddings.sh", "EMBED_MODEL"), "clipstral": ("install-clipstral.sh", "CLIPSTRAL_MODEL"),
         "ocr": ("install-ocr.sh", "OCR_MODEL")}

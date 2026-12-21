@@ -50,7 +50,7 @@
   /* memory that flows, and the pool's quiet parts: page cache (steel), system and apps (slate) */
   --mem:#8ba3f5; --mem-lo:#5b76d8; --steel:rgba(139,163,245,.34); --slate:rgba(208,198,255,.20);
   /* each lane's own hue: its share of the pool, the pool's legend, the head's gauge and its line of light */
-  --lane-27b:#8c6cff; --lane-flash:#38bdf8; --lane-image:#f472b6; --lane-video:#fb923c; --lane-kolibri:#34d399; --lane-nemotron:#84cc16; --lane-nemotron-super:#eab308; --lane-flash-local:#22d3ee; --lane-ornith-122b:#f87171; --lane-flash-unsloth:#c084fc; --lane-image-h3:#e879f9; --lane-transcribe:#2dd4bf; --lane-lfm25:#3b82f6; --lane-lfm3:#818cf8; --lane-inkling:#94a3b8; --lane-qwen4-35b:#4ade80; --lane-qwen4-35b-fp8:#86efac; --lane-cyber-frost-35b:#bae6fd; --lane-deepseek-v41:#6b8afd; --lane-embeddings:#a3e635; --lane-clipstral:#ff8a3d; --lane-ocr:#e7b77a;
+  --lane-27b:#8c6cff; --lane-flash:#38bdf8; --lane-image:#f472b6; --lane-video:#fb923c; --lane-kolibri:#34d399; --lane-nemotron:#84cc16; --lane-nemotron-super:#eab308; --lane-flash-local:#22d3ee; --lane-ornith-122b:#f87171; --lane-flash-unsloth:#c084fc; --lane-image-h3:#e879f9; --lane-transcribe:#2dd4bf; --lane-lfm25:#3b82f6; --lane-lfm3:#818cf8; --lane-inkling:#94a3b8; --lane-qwen4-35b:#4ade80; --lane-qwen4-35b-fp8:#86efac; --lane-cyber-frost-35b:#bae6fd; --lane-deepseek-v41:#6b8afd; --lane-mistral-5-nano:#f59e0b; --lane-embeddings:#a3e635; --lane-clipstral:#ff8a3d; --lane-ocr:#e7b77a;
   /* what floats over the page (a sheet, the dock, a toast, the notices, the phone's drawer) is opaque */
   --raised:#1c1437; --raised-hi:#221943;
   --shadow-1:0 0 0 0 transparent;
@@ -833,7 +833,7 @@ button.bay.soon:hover{border-color:var(--bay-soon-border)}
     url("/static/img/qwen4-27b.webp") right bottom / cover no-repeat}
 }
 .bay.soon .mark img{filter:grayscale(1)}
-/* a lane to come with no art of its own (NemoChonk-Nano-95B-A7B-Preview, 2026-12-17): the dashed card on the bay's own
+/* a lane to come with no art of its own: the dashed card on the bay's own
    ground, in every theme and at every width, its words the card's whole width; the art above is Qwen's */
 .bay.soon.plain, button.bay.soon.plain:hover{background:var(--surface)}
 :root[data-theme="paper"] .bay.soon.plain, :root[data-theme="paper"] button.bay.soon.plain:hover{background:var(--surface)}
@@ -855,6 +855,22 @@ button.bay.soon:hover{border-color:var(--bay-soon-border)}
 .bay .pills{position:absolute; top:13.5px; right:var(--s-4)}
 .bay.pills-1 h3{padding-right:64px}
 .bay.pills-2 h3{padding-right:118px}
+.bay.nano-art, button.bay.nano-art:hover, .lane-panel.nano-art{
+  container-type:inline-size;
+  background-image:linear-gradient(90deg, var(--bay-veil-a) 50%, var(--bay-veil-b)), url("/static/img/m5-nano.svg");
+  background-position:center, right 10px center; background-size:cover, auto 100%; background-repeat:no-repeat
+}
+.lane-panel.nano-art{background-position:center, right 4% center; background-size:cover, auto min(100%, 186px)}
+.bay.nano-art .foot .act{padding:0 6px; border-radius:var(--r-tag); background:var(--bay-veil-a)}
+@container (max-width:388px){
+  .nano-art .pills{gap:4px}
+  .nano-art .new-pill{font-size:11px; padding:0 6px}
+  .bay.nano-art.pills-2 h3{padding-right:96px}
+  .lane-panel.nano-art .who{gap:8px; align-items:start}
+  .lane-panel.nano-art .names > *{white-space:normal; overflow-wrap:anywhere}
+  .lane-panel.nano-art .lane-acts > .btn:not([hidden]){padding-inline:6px; white-space:normal; height:auto; min-height:44px}
+}
+button.bay.nano-art:hover{border-color:color-mix(in srgb, var(--lane-mistral-5-nano) 60%, var(--surface-border-hover))}
 .bay.fresh, button.bay.fresh:hover{background:
   linear-gradient(90deg, var(--bay-veil-a) 0%, var(--bay-veil-b) 60%, var(--bay-veil-c) 85%, var(--bay-veil-d) 100%),
   url("/static/img/qwen4-27b.webp") right center / cover no-repeat}

@@ -14,6 +14,7 @@ function laneCard(unit){
   const who = el('div', 'who'), names = el('div', 'names'), kind = el('p', 'kind'); names.append(h, kind); who.append(makerMark(unit), names); head.append(who, state);
   // a new lane: its pills beside its name (NEW_LANES, BETA_LANES); Qwen4's crystal art behind its card (ART_LANES)
   if (ART_LANES.has(unit)) root.classList.add('fresh');
+  if (unit === MISTRAL_5_NANO_UNIT) root.classList.add('nano-art');
   const pills = lanePills(unit); if (pills) who.append(pills);
   const grid = el('div', 'lane-body');
   const left = el('div', 'lane-left'), slot = el('div', 'lane-slot');

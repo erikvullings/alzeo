@@ -1,0 +1,166 @@
+"""Nano's installer and switch against disposable units and clients. No live engine."""
+
+import hashlib
+import json
+import re
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parents[1]
+NAME = "mistral-5-nano"
+UNIT = "qwen38-mistral-5-nano.service"
+INSTALL = "lanes/install-mistral-5-nano.sh"
+DOCKER = r"""
+printf 'docker %s\n' "$*" >>"$LOG"
+case "$*" in
+  info*) echo "$HOME";;
+  *io.alzeo.nano.build*) printf '%s\n' "$BUILD";;
+  image\ inspect*) [ "$IMAGE_PRESENT" = yes ];;
+  run*) [ "$FETCH" = yes ];;
+  *) exit 83;;
+esac
+"""
+
+
+class NanoBox(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory(prefix="alzeo-nano-")
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        self.home = self.root / "home"
+        self.units = self.root / "units"
+        self.units.mkdir()
+        self.unit = self.units / UNIT
+        self.config = self.home / ".config/qwen38"
+        self.config.mkdir(parents=True)
+        self.key = self.config / "api-key"
+        self.key.write_text("test-only\n")
+        self.bindir = self.root / "bin"
+        self.bindir.mkdir()
+        self.log = self.root / "calls"
+        self.repo = self.root / "repo"
+        self.repo.mkdir()
+        for d in ("clients", "lanes", "images", "servers", "systemd"):
+            (self.repo / d).symlink_to(REPO / d, target_is_directory=True)
+        (self.repo / "install.sh").symlink_to(REPO / "install.sh")
+        script = (REPO / "switch-model.sh").read_text()
+        (self.repo / "switch-model.sh").write_text(script.replace("/etc/systemd/system", str(self.units)))
+        package = re.search(r'^MISTRAL_5_NANO_IMAGE="([^"]+)"', (REPO / INSTALL).read_text(), re.M)[1]
+        recipe = (REPO / "images/nano-gb10/Dockerfile").read_bytes()
+        self.build = hashlib.sha256((package + "\n").encode() + recipe).hexdigest()
+        self.env = {
+            "PATH": f"{self.bindir}:/usr/bin:/bin", "HOME": str(self.home),
+            "LANES_UNIT_DIR": str(self.units), "LOG": str(self.log), "BUILD": self.build,
+            "IMAGE_PRESENT": "yes", "FETCH": "yes", "ALLOW_ROOT": "1",
+            "PYTHONDONTWRITEBYTECODE": "1",
+        }
+        self.fake("sudo", 'echo "sudo $*" >>"$LOG"\nexit 89')
+        self.fake("systemctl", 'echo "systemctl $*" >>"$LOG"\nexit 1')
+        self.fake("nvidia-smi", "exit 83")
+        self.fake("docker", DOCKER)
+        self.fake("uname", "echo aarch64")
+        self.fake("df", "printf 'Avail\\n1000G\\n'")
+        self.fake("id", 'case "$1" in -Gn) echo "users docker";; *) exec /usr/bin/id "$@";; esac')
+        self.render()
+
+    def fake(self, name, program):
+        item = self.bindir / name
+        item.write_text("#!/bin/sh\n" + program + "\n")
+        item.chmod(0o755)
+
+    def invoke(self, *args, ok=True):
+        self.log.write_text("")
+        r = subprocess.run(["bash", *args], cwd=self.repo, env=self.env, text=True,
+                           stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=30)
+        self.assertEqual(ok, r.returncode == 0, (args, r.stdout[-1200:]))
+        self.assertNotIn("test-only", r.stdout)
+        return self.log.read_text()
+
+    def render(self):
+        log = self.invoke(INSTALL, "--stage", str(self.unit))
+        self.assertNotIn("sudo ", log)
+        self.assertNotIn("docker run", log)
+
+    def test_isolated_warmup_and_auth(self):
+        unit = self.unit.read_text()
+        self.assertNotRegex(unit, r"__[A-Z_]+__")
+        self.assertIn("nano-warmup.py", unit)
+        self.assertIn("--middleware vllm_engine_auth.RequireKey", unit)
+        self.assertIn("--allowed-media-domains media.invalid", unit)
+        self.assertIn("target=/checkpoint,readonly", unit)
+        self.assertIn("--max-model-len 1048576", unit)
+        self.assertIn("--max-num-seqs 32", unit)
+        self.assertIn("--override-generation-config.min_p=0.005", unit)
+        self.assertIn("--override-generation-config.temperature=1.0", unit)
+        self.assertIn("--override-generation-config.top_p=1.0", unit)
+        self.assertIn("--prefix-match-unit 64", unit)
+        self.assertIn("--enable-mamba-shared-prefix-checkpoint", unit)
+        self.assertNotIn("test-only", unit)
+        self.assertNotIn("--enable-scale-out", unit)
+        self.assertNotIn("--trust-remote-code", unit)
+        self.assertNotIn("--api-key ", unit)
+        self.assertFalse((self.config / "nano-warmup.py").exists())
+        self.invoke(INSTALL, "--switch-stage")
+        self.assertEqual(unit, (self.config / (UNIT + ".switch-stage")).read_text())
+        for dest, src in (("nano-warmup.py", "servers/nano-warmup.py"),
+                          ("nano-prefix.py", "servers/nano-prefix.py"),
+                          ("nano-claude-local.py", "clients/claude-local.py"),
+                          ("vllm-auth/vllm_engine_auth.py", "servers/vllm_engine_auth.py")):
+            self.assertEqual((self.config / dest).read_bytes(), (REPO / src).read_bytes())
+
+    def test_fetch_only(self):
+        before = self.unit.read_bytes()
+        log = self.invoke("switch-model.sh", NAME, "--fetch")
+        self.assertIn("ckpt-fetch.py", log)
+        self.assertIn("--offline-first", log)
+        for pin in (REPO / "lanes/mistral-5-nano.sha256").read_text().splitlines():
+            sha, filename = pin.split()
+            self.assertIn(f"--sha256 {filename}={sha}", log)
+        self.assertNotIn("sudo ", log)
+        self.assertNotIn("docker build", log)
+        self.assertEqual(before, self.unit.read_bytes())
+        self.assertFalse((self.config / "nano-warmup.py").exists())
+
+    def test_switch_stops_before_changing_clients_or_boot_on_failure(self):
+        before = self.unit.read_bytes()
+        for name, value in (("IMAGE_PRESENT", "no"), ("FETCH", "no"), ("BUILD", "untrusted")):
+            with self.subTest(name=name):
+                good = self.env[name]
+                self.env[name] = value
+                log = self.invoke("switch-model.sh", NAME, ok=False)
+                self.env[name] = good
+                self.assertNotIn("sudo ", log)
+                self.assertNotIn("docker build", log)
+                self.assertFalse((self.config / "opencode.json").exists())
+                self.assertEqual(before, self.unit.read_bytes())
+
+    def test_foreign_clients_are_left_alone(self):
+        config = self.config / "opencode.json"
+        original = json.dumps({"model": "other/active", "provider": {"other": {"name": "Mine"}}})
+        config.write_text(original)
+        self.invoke("switch-model.sh", NAME, "--clients")
+        self.assertEqual(config.read_text(), original)
+
+    def test_refresh_clients_keeps_selection(self):
+        original = {"model": "other/active", "provider": {"other": {"name": "Mine"}, "qwen38": {}}}
+        config = self.config / "opencode.json"
+        config.write_text(json.dumps(original))
+        (self.config / "opencode.major").write_text("2\n")
+        for _ in range(2):
+            log = self.invoke("switch-model.sh", NAME, "--clients")
+            self.assertNotIn("sudo ", log)
+            self.assertNotIn("docker run", log)
+            doc = json.loads(config.read_text())
+            self.assertEqual(doc["model"], original["model"])
+            self.assertEqual(doc["provider"]["other"], original["provider"]["other"])
+            model = doc["provider"][NAME]["models"][NAME]
+            self.assertEqual(model["limit"], {"context": 1038000, "input": 1037000, "output": 64000})
+            self.assertEqual(model["modalities"]["input"], ["text", "image"])
+            self.assertEqual(model["variants"], {k: {"reasoning_effort": k} for k in ("low", "high", "max")})
+        self.assertFalse((self.config / "nano-warmup.py").exists())
+
+
+if __name__ == "__main__":
+    unittest.main()

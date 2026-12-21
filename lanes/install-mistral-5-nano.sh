@@ -1,0 +1,173 @@
+#!/usr/bin/env bash
+# Install Mistral 5 Nano on a 128 GB DGX Spark. A normal install checks a reply
+# and a tool call, then restores the lane which was running.
+# The arm64 runtime uses b12x for linear layers and Humming for the experts.
+#
+#   --units-only   install the service for preparation on first Load
+#   --prepare      assemble the pinned engine and its runtime
+#   --fetch        fetch and verify the checkpoint, leaving the service alone
+#   --stage FILE   render the service without changing the installed unit
+#   --no-smoke     keep the serving lane running during a full install
+#   --uninstall    remove this lane and its build cache, keeping the checkpoint
+set -euo pipefail
+
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+UNIT=qwen38-mistral-5-nano.service
+# These settings are read by lanes/vllm-lane.sh.
+# shellcheck disable=SC2034
+{
+  CONTAINER=qwen38-mistral-5-nano
+VLANE=mistral-5-nano
+  VLANE_SHORT="Mistral 5 Nano"
+  IMAGE_GB=32
+}
+MISTRAL_5_NANO_REPO="mistralai/NemoChonk-Nano-95B-A7B-Preview"
+MISTRAL_5_NANO_REV="8b1fcd46eae2d962c3ccdab0d1dc929990ac2a07"
+MISTRAL_5_NANO_IMAGE="ghcr.io/hasso5703/nano-gb10@sha256:c4666eb4da94c87c6b355f21627920126622b3018096001892d1e81986b58e54"
+MISTRAL_5_NANO_GB="64"
+MISTRAL_5_NANO_GMU="0.82"
+MISTRAL_5_NANO_SEQS="32"
+MISTRAL_5_NANO_MAXLEN="1048576"
+MISTRAL_5_NANO_MEMORY="110"
+die(){ printf 'ERROR: %s\n' "$*" >&2; exit 1; }
+step(){ printf '\n%s\n' "$*"; }
+
+MODE=full; ACTION=install; SMOKE=1; STAGE_OUT=""
+for a in "$@"; do
+  case "$a" in
+    --no-smoke) SMOKE=0 ;;
+    --uninstall|--units-only|--prepare|--fetch|--stage|--switch-stage)
+      [ "$MODE" = full ] || die "choose a single mode"
+      case "$a" in
+        --uninstall) ACTION=uninstall; MODE=uninstall ;;
+        --units-only) MODE=units ;;
+        *) MODE="${a#--}" ;;
+      esac ;;
+    -h|--help) awk 'NR > 1 && !/^#/ { exit } NR > 1' "$0"; exit 0 ;;
+    *) if [[ $MODE == stage && -z $STAGE_OUT && $a != -* ]]; then STAGE_OUT="$a"; else die "unknown option: $a"; fi ;;
+  esac
+done
+[[ $MODE != stage || -n $STAGE_OUT ]] || die "--stage requires an output file"
+[[ $(id -u) != 0 || ${ALLOW_ROOT:-0} == 1 ]] || die "run this as the account using Alzeo"
+while [[ $HOME != / && $HOME == */ ]]; do HOME="${HOME%/}"; done
+export HOME
+CONFIG_DIR="$HOME/.config/qwen38"
+INSTALLED="${LANES_UNIT_DIR:-/etc/systemd/system}/$UNIT"
+# shellcheck source=lanes/lanes.sh
+. "$HERE/lanes/lanes.sh"
+# A 64 GB DGX Spark cannot hold this lane with its runtime and KV cache.
+# Keep uninstall available for migrations and recovery.
+[ "$ACTION" = uninstall ] || [ "$(box_mem_class)" != 64 ] || lane_fits mistral-5-nano || die "The Mistral 5 Nano lane needs a 128 GB DGX Spark, and this box is a 64 GB one."
+# shellcheck source=lanes/vllm-lane.sh
+. "$HERE/lanes/vllm-lane.sh"
+docker_session bash "$HERE/lanes/${BASH_SOURCE[0]##*/}" "$@"
+MODEL="$MISTRAL_5_NANO_REPO"; MODEL_REV="$MISTRAL_5_NANO_REV"
+WEIGHTS_GB="$MISTRAL_5_NANO_GB"
+VLANE_CACHE="${MISTRAL_5_NANO_HF_CACHE:-$(unit_hf_cache "$INSTALLED")}"
+[ -z "$VLANE_CACHE" ] || HF_CACHE="$VLANE_CACHE"
+vlane_engine_env "${MISTRAL_5_NANO_PORT:-}"
+
+if [ "$ACTION" = uninstall ]; then
+  step "Removing the Mistral 5 Nano lane"
+  vlane_uninstall_unit
+  vlane_uninstall_clients
+  vlane_uninstall_runtime qwen38-mistral-5-nano "$MISTRAL_5_NANO_IMAGE" "$MODEL"
+  pin_untag mistral-5-nano
+  rm -f "$CONFIG_DIR/nano-warmup.py" "$CONFIG_DIR/nano-prefix.py" "$CONFIG_DIR/nano-claude-local.py"
+  exit 0
+fi
+recipe="$HERE/images/nano-gb10/Dockerfile"
+[[ -s $recipe ]] || die "missing the Nano runtime recipe"
+build_id="$({ echo "$MISTRAL_5_NANO_IMAGE"; cat "$recipe"; } | sha256sum | cut -d' ' -f1)"
+LOCAL_IMAGE="qwen38-mistral-5-nano:${build_id:0:24}"
+cache="$CONFIG_DIR/mistral-5-nano-cache"
+warm="$CONFIG_DIR/nano-warmup.py"
+render_unit(){
+  local path
+  for path in "$HOME" "$HF_CACHE"; do
+    [[ $path =~ ^/[a-zA-Z0-9_./+-]+$ && $path != *'__'* ]] || die "use absolute home and cache paths without shell metacharacters"
+  done
+  [[ $ENGINE_BIND =~ ^[0-9a-fA-F.:]+$ ]] || die "expected a numeric engine address"
+  sed -e "s|__USER__|$(id -un)|g" -e "s|__GROUP__|$(id -gn)|g" \
+      -e "s|__HOME__|$HOME|g" -e "s|__HF_CACHE__|$HF_CACHE|g" \
+      -e "s|__IMAGE__|$LOCAL_IMAGE|g" -e "s|__REV__|$MODEL_REV|g" \
+      -e "s|__GMU__|$MISTRAL_5_NANO_GMU|g" -e "s|__SEQS__|$MISTRAL_5_NANO_SEQS|g" \
+      -e "s|__MEMORY__|$MISTRAL_5_NANO_MEMORY|g" -e "s|__MAXLEN__|$MISTRAL_5_NANO_MAXLEN|g" \
+      -e "s|__ENGINE_BIND__|$ENGINE_BIND|g" -e "s|__PORT__|$PORT|g" \
+      "$HERE/systemd/$UNIT.template" > "$1"
+  if grep -q '__[A-Z][A-Z0-9_]*__' "$1"; then die "unresolved field in Nano service"; fi
+}
+install_files(){
+  vlane_service_files "$cache"
+  local f
+  for f in nano-warmup.py nano-prefix.py; do
+    cmp -s "$HERE/servers/$f" "$CONFIG_DIR/$f" || install -m 644 "$HERE/servers/$f" "$CONFIG_DIR/$f"
+  done
+  cmp -s "$HERE/clients/claude-local.py" "$CONFIG_DIR/nano-claude-local.py" \
+    || install -m 644 "$HERE/clients/claude-local.py" "$CONFIG_DIR/nano-claude-local.py"
+}
+install_service(){
+  install_files
+  RENDER="$(mktemp)"; trap 'rm -f "$RENDER"' EXIT
+  render_unit "$RENDER"
+  vlane_put_unit "$RENDER" "$warm" "$CONFIG_DIR/nano-prefix.py" "$CONFIG_DIR/nano-claude-local.py"
+}
+
+if [ "$MODE" = switch-stage ]; then
+  # The cockpit can install only this staging path. A plain --stage stays read-only.
+  install_files
+  STAGE_OUT="$CONFIG_DIR/$UNIT.switch-stage"
+  rm -f -- "$STAGE_OUT"
+  (umask 077; set -C; render_unit "$STAGE_OUT")
+  exit 0
+fi
+if [ "$MODE" = stage ]; then
+  render_unit "$STAGE_OUT"
+  exit 0
+fi
+step "Checking Mistral 5 Nano on GB10"
+vlane_preflight lanes/engine-preflight.sh lanes/engine-secrets.sh servers/vllm_engine_auth.py \
+  servers/nano-warmup.py servers/nano-prefix.py clients/claude-local.py lanes/ckpt-fetch.py lanes/mistral-5-nano.sha256 images/nano-gb10/Dockerfile
+vlane_room "$LOCAL_IMAGE" "$MODEL"
+if [ "$MODE" = units ]; then
+  install_service
+  step "Done: the Mistral 5 Nano lane is available in Lanes. The first Load prepares the engine and checkpoint."
+  exit 0
+fi
+
+if ! docker image inspect "$LOCAL_IMAGE" >/dev/null 2>&1; then
+  [[ $MODE != fetch ]] || die "prepare the engine first with ./lanes/install-mistral-5-nano.sh --prepare"
+  step "Assembling the Nano engine with the pinned NVIDIA runtime"
+  docker image inspect "$MISTRAL_5_NANO_IMAGE" >/dev/null 2>&1 || docker pull "$MISTRAL_5_NANO_IMAGE"
+  docker build --platform linux/arm64 --build-arg "ALZ_NANO_PACKAGE=$MISTRAL_5_NANO_IMAGE" \
+    --label "io.alzeo.nano.build=$build_id" -t "$LOCAL_IMAGE" -f "$recipe" - </dev/null
+fi
+[[ $(docker image inspect --format '{{index .Config.Labels "io.alzeo.nano.build"}}' "$LOCAL_IMAGE") == "$build_id" ]] \
+  || die "unexpected local Nano build, inspect $LOCAL_IMAGE before preparing the lane"
+if [ "$MODE" != fetch ]; then pin_tag mistral-5-nano "$MISTRAL_5_NANO_IMAGE"; fi
+if [ "$MODE" = prepare ]; then
+  step "Done: the Mistral 5 Nano lane has a local engine image."
+  exit 0
+fi
+
+step "Verifying $MODEL at $MODEL_REV"
+pins=(); files=()
+while read -r sha name; do
+  [[ $sha =~ ^[0-9a-f]{64}$ && $name =~ ^[a-zA-Z0-9_.-]+$ && $name != .* ]] || die "invalid checkpoint manifest"
+  files+=("$name"); pins+=(--sha256 "$name=$sha")
+done < "$HERE/lanes/mistral-5-nano.sha256"
+[[ ${#files[@]} == 8 ]] || die "incomplete checkpoint manifest"
+vlane_fetch "$MODEL" "$MODEL_REV" "" --allow "${files[*]}" --need-gb "$WEIGHTS_GB" "${pins[@]}"
+if [ "$MODE" = fetch ]; then exit 0; fi
+install_service
+if [ "$SMOKE" = 0 ]; then exit 0; fi
+# Options consumed by vlane_prove.
+# shellcheck disable=SC2034
+{
+VLANE_SERVED=mistral-5-nano; VLANE_KWARGS='{}'
+  VLANE_TOP=',"reasoning_effort":"low","temperature":1.0,"top_p":1.0,"min_p":0.005'
+  VLANE_REPLY_TOKENS=1024; VLANE_TOOL_TOKENS=4096; VLANE_ASK_S=240
+  VLANE_PARSERS="the Mistral parser is"; VLANE_BOOT="the first load includes GPU compilation"; VLANE_WAIT_MIN=60
+}
+vlane_prove
+step "Done: the Mistral 5 Nano lane passed its reply and tool checks. Select Load in Lanes or run ./switch-model.sh mistral-5-nano."

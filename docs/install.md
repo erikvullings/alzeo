@@ -35,7 +35,7 @@ Requirements: DGX Spark or other GB10 machine (128 GB unified, or a 64 GB DGX Sp
 
 ### Free disk
 
-Free disk for the whole box: about **1877 GB** (1910 with the cache on another disk; GB of 10^9 bytes, rounded up), as `./install.sh --help` counts it; each lane on its own, as measured on the reference box (GB of 10^9 bytes):
+Free disk for the whole box: about **1976 GB** (2009 with the cache on another disk; GB of 10^9 bytes, rounded up), as `./install.sh --help` counts it; each lane on its own, including its stated build allowance (GB of 10^9 bytes):
 
 | Lane | Disk | Shares with |
 |---|---|---|
@@ -58,6 +58,7 @@ Free disk for the whole box: about **1877 GB** (1910 with the cache on another d
 | the Qwen4 35B-A3B FP8 lane | 69 (61 checkpoint and draft, 8 counted for its image, whose size is measured once it is published) ([tensorfold-lanes.md](tensorfold-lanes.md)) | its image, with the Cyber-Frost 35B FP8 lane |
 | the Cyber-Frost 35B FP8 lane | 62 (its checkpoint, its draft and Qwen's tokenizer) ([tensorfold-lanes.md](tensorfold-lanes.md)) | it runs the Qwen4 35B-A3B FP8 lane's image, 70 without it |
 | the DeepSeek V4.1 Flash 1214 lane | 322 (in beta: 317.6 for its files, the model 113.6 and DeepSeek's two Engram tables 203.1 among them, 3.7 for its image), and one part of the model more (2.8) while its install assembles it ([deepseek-v41-lane.md](deepseek-v41-lane.md)) | nothing |
+| the Mistral 5 Nano lane | 99 (64 for the checkpoint and 32 GiB of Docker space for the first build) | Around 80 GB after assembly, before caches. The engine package contains no weights. |
 | the embeddings lane | 3 (its model) ([embed-lane.md](embed-lane.md)) | it runs on the 27B lane's image, 57 without it |
 | the Mistral Multimodal Embed 1B lane | 3 (its model) ([clipstral-lane.md](clipstral-lane.md)) | it runs on the 27B lane's image, 57 without it |
 | the OvisOCR3 lane | 2 (its model and its PDF reader in the Hugging Face cache) ([ocr-lane.md](ocr-lane.md)) | it runs on the 27B lane's image, 56 without it |
@@ -179,6 +180,7 @@ Everything below is optional and combinable. Variables ride on the `bash` side o
 | Qwen4 35B-A3B FP8 lane | default, or `--no-qwen4-35b-fp8` | on demand: its units, built at its first Load | Qwen's FP8 of Qwen4-35B-A3B with RadixArk's DFlash2 draft, on TensorFold as MiaAI-Lab's recipe builds it (recipe by MiaAI-Lab): 61 GB of checkpoint and draft, and the TensorFold image. `--with-qwen4-35b-fp8` installs it whole now and proves it. A 128 GB box only. [tensorfold-lanes.md](tensorfold-lanes.md) |
 | Cyber-Frost 35B FP8 lane | default, or `--no-cyber-frost-35b` | on demand: its units, built at its first Load | Blackfrost AI's variant of Qwen4-35B-A3B, its refusals reduced (its card), never a box's default, on the same image: 62 GB of checkpoint, draft and Qwen's tokenizer. `--with-cyber-frost-35b` installs it whole now and proves it. A 128 GB box only. [tensorfold-lanes.md](tensorfold-lanes.md) |
 | DeepSeek V4.1 Flash 1214 lane (beta) | default, or `--no-deepseek-v41` | on demand: its units, prepared at its first Load | DeepSeek's mixture of experts in Baekpica's hVQ pack on ds4-dfm-rs, DeepSeek's own Engram tables read from a fast internal disk, a window of 524,288 tokens, images read, never a box's default, the box its own while it serves: 322 GB. `--with-deepseek-v41` installs it whole now and proves it. A 128 GB box only. [deepseek-v41-lane.md](deepseek-v41-lane.md) |
+| Mistral 5 Nano lane (preview) | default, or `--no-mistral-5-nano` | on demand, or `--with-mistral-5-nano` for immediate setup | Text and images on a 128 GB Spark. Alzeo builds the runtime locally from a pinned GB10 binary and fetches the Mistral checkpoint separately. |
 | Embeddings lane | default, or `--no-embeddings` | on demand: its units, its model fetched at its first Load | Perplexity's pplx-embed-v1-0.6b on the CPU, beside whichever lane serves, in the 27B lane's image: 2.4 GB beside the 27B lane, 57 without its image. `--with-embeddings` installs it whole now and proves it. [embed-lane.md](embed-lane.md) |
 | Mistral Multimodal Embed 1B lane (Clipstral) | default, or `--no-clipstral` | on demand: its units, its model fetched at its first Load | Mistral's embeddings of texts and images in one space, on the CPU, beside most lanes, in the 27B lane's image: 2.5 GB beside the 27B lane, 57 without its image. `--with-clipstral` installs it whole now and proves it. [clipstral-lane.md](clipstral-lane.md) |
 | OvisOCR3 lane | default, or `--no-ocr` | on demand: its units, its model and its PDF reader fetched at its first Load | ATH-MaaS's OvisOCR3 reading PDFs, scans and photos as text, tables and formulas, on the GPU beside the lane that serves when the box holds both, in its turn otherwise, with a share of the memory of its own, in SGLang's image: 2 GB beside the 27B lane, 56 without its image. `--with-ocr` installs it whole now and proves it. [ocr-lane.md](ocr-lane.md) |
@@ -195,7 +197,7 @@ Combinations that make sense:
 ```bash
 # one-liner forms (variables on the bash side, flags after "bash -s --")
 curl -fsSL https://get.alzeo.ai | bash                                  # a new 128 GB box: Qwen4 35B-A3B serving, opencode, cockpit; every other lane prepared at its first Load (a box installed before keeps the lane it serves)
-curl -fsSL https://get.alzeo.ai | bash -s -- --all-weights              # the whole box now, every lane built and proved (about 1877 GB of disk, as ./install.sh --help counts it)
+curl -fsSL https://get.alzeo.ai | bash -s -- --all-weights              # the whole box now, every lane built and proved (about 1976 GB of disk, as ./install.sh --help counts it)
 curl -fsSL https://get.alzeo.ai | bash -s -- --no-flash --no-video --no-kolibri --no-nemotron --no-nemotron-super --no-flash-local --no-ornith-122b --no-flash-unsloth --no-image-h3 --no-transcribe --no-lfm25 --no-lfm3 --no-inkling --no-qwen4-35b --no-embeddings --no-clipstral --no-ocr   # a smaller disk: the 27B, images and the 2 GB speech lane, on each run that passes them
 curl -fsSL https://get.alzeo.ai | CONTEXT_MODE=native bash              # the 262144 window instead
 curl -fsSL https://get.alzeo.ai | MODEL_CHOICE=flash bash               # Qwen3.8 Flash-Next lane (service only)

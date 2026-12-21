@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Point an opencode.json at the served lane: default model + picker name.
 
-Usage: oc-point-default.py <config.json> <lane: 27b|flash|kolibri|nemotron|nemotron-super|flash-local|ornith-122b|flash-unsloth|lfm25|lfm3|inkling|qwen4-35b|qwen4-35b-fp8|cyber-frost-35b|deepseek-v41> <choice> <window>
+Usage: oc-point-default.py <config.json> <lane: 27b|flash|kolibri|nemotron|nemotron-super|flash-local|ornith-122b|flash-unsloth|lfm25|lfm3|inkling|qwen4-35b|qwen4-35b-fp8|cyber-frost-35b|deepseek-v41|mistral-5-nano> <choice> <window>
 <window> is the served context window in tokens (1010000 or 262144, empty if
 unknown): it sets the "(local, 1M|262K)" suffix on the served entry's name.
 
@@ -93,7 +93,8 @@ LABEL = {"stock": "Qwen3.8-27B NVFP4 + DFlash2",
          "cyber-frost-35b": "Cyber-Frost 35B FP8 + DFlash2 (TensorFold)",
          # DeepSeek's V4.1-Flash-1214 in Baekpica's VQ-GGUF pack, a lane of its own on ds4-dfm-rs, in beta, named by its
          # pack as the cockpit names it.
-         "deepseek-v41": "DeepSeek V4.1 Flash 1214 VQ-GGUF (beta)"}
+         "deepseek-v41": "DeepSeek V4.1 Flash 1214 VQ-GGUF (beta)",
+         "mistral-5-nano": "Mistral 5 Nano (preview)"}
 
 
 def label_for(choice: str, window: str) -> str | None:
@@ -141,7 +142,8 @@ def point(path: str, lane: str, choice: str, window: str, name_only: bool) -> No
             "qwen4-35b": "qwen4-35b/qwen4-35b-a3b",
             "qwen4-35b-fp8": "qwen4-35b-fp8/qwen4-35b-a3b-fp8",
             "cyber-frost-35b": "cyber-frost-35b/cyber-frost-35b-fp8",
-            "deepseek-v41": "deepseek-v41/deepseek-v4.1-flash"}.get(lane, "qwen38/qwen3.8-27b")
+            "deepseek-v41": "deepseek-v41/deepseek-v4.1-flash",
+            "mistral-5-nano": "mistral-5-nano/mistral-5-nano"}.get(lane, "qwen38/qwen3.8-27b")
     prov, mid = want.split("/")
     try:
         text = ocm.read(path)

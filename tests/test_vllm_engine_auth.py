@@ -56,6 +56,29 @@ class TheEngineAsksTheKeyEverywhere(unittest.TestCase):
         status = next((m["status"] for m in fake.sent if m["type"] == "http.response.start"), None)
         return fake, status
 
+    def test_nano_probe_does_not_authorize_or_expose_other_routes(self):
+        def probe(env="1", addr="127.0.0.1", path="/v1/models", method="GET", challenges=(b"a" * 64,)):
+            fake = Fake()
+            with unittest.mock.patch.dict("os.environ", {"QWEN38_NANO_WARMUP": env}):
+                mw = auth.RequireKey(fake.app)
+            scope = {"type": "http", "path": path, "method": method, "client": (addr, 30000),
+                     "headers": [(b"x-alzeo-warmup", item) for item in challenges]}
+            asyncio.run(mw(scope, None, fake.send))
+            self.assertEqual(fake.reached, [])
+            self.assertEqual(fake.sent[0]["status"], 401)
+            return dict(fake.sent[0]["headers"]).get(b"x-alzeo-proof")
+        first = probe()
+        self.assertEqual(len(first), 64)
+        self.assertNotEqual(probe(challenges=(b"b" * 64,)), first)
+        self.assertIsNone(probe(env=""))
+        self.assertIsNone(probe(addr="192.0.2.1"))
+        self.assertIsNone(probe(path="/tokenize"))
+        self.assertIsNone(probe(method="POST"))
+        for values in ((), (b"",), (b"g" * 64,), (b"c" * 65,), (b"a" * 64, b"a" * 64)):
+            self.assertIsNone(probe(challenges=values))
+        _, status = self.call("/v1/models", f"Bearer {first.decode()}", method="GET")
+        self.assertEqual(status, 401)
+
     def test_invocations_without_the_key_is_refused(self):
         fake, status = self.call("/invocations")
         self.assertEqual(status, 401)

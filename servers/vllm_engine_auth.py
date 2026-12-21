@@ -15,6 +15,7 @@ compares it, sha256 digests in constant time. Pure ASGI, like vLLM's own middlew
 streamed answer and a client's disconnect pass through untouched.
 """
 import hashlib
+import hmac
 import json
 import os
 import secrets
@@ -34,7 +35,20 @@ def _key_digest(path):
 class RequireKey:
     def __init__(self, app):
         self.app = app
+        self.nano = os.environ.get("QWEN38_NANO_WARMUP") == "1"
         self.digest = _key_digest(os.environ.get("QWEN38_KEY_FILE", "/out/api-key"))
+
+    def warm_proof(self, scope, path):
+        # A Nano client probes the loopback listener without sending its key.
+        # This is still a 401. Never admit a request using a challenge or proof.
+        if (not self.nano or scope.get("method") != "GET" or path != "/v1/models"
+                or (scope.get("client") or (None,))[0] not in ("127.0.0.1", "::1")):
+            return []
+        values = [v for k, v in scope.get("headers", []) if k.lower() == b"x-alzeo-warmup"]
+        if len(values) != 1 or len(values[0]) != 64 or not all(c in b"0123456789abcdef" for c in values[0]):
+            return []
+        mac = hmac.new(self.digest, b"alzeo/nano/warmup/v1/" + values[0], "sha256")
+        return [(b"x-alzeo-proof", mac.hexdigest().encode("ascii"))]
 
     def authorized(self, scope):
         for name, value in scope.get("headers") or ():
@@ -60,5 +74,6 @@ class RequireKey:
         body = json.dumps({"error": "Unauthorized"}).encode()
         await send({"type": "http.response.start", "status": 401,
                     "headers": [(b"content-type", b"application/json"),
-                                (b"content-length", str(len(body)).encode())]})
+                                (b"content-length", str(len(body)).encode()),
+                                *self.warm_proof(scope, path)]})
         await send({"type": "http.response.body", "body": body})

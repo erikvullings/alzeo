@@ -1,0 +1,176 @@
+#!/usr/bin/env python3
+"""Collect a first-turn request inside nano-warmup.py's disposable offline namespace."""
+
+import json
+import os
+import socket
+import subprocess
+import sys
+import threading
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+if (
+    socket.if_nameindex() != [(1, "lo")]
+    or os.environ.get("HOME") not in ("/home/first", "/home/second")
+    or Path.cwd() != Path("/work")
+):
+    raise RuntimeError("expected isolated namespace")
+case = sys.argv[1]
+suffix = sys.argv[2]
+if case not in ("opencode", "claude") or suffix not in ("first", "second"):
+    raise SystemExit(2)
+marker = "ORANGE sample" if suffix == "first" else "VIOLET sample"
+model = "mistral-5-nano"
+received = []
+event = threading.Event()
+
+
+class Capture(BaseHTTPRequestHandler):
+    def log_message(self, *a):
+        pass
+
+    def reply(self, code, body):
+        b = json.dumps(body).encode()
+        self.send_response(code)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(b)))
+        self.end_headers()
+        self.wfile.write(b)
+
+    def do_GET(self):
+        if self.path.startswith("/v1/models"):
+            self.reply(
+                200,
+                {
+                    "object": "list",
+                    "data": [
+                        {"object": "model", "id": model, "max_model_len": 1048576}
+                    ],
+                },
+            )
+        else:
+            self.reply(404, {})
+
+    def do_POST(self):
+        n = int(self.headers.get("Content-Length", 0))
+        data = self.rfile.read(n) if 0 < n < 4000000 else b"{}"
+        try:
+            obj = json.loads(data)
+        except (json.JSONDecodeError, UnicodeDecodeError):
+            self.reply(400, {})
+            return
+        if not isinstance(obj, dict):
+            self.reply(400, {})
+            return
+        if (
+            self.path.startswith(("/v1/chat/completions", "/v1/messages"))
+            and "/count_tokens" not in self.path
+        ):
+            received.append((self.path, obj))
+            if marker in data.decode() and obj.get("tools"):
+                event.set()
+                time.sleep(2)
+            else:
+                self.reply(400, {"error": {"message": "probe"}})
+        else:
+            self.reply(200, {"input_tokens": 10})
+
+
+with ThreadingHTTPServer(("127.0.0.1", 0), Capture) as server:
+    base = f"http://127.0.0.1:{server.server_port}"
+    conf = Path.home() / ".config/qwen38"
+    conf.mkdir(parents=True)
+    (conf / "api-key").write_text("only-a-probe\n")
+    provider = {
+        "npm": "@ai-sdk/openai-compatible",
+        "name": "Mistral 5 Nano (DGX Spark)",
+        "options": {"baseURL": base + "/v1", "apiKey": "only-a-probe"},
+        "models": {
+            model: {
+                "name": "Mistral 5 Nano",
+                "limit": {"context": 1038000, "input": 1037000, "output": 64000},
+                "variants": {
+                    level: {"reasoning_effort": level}
+                    for level in ("high", "low", "max")
+                },
+                "attachment": True,
+                "modalities": {"input": ["text", "image"], "output": ["text"]},
+                "tool_call": True,
+            }
+        },
+    }
+    settings = {
+        "model": model + "/" + model,
+        "provider": {model: provider},
+        "enabled_providers": [model],
+    }
+    config = conf / "opencode.json"
+    config.write_text(json.dumps(settings))
+    os.environ.update(
+        CLAUDE_LOCAL_URL=base,
+        OPENCODE_CONFIG=str(config),
+        OPENCODE_DISABLE_SHARE="1",
+        OPENCODE_DISABLE_PROJECT_CONFIG="true",
+        OPENCODE_DISABLE_CLAUDE_CODE="true",
+        OPENCODE_DISABLE_EXTERNAL_SKILLS="true",
+        OPENCODE_DISABLE_CLAUDE_CODE_PROMPT="true",
+        NO_PROXY="*",
+        no_proxy="*",
+        TERM="dumb",
+        NO_COLOR="1",
+    )
+    cwd = Path("/work") / suffix
+    if sys.argv[3:] == ["--project"]:
+        # Only a directory name and a text file in the disposable mount namespace.
+        project = json.load(sys.stdin)
+        cwd = Path(project["directory"])
+        if not cwd.is_absolute() or ".." in cwd.parts or cwd.exists():
+            raise SystemExit(2)
+        cwd.mkdir(parents=True)
+        # This folder is new, offline and empty. Allow the top-level AGENTS.md
+        # only in this namespace. No host configuration or plugins are mounted.
+        os.environ["OPENCODE_DISABLE_PROJECT_CONFIG"] = "false"
+        if project["text"]:
+            name = "AGENTS.md" if case == "opencode" else "CLAUDE.md"
+            (cwd / name).write_text(project["text"])
+    elif sys.argv[3:]:
+        raise SystemExit(2)
+    else:
+        cwd.mkdir()
+    cmd = (
+        ["opencode", "run", "-m", settings["model"], marker]
+        if case == "opencode"
+        else ["python3", "-IB", "/opt/claude-local.py", "-p", marker]
+    )
+    t = threading.Thread(target=server.serve_forever, daemon=True)
+    t.start()
+    start = time.monotonic()
+    with open(os.devnull, "wb") as f:
+        proc = subprocess.Popen(
+            cmd, cwd=cwd, stdin=subprocess.DEVNULL, stderr=f, stdout=f
+        )
+        while (
+            time.monotonic() - start < 27
+            and proc.poll() is None
+            and not event.wait(0.1)
+        ):
+            pass
+        if proc.poll() is None:
+            proc.terminate()
+            try:
+                proc.wait(timeout=2)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+                proc.wait()
+    server.shutdown()
+    if not event.is_set():
+        raise SystemExit(1)
+    data = max(
+        [d for p, d in received if marker in json.dumps(d) and d.get("tools")],
+        key=lambda d: len(d["tools"]),
+    )
+    # Only the synthetic template, tools and reasoning setting. Exclude client metadata.
+    keys = ("messages", "system", "tools", "reasoning_effort", "output_config")
+    json.dump({k: data[k] for k in keys if k in data}, sys.stdout, ensure_ascii=False)

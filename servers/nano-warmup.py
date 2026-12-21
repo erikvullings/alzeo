@@ -1,0 +1,378 @@
+#!/usr/bin/env python3
+"""Warm the common part of two isolated first turns. No history. Projects require explicit opt-in."""
+
+import argparse
+import hashlib
+import hmac
+import http.client
+import json
+import os
+import secrets
+import shutil
+import stat
+import subprocess
+import time
+from pathlib import Path
+
+MODEL = "mistral-5-nano"
+ROOT = Path(__file__).resolve().parent
+LIMIT = 32768
+
+
+def executable(client):
+    home = Path.home()
+    for candidate in (
+        home / ".opencode/bin" / client,
+        home / ".local/bin" / client,
+        shutil.which(client),
+    ):
+        if candidate and os.access(candidate, os.X_OK):
+            path = Path(candidate).resolve()
+            if path.is_file():
+                with path.open("rb") as stream:
+                    if stream.read(4) == b"\x7fELF":
+                        return path
+    return None
+
+
+def project_input(client, directory):
+    """Explicit, one-shot opt-in. Read only the client's top-level instructions."""
+    if directory is None:
+        return None
+    if client not in ("opencode", "claude"):
+        raise ValueError("unknown client")
+    root = Path(directory).resolve(strict=True)
+    if (
+        len(root.parts) < 3
+        or root.parts[1]
+        not in {"home", "mnt", "media", "tmp", "work", "workspace", "srv"}
+        or root == Path.home()
+    ):
+        raise ValueError("choose a project folder, not the home or a system directory")
+    name = "AGENTS.md" if client == "opencode" else "CLAUDE.md"
+    fd = os.open(root, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        try:
+            src = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=fd)
+        except FileNotFoundError:
+            text = ""
+        else:
+            with os.fdopen(src, "rb") as f:
+                st = os.fstat(f.fileno())
+                if (
+                    not stat.S_ISREG(st.st_mode)
+                    or st.st_nlink != 1
+                    or st.st_size > 131072
+                ):
+                    raise ValueError("unsafe or oversized instruction file")
+                text = f.read(131073)
+            if len(text) > 131072:
+                raise ValueError("oversized instruction file")
+            text = text.decode("utf-8")
+    finally:
+        os.close(fd)
+    return json.dumps({"directory": str(root), "text": text}).encode("utf-8")
+
+
+def collect(client, variant, root=ROOT, *, scope=None):
+    if client not in ("opencode", "claude") or variant not in ("first", "second"):
+        raise ValueError("unsupported capture")
+    binary = executable(client)
+    if not binary or not Path("/usr/bin/bwrap").is_file():
+        return None
+    home = "/home/" + variant
+    # Deliberately omit the host home, working tree, credentials, proxy and network.
+    argv = [
+        "/usr/bin/bwrap",
+        "--unshare-all",
+        "--unshare-user",
+        "--disable-userns",
+        "--new-session",
+        "--die-with-parent",
+        "--clearenv",
+        "--ro-bind",
+        "/usr",
+        "/usr",
+        "--symlink",
+        "usr/bin",
+        "/bin",
+        "--symlink",
+        "usr/lib",
+        "/lib",
+        "--proc",
+        "/proc",
+        "--dev",
+        "/dev",
+        "--tmpfs",
+        "/tmp",
+        "--dir",
+        "/etc",
+        "--ro-bind",
+        "/etc/ld.so.cache",
+        "/etc/ld.so.cache",
+        "--dir",
+        "/home",
+        "--dir",
+        home,
+        "--dir",
+        "/work",
+        "--chdir",
+        "/work",
+        "--dir",
+        "/opt",
+        "--dir",
+        "/opt/bin",
+        "--ro-bind",
+        str(binary),
+        "/opt/bin/" + client,
+        "--ro-bind",
+        str(root / "nano-prefix.py"),
+        "/opt/probe.py",
+    ]
+    if client == "claude":
+        argv.extend(
+            ("--ro-bind", str(root / "nano-claude-local.py"), "/opt/claude-local.py")
+        )
+    for name, value in {
+        "HOME": home,
+        "USER": variant,
+        "LANG": "C.UTF-8",
+        "PATH": "/opt/bin:/usr/bin:/bin",
+        "DISABLE_AUTOUPDATER": "1",
+        "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
+        "OPENCODE_DISABLE_AUTOUPDATE": "true",
+        "OPENCODE_DISABLE_MODELS_FETCH": "true",
+        "OPENCODE_DISABLE_DEFAULT_PLUGINS": "true",
+        "OPENCODE_DISABLE_LSP_DOWNLOAD": "true",
+    }.items():
+        argv.extend(("--setenv", name, value))
+    argv.extend(("/usr/bin/python3", "-IB", "/opt/probe.py", client, variant))
+    if scope is not None:
+        argv.append("--project")
+    probe = subprocess.run(
+        argv,
+        input=scope,
+        stdin=None if scope is not None else subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        stdout=subprocess.PIPE,
+        env={"PATH": "/usr/bin:/bin"},
+        timeout=34,
+        check=True,
+    )
+    if len(probe.stdout) > 4000000:
+        raise ValueError("client request too large")
+    return json.loads(probe.stdout)
+
+
+def texts(blocks):
+    if isinstance(blocks, str):
+        blocks = [{"type": "text", "text": blocks}]
+    return "".join(
+        b["text"]
+        for b in blocks
+        if b.get("type") == "text"
+        and not b["text"].startswith("x-anthropic-billing-header")
+    )
+
+
+def template(client, body):
+    """Match Mistral's system-first rendering, keeping only the opening context."""
+    messages = body["messages"]
+    if client == "opencode":
+        system = "".join(texts(m["content"]) for m in messages if m["role"] == "system")
+        tools = body["tools"]
+        effort = body.get("reasoning_effort", "high")
+    else:
+        system = texts(body.get("system", [])) + "".join(
+            texts(m["content"]) for m in messages if m["role"] == "system"
+        )
+        tools = []
+        for tool in body["tools"]:
+            fn = {
+                "name": tool["name"],
+                "description": tool.get("description", ""),
+                "parameters": tool["input_schema"],
+            }
+            for k in ("strict", "defer_loading"):
+                if k in tool:
+                    fn[k] = tool[k]
+            tools.append({"type": "function", "function": fn})
+        effort = body.get("output_config", {}).get("effort", "high")
+    if not system or not tools:
+        raise ValueError("no system prompt or tools")
+    user = next(texts(m["content"]) for m in messages if m["role"] == "user")
+    return {
+        "model": MODEL,
+        "messages": [
+            {"role": "system", "content": system},
+            {"role": "user", "content": user},
+        ],
+        "tools": tools,
+        "reasoning_effort": effort,
+    }
+
+
+def common(a, b):
+    if not (isinstance(a, list) and isinstance(b, list)) or a == b:
+        return []
+    i = 0
+    for x, y in zip(a, b):
+        if (
+            i >= LIMIT
+            or x != y
+            or type(x) is not int
+            or type(y) is not int
+            or not 0 <= x < 262144
+        ):
+            break
+        i += 1
+    return a[:i]
+
+
+class Local:
+    def __init__(self, port, key):
+        if not 1 <= port <= 65535 or not key or "\n" in key or "\r" in key:
+            raise ValueError("invalid loopback endpoint")
+        self.port = port
+        self.key = key
+
+    def verify_listener(self, conn):
+        # The port may already belong to an unrelated service when the unit
+        # starts. Authenticate the listener on this socket before sending a
+        # bearer token or any optional project data. Never follow a redirect.
+        nonce = secrets.token_hex(32)
+        conn.request("GET", "/v1/models", headers={"X-Alzeo-Warmup": nonce})
+        res = conn.getresponse()
+        proof = res.getheader("X-Alzeo-Proof", "")
+        digest = hashlib.sha256(self.key.encode("utf-8")).digest()
+        expected = hmac.new(digest, b"alzeo/nano/warmup/v1/" + nonce.encode("ascii"), "sha256")
+        if (
+            res.status != 401
+            or not proof.isascii()
+            or not hmac.compare_digest(proof, expected.hexdigest())
+            or len(res.read(4097)) > 4096
+            or conn.sock is None
+        ):
+            raise RuntimeError("local Nano listener unverified")
+        # A reconnect could reach a different process after a stop or switch.
+        conn.auto_open = 0
+
+    def request(self, path, payload=None, timeout=30):
+        conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=timeout)
+        try:
+            self.verify_listener(conn)
+            headers = {
+                "Authorization": "Bearer " + self.key,
+                "Content-Type": "application/json",
+            }
+            data = (
+                json.dumps(payload, allow_nan=False).encode()
+                if payload is not None
+                else None
+            )
+            conn.request("POST" if data else "GET", path, body=data, headers=headers)
+            res = conn.getresponse()
+            raw = res.read(4194305)
+            if res.status != 200 or len(raw) > 4194304:
+                raise RuntimeError("local request refused")
+            return json.loads(raw)
+        finally:
+            conn.close()
+
+    def ready(self):
+        try:
+            rows = self.request("/v1/models", timeout=3)["data"]
+            return bool(rows) and rows[0]["id"] == MODEL
+        except (
+            OSError,
+            ValueError,
+            RuntimeError,
+            KeyError,
+            TypeError,
+            http.client.HTTPException,
+        ):
+            return False
+
+    def warm(self, client, pair):
+        ids = common(
+            *(self.request("/tokenize", template(client, x))["tokens"] for x in pair)
+        )
+        if not ids:
+            return 0
+        data = {
+            "model": MODEL,
+            "prompt": ids,
+            # A single output exercises prefill only. Warm the first MTP3
+            # decode steps as well, using only the captured common prefix.
+            "max_tokens": 8,
+            "temperature": 1.0,
+            "top_p": 1.0,
+            "min_p": 0.005,
+            "seed": 14731,
+            "stream": False,
+        }
+        used = self.request("/v1/completions", data, timeout=90)["usage"][
+            "prompt_tokens"
+        ]
+        if used != len(ids):
+            raise RuntimeError("prefix width mismatch")
+        return used
+
+
+def main(port, project=None):
+    started = time.monotonic()
+    samples = {}
+    failures = (
+        OSError,
+        ValueError,
+        RuntimeError,
+        KeyError,
+        TypeError,
+        StopIteration,
+        subprocess.SubprocessError,
+        http.client.HTTPException,
+    )
+    for client in ("opencode", "claude"):
+        try:
+            scope = project_input(client, project)
+            first = collect(client, "first", scope=scope)
+            if first:
+                second = collect(client, "second", scope=scope)
+                if second:
+                    samples[client] = (first, second)
+        except failures:
+            print("Nano isolated capture unavailable for", client, flush=True)
+    if not samples:
+        print("Nano warmup skipped. Isolated local clients unavailable.", flush=True)
+        return
+    key = (ROOT / "api-key").read_text().splitlines()[0].strip()
+    local = Local(port, key)
+    while time.monotonic() - started < 3500:
+        if local.ready():
+            break
+        time.sleep(2)
+    else:
+        print("Nano warmup timed out waiting for the server.", flush=True)
+        return
+    for client, pair in samples.items():
+        try:
+            before = time.monotonic()
+            count = local.warm(client, pair)
+            print(
+                f"Nano {client} common prefix {count} tokens in {time.monotonic() - before:.2f} s",
+                flush=True,
+            )
+        except failures:
+            print("Nano warmup unavailable for", client, flush=True)
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("port", type=int, help="Local Nano engine port")
+    parser.add_argument(
+        "--project",
+        type=Path,
+        help="Warm this path once using its root AGENTS.md and CLAUDE.md. Never reads history or settings.",
+    )
+    args = parser.parse_args()
+    main(args.port, args.project)

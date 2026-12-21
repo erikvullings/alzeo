@@ -444,6 +444,21 @@
   "indexes": {},
   "rev": "bd7a934213c47a9e7ef69eef36bb3325f47fd1f1"
  },
+ "mistralai/NemoChonk-Nano-95B-A7B-Preview": {
+  "files": [
+   "LICENSE.md",
+   "consolidated-{00001..00004}-of-00004.safetensors",
+   "consolidated.safetensors.index.json",
+   "params.json",
+   "tekken.json"
+  ],
+  "indexes": {
+   "consolidated.safetensors.index.json": [
+    "consolidated-{00001..00004}-of-00004.safetensors"
+   ]
+  },
+  "rev": "8b1fcd46eae2d962c3ccdab0d1dc929990ac2a07"
+ },
  "nvidia/NVIDIA-Nemotron-3.5-Bolt-74B-A9B-24GB": {
   "files": [
    "config.json",

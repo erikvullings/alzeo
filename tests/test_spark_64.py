@@ -27,7 +27,8 @@ SIDE = {"install-image.sh": "image", "install-video.sh": "video", "install-kolib
         "install-image-h3.sh": "image-h3", "install-transcribe.sh": "transcribe", "install-lfm25.sh": "lfm25",
         "install-lfm3.sh": "lfm3", "install-inkling.sh": "inkling", "install-qwen4-35b.sh": "qwen4-35b",
         "install-qwen4-35b-fp8.sh": "qwen4-35b-fp8", "install-cyber-frost-35b.sh": "cyber-frost-35b",
-        "install-deepseek-v41.sh": "deepseek-v41", "install-embeddings.sh": "embeddings",
+        "install-deepseek-v41.sh": "deepseek-v41", "install-mistral-5-nano.sh": "mistral-5-nano",
+        "install-embeddings.sh": "embeddings",
         "install-clipstral.sh": "clipstral", "install-ocr.sh": "ocr"}
 SOURCE = '. "$HERE/lanes/lanes.sh"\n'
 
@@ -560,7 +561,7 @@ class TheRunSaysIt(unittest.TestCase):
         script = wall.walled("prepare-lane.sh", at=PREPARE_SIDE, units=units)
         for lane in ("image", "video", "kolibri", "nemotron-super", "flash-local", "ornith-122b", "flash-unsloth", "image-h3",
                      "transcribe", "lfm25", "lfm3", "inkling", "qwen4-35b", "qwen4-35b-fp8", "cyber-frost-35b", "deepseek-v41",
-                     "embeddings", "clipstral", "ocr"):
+                     "mistral-5-nano", "embeddings", "clipstral", "ocr"):
             with self.subTest(lane):
                 env, record = wall.fenced_env(QWEN38_MEMORY_CLASS="64")
                 r = subprocess.run(["bash", script, lane], capture_output=True, text=True, timeout=60, env=env)

@@ -1,0 +1,51 @@
+[Unit]
+Description=Mistral 5 Nano on GB10 (Alzeo, Mistral vLLM), OpenAI+Anthropic API :__PORT__
+Wants=network-online.target
+Requires=docker.service
+Conflicts=qwen38-sglang.service qwen38-flash.service qwen38-image.service qwen38-video.service qwen38-kolibri.service qwen38-nemotron.service qwen38-nemotron-super.service qwen38-flash-local.service qwen38-flash-unsloth.service qwen38-image-h3.service qwen38-transcribe.service qwen38-lfm25.service qwen38-lfm3.service qwen38-inkling.service qwen38-qwen4-35b.service qwen38-qwen4-35b-fp8.service qwen38-cyber-frost-35b.service qwen38-deepseek-v41.service qwen38-ornith-122b.service
+After=network-online.target docker.service qwen38-sglang.service qwen38-flash.service qwen38-image.service qwen38-video.service qwen38-kolibri.service qwen38-nemotron.service qwen38-nemotron-super.service qwen38-flash-local.service qwen38-flash-unsloth.service qwen38-image-h3.service qwen38-transcribe.service qwen38-lfm25.service qwen38-lfm3.service qwen38-inkling.service qwen38-qwen4-35b.service qwen38-qwen4-35b-fp8.service qwen38-cyber-frost-35b.service qwen38-deepseek-v41.service qwen38-ornith-122b.service
+
+[Service]
+Type=simple
+User=__USER__
+Group=__GROUP__
+Environment=HF_HOME=__HF_CACHE__
+Environment=ALZ_NANO_DRAFT_STEPS=3
+RuntimeDirectory=qwen38-mistral-5-nano
+RuntimeDirectoryMode=0700
+ExecStartPre=-/usr/bin/docker rm -f qwen38-mistral-5-nano
+ExecStartPre=/bin/bash __HOME__/.config/qwen38/engine-preflight.sh qwen38-mistral-5-nano.service
+# Warmup uses the loopback interface. It ends with this unit and never holds the proxy at startup.
+ExecStart=/bin/bash -c '/usr/bin/python3 -IB __HOME__/.config/qwen38/nano-warmup.py __PORT__ & \
+  /usr/bin/docker run --rm --name qwen38-mistral-5-nano --gpus all \
+  --memory __MEMORY__g --memory-swap __MEMORY__g --shm-size 16g --network host --ipc=host \
+  --ulimit memlock=-1 --ulimit stack=67108864 \
+  -e HF_HUB_OFFLINE=1 -e VLLM_NO_USAGE_STATS=1 -e DO_NOT_TRACK=1 \
+  -e QWEN38_NANO_WARMUP=1 -e ALZ_NANO_DRAFT_STEPS -e PYTHONDONTWRITEBYTECODE=1 -e PYTHONPATH=/opt/qwen38-auth -e QWEN38_KEY_FILE=/out/api-key \
+  -e CUDA_CACHE_PATH=/root/.cache/nv-jit -e CUDA_CACHE_MAXSIZE=4294967296 \
+  -e HUMMING_CACHE_DIR=/root/.cache/humming -e TRITON_CACHE_DIR=/root/.cache/triton \
+  --mount type=bind,source=__HOME__/.config/qwen38/api-key,target=/out/api-key,readonly \
+  -v __HOME__/.config/qwen38/vllm-auth:/opt/qwen38-auth:ro \
+  -v __HOME__/.config/qwen38/mistral-5-nano-cache:/root/.cache \
+  --mount type=bind,source=__HF_CACHE__/hub/models--mistralai--NemoChonk-Nano-95B-A7B-Preview,target=/checkpoint,readonly \
+  __IMAGE__ /checkpoint/snapshots/__REV__ --revision __REV__ \
+    --served-model-name mistral-5-nano --tokenizer-mode mistral --config-format mistral --load-format mistral \
+    --reasoning-parser mistral --tool-call-parser mistral --enable-auto-tool-choice --enable-prompt-tokens-details \
+    --anthropic-disabled-thinking-effort low \
+    --override-generation-config.temperature=1.0 --override-generation-config.top_p=1.0 --override-generation-config.min_p=0.005 \
+    --prefix-match-unit 64 --enable-mamba-shared-prefix-checkpoint \
+    --max-model-len __MAXLEN__ --gpu-memory-utilization __GMU__ --max-num-seqs __SEQS__ \
+    --max-num-batched-tokens 8192 --mm-encoder-attn-backend TORCH_SDPA \
+    --linear-backend b12x --moe-backend humming --kv-cache-dtype fp8_ds_mla \
+    --allowed-media-domains media.invalid --middleware vllm_engine_auth.RequireKey \
+    --host __ENGINE_BIND__ --port __PORT__ \
+  || { rc=$$?; [ -e "$$RUNTIME_DIRECTORY/stopping" ] && exit 143; exit $$rc; }'
+ExecStop=-/bin/bash -c 'touch "$$RUNTIME_DIRECTORY/stopping"'
+ExecStop=-/usr/bin/docker stop -t 20 qwen38-mistral-5-nano
+Restart=always
+RestartPreventExitStatus=78
+SuccessExitStatus=137 143
+RestartSec=15
+
+[Install]
+WantedBy=multi-user.target

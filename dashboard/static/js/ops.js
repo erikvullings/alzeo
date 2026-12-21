@@ -86,7 +86,7 @@ on('decode', d => {
 // test holds to the lanes whose installer stands on vllm-lane.sh, by its name; their names are the
 // cockpit's: a copy of them said "Nemotron" where every other view says "Nemotron Bolt" (found in
 // review, 2026-10-20).
-const VLLM_UNITS = [KOLIBRI_UNIT, NEMOTRON_UNIT, NEMOTRON_SUPER_UNIT, FLASH_LOCAL_UNIT, ORNITH_UNIT, LFM3_UNIT];
+const VLLM_UNITS = [KOLIBRI_UNIT, NEMOTRON_UNIT, NEMOTRON_SUPER_UNIT, FLASH_LOCAL_UNIT, ORNITH_UNIT, LFM3_UNIT, MISTRAL_5_NANO_UNIT];
 const VLLM_LANE_NAME = Object.fromEntries(VLLM_UNITS.map(u => [u, LANE_NAME[u]]));
 on('metrics', d => {
   if (!d.lane){
@@ -958,7 +958,8 @@ function defaultLogSource(){
     : u === TRANSCRIBE_UNIT ? 'qwen38-transcribe'
     : u === LFM25_UNIT ? 'qwen38-lfm25' : u === LFM3_UNIT ? 'qwen38-lfm3' : u === INKLING_UNIT ? 'qwen38-inkling'
     : u === QWEN4_35B_UNIT ? 'qwen38-qwen4-35b' : u === QWEN4_35B_FP8_UNIT ? 'qwen38-qwen4-35b-fp8'
-    : u === CYBER_FROST_35B_UNIT ? 'qwen38-cyber-frost-35b' : u === DEEPSEEK_V41_UNIT ? 'qwen38-deepseek-v41'
+    : u === CYBER_FROST_35B_UNIT ? 'qwen38-cyber-frost-35b' : u === MISTRAL_5_NANO_UNIT ? 'qwen38-mistral-5-nano'
+    : u === DEEPSEEK_V41_UNIT ? 'qwen38-deepseek-v41'
     : BESIDE_UNITS.has(u) ? u.replace(/\.service$/, '') : 'qwen38-sglang';
 }
 let logPicked = false;     // the source was picked with the lanes' states in hand

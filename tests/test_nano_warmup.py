@@ -1,0 +1,223 @@
+"""Exercise Nano warmup without a GPU, a user profile or installed clients."""
+
+import importlib.util
+import json
+import os
+import subprocess
+import tempfile
+import threading
+import unittest
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from unittest.mock import patch
+
+SRC = Path(__file__).resolve().parents[1] / "servers/nano-warmup.py"
+SPEC = importlib.util.spec_from_file_location("warm", SRC)
+warm = importlib.util.module_from_spec(SPEC)
+SPEC.loader.exec_module(warm)
+
+
+def request(text):
+    return {
+        "messages": [
+            {"role": "system", "content": "common"},
+            {"role": "user", "content": text},
+        ],
+        "tools": [{"type": "function", "function": {"name": "ask"}}],
+    }
+
+
+class Prefix(unittest.TestCase):
+    def test_only_shared_tokens_are_sent_to_the_generator(self):
+        pair = [request("orange"), request("violet")]
+        server = warm.Local(30040, "local")
+        answers = [
+            {"tokens": [1, 2, 3, 7, 9]},
+            {"tokens": [1, 2, 3, 8, 9]},
+            {"usage": {"prompt_tokens": 3}},
+        ]
+        with patch.object(server, "request", side_effect=answers) as call:
+            self.assertEqual(server.warm("opencode", pair), 3)
+        self.assertEqual(
+            [x.args[0] for x in call.call_args_list],
+            ["/tokenize", "/tokenize", "/v1/completions"],
+        )
+        body = call.call_args.args[1]
+        self.assertEqual(body["prompt"], [1, 2, 3])
+        self.assertEqual(body["max_tokens"], 8)
+        self.assertEqual(body["temperature"], 1.0)
+        self.assertEqual(body["min_p"], 0.005)
+        self.assertEqual(body["top_p"], 1.0)
+        self.assertFalse(body["stream"])
+        self.assertNotIn("orange", str(body))
+        self.assertNotIn("violet", str(body))
+
+    def test_never_warm_identical_captures_or_out_of_range_ids(self):
+        self.assertEqual(warm.common([1, 2], [1, 2]), [])
+        self.assertEqual(warm.common([True, 1], [1, 2]), [])
+        self.assertEqual(warm.common([-1, 1], [-1, 2]), [])
+        self.assertEqual(warm.common([262144, 1], [262144, 2]), [])
+        self.assertEqual(warm.common([0, 2, 3], [0, 4]), [0])
+        x = [9] * (warm.LIMIT + 1)
+        self.assertEqual(len(warm.common(x + [1], x + [2])), warm.LIMIT)
+
+    def test_claude_system_and_tool_conversion(self):
+        body = {
+            "system": [
+                {"type": "text", "text": "x-anthropic-billing-header: hidden"},
+                {"type": "text", "text": "first"},
+            ],
+            "tools": [{"name": "read", "input_schema": {"type": "object"}}],
+            "messages": [
+                {"role": "user", "content": "ask"},
+                {"role": "system", "content": "second"},
+            ],
+            "output_config": {"effort": "max"},
+        }
+        result = warm.template("claude", body)
+        self.assertEqual(result["messages"][0]["content"], "firstsecond")
+        self.assertEqual(result["reasoning_effort"], "max")
+        self.assertEqual(
+            result["tools"][0]["function"]["parameters"], {"type": "object"}
+        )
+        self.assertNotIn("hidden", str(result))
+
+    def test_default_captures_have_no_host_state(self):
+        fake = subprocess.CompletedProcess([], 0, b'{"ok":1}')
+        with (
+            patch.object(warm, "executable", return_value=Path("/bin/mock")),
+            patch.object(Path, "is_file", return_value=True),
+            patch.object(subprocess, "run", return_value=fake) as run,
+        ):
+            self.assertEqual(warm.collect("claude", "first"), {"ok": 1})
+        argv = run.call_args.args[0]
+        self.assertIn("--unshare-all", argv)
+        self.assertIn("--clearenv", argv)
+        self.assertIn("--disable-userns", argv)
+        self.assertNotIn("--share-net", argv)
+        self.assertNotIn("--project", argv)
+        self.assertNotIn("--bind", argv)
+        self.assertIsNone(run.call_args.kwargs["input"])
+        self.assertEqual(run.call_args.kwargs["stdin"], subprocess.DEVNULL)
+        self.assertEqual(set(run.call_args.kwargs["env"]), {"PATH"})
+        self.assertIsNone(warm.project_input("opencode", None))
+
+    def test_project_option_passes_only_the_document_for_this_client(self):
+        with tempfile.TemporaryDirectory(dir="/tmp") as directory:
+            p = Path(directory)
+            (p / "AGENTS.md").write_text("one")
+            (p / "CLAUDE.md").write_text("two")
+            (p / ".env").write_text("irrelevant")
+            for client, expected in [("opencode", "one"), ("claude", "two")]:
+                data = warm.project_input(client, p)
+                self.assertEqual(
+                    json.loads(data), {"directory": str(p.resolve()), "text": expected}
+                )
+                fake = subprocess.CompletedProcess([], 0, b"{}")
+                with (
+                    patch.object(warm, "executable", return_value=Path("/bin/mock")),
+                    patch.object(Path, "is_file", return_value=True),
+                    patch.object(subprocess, "run", return_value=fake) as run,
+                ):
+                    warm.collect(client, "first", scope=data)
+                self.assertNotIn(directory, run.call_args.args[0])
+                self.assertEqual(run.call_args.kwargs["input"], data)
+                self.assertIn("--project", run.call_args.args[0])
+
+    def test_project_option_rejects_links_devices_and_oversized_files(self):
+        with tempfile.TemporaryDirectory(dir="/tmp") as directory:
+            p = Path(directory)
+            f = p / "AGENTS.md"
+            original = p / "other"
+            original.write_text("not instructions")
+            for make in [
+                lambda: f.symlink_to(original),
+                lambda: f.hardlink_to(original),
+                lambda: os.mkfifo(f),
+                lambda: f.write_bytes(b"a" * 131073),
+            ]:
+                make()
+                with self.assertRaises((ValueError, OSError)):
+                    warm.project_input("opencode", p)
+                f.unlink()
+        with self.assertRaises(ValueError):
+            warm.project_input("opencode", Path.home())
+        with self.assertRaises(ValueError):
+            warm.project_input("claude", Path("/etc"))
+
+    def test_no_keys_are_sent_to_unverified_ports(self):
+        for status, proof in ((200, ""), (307, ""), (401, ""), (401, "a" * 64), (401, "ä")):
+            with self.subTest(status=status, proof=proof), patch.object(warm.http.client, "HTTPConnection") as start:
+                conn = start.return_value
+                response = conn.getresponse.return_value
+                response.status = status
+                response.getheader.return_value = proof
+                client = warm.Local(30040, "dummy-bearer")
+                self.assertFalse(client.ready())
+                with self.assertRaises(RuntimeError):
+                    client.request("/tokenize", {"prompt": "private text"})
+                self.assertEqual(start.call_args.args, ("127.0.0.1", 30040))
+                self.assertEqual(conn.request.call_count, 2)
+                for call in conn.request.call_args_list:
+                    self.assertEqual(call.args, ("GET", "/v1/models"))
+                    self.assertEqual(set(call.kwargs["headers"]), {"X-Alzeo-Warmup"})
+                    self.assertNotIn("dummy-bearer", repr(call))
+                    self.assertNotIn("private text", repr(call))
+                self.assertEqual(conn.close.call_count, 2)
+        with self.assertRaises(ValueError):
+            warm.Local(30040, "bad\nkey")
+
+    def test_handshake_stays_on_the_verified_connection(self):
+        spec = importlib.util.spec_from_file_location("auth", SRC.with_name("vllm_engine_auth.py"))
+        auth = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(auth)
+        with tempfile.TemporaryDirectory() as tmp:
+            key = Path(tmp) / "key"
+            key.write_text("test-only-key\n")
+            with patch.dict(os.environ, QWEN38_NANO_WARMUP="1", QWEN38_KEY_FILE=str(key)):
+                middleware = auth.RequireKey(None)
+        received = []
+
+        class Endpoint(BaseHTTPRequestHandler):
+            protocol_version = "HTTP/1.1"
+            close_early = False
+
+            def log_message(self, *args):
+                pass
+
+            def do_GET(self):
+                headers = [(k.lower().encode(), v.encode()) for k, v in self.headers.items()]
+                received.append((self.client_address, self.headers.get("Authorization")))
+                scope = {"client": self.client_address, "method": "GET", "headers": headers}
+                if middleware.authorized(scope):
+                    self.send_response(200)
+                    body = json.dumps({"data": [{"id": warm.MODEL}]}).encode()
+                else:
+                    self.send_response(401)
+                    for k, v in middleware.warm_proof(scope, self.path):
+                        self.send_header(k.decode(), v.decode())
+                    if self.close_early:
+                        self.send_header("Connection", "close")
+                    body = b"{}"
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+        with ThreadingHTTPServer(("127.0.0.1", 0), Endpoint) as server:
+            worker = threading.Thread(target=server.serve_forever, args=(.05,), daemon=True)
+            worker.start()
+            try:
+                local = warm.Local(server.server_port, "test-only-key")
+                self.assertTrue(local.ready())
+                self.assertEqual(received, [(received[0][0], None), (received[0][0], "Bearer test-only-key")])
+                self.assertFalse(warm.Local(server.server_port, "another-key").ready())
+                Endpoint.close_early = True
+                self.assertFalse(local.ready())
+                self.assertEqual([auth for _, auth in received[2:]], [None, None])
+            finally:
+                server.shutdown()
+                worker.join(timeout=2)
+
+
+if __name__ == "__main__":
+    unittest.main()

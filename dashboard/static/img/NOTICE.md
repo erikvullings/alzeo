@@ -1,5 +1,9 @@
 # The cockpit's images
 
+The Mistral 5 Nano cards use Mistral AI's [original model icon](https://docs.mistral.ai/medias/file/Icon-Model-M5%20nano.svg)
+as `m5-nano.svg`, unchanged. Mistral retains the rights to its [brand assets](https://mistral.ai/brand/).
+The icon identifies the model. Alzeo is an independent project.
+
 `qwen4-27b.webp`, the art of the Qwen4 27B card in the Now view, was made on the reference box on
 2026-11-06 by this repository's image lane: Qwen-Image 2.1 (`Qwen/Qwen-Image-2.1`, the base model, 40 steps,
 seed 42, 1536x1024), through its edits endpoint, from Qwen's mark of `logos/qwen.svg` (Lobe Icons 1.102.0, MIT,

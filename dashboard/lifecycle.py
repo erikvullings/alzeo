@@ -660,7 +660,7 @@ ENGINE_UNITS = ("qwen38-sglang.service", "qwen38-flash.service",
                 "qwen38-ornith-122b.service", "qwen38-flash-unsloth.service", "qwen38-image-h3.service",
                 "qwen38-transcribe.service", "qwen38-lfm25.service", "qwen38-lfm3.service", "qwen38-inkling.service",
                 "qwen38-qwen4-35b.service", "qwen38-qwen4-35b-fp8.service", "qwen38-cyber-frost-35b.service",
-                "qwen38-deepseek-v41.service")
+                "qwen38-mistral-5-nano.service", "qwen38-deepseek-v41.service")
 IMAGE_UNIT = "qwen38-image.service"
 IMAGE_H3_UNIT = "qwen38-image-h3.service"
 VIDEO_UNIT = "qwen38-video.service"
@@ -674,6 +674,7 @@ TRANSCRIBE_UNIT = "qwen38-transcribe.service"
 LFM3_UNIT = "qwen38-lfm3.service"
 QWEN4_35B_FP8_UNIT = "qwen38-qwen4-35b-fp8.service"
 CYBER_FROST_35B_UNIT = "qwen38-cyber-frost-35b.service"
+MISTRAL_5_NANO_UNIT = "qwen38-mistral-5-nano.service"
 DEEPSEEK_V41_UNIT = "qwen38-deepseek-v41.service"
 # The SGLang engines that serve text on ENGINE_BASE: the 27B's, the flash's, the Liquid AI LFM2.5 24B-A2B lane's, on the
 # 27B's image, and the Inkling 2 Mini and Qwen4 35B-A3B lanes', each on its own. Every probe, guard and belt that talks to that port (the generation canary, the pool guard, the
@@ -684,11 +685,13 @@ DEEPSEEK_V41_UNIT = "qwen38-deepseek-v41.service"
 # its own facts, as it does the image and the video lanes. So do the Nemotron lanes, the Flash
 # FP4-Local lane, the Ornith lane and the Liquid AI LFM3 lane, vLLM too, the Unsloth GGUF lane, llama.cpp's, and the
 # Qwen4 35B-A3B FP8 and Cyber-Frost 35B FP8 lanes, TensorFold's, and the DeepSeek V4.1 Flash 1214 lane, ds4-dfm-rs's;
+# and the Mistral 5 Nano lane (beta), vLLM's on Mistral's own fork of it, which the cockpit follows as it follows the
+# family's lanes, from its table (cockpit.TABLE_LANES);
 # the NVIDIA Nemotron Transcribe lane, llama.cpp's too, serves no text, on a port of its own.
 TEXT_UNITS = tuple(u for u in ENGINE_UNITS
                    if u not in (IMAGE_UNIT, VIDEO_UNIT, KOLIBRI_UNIT, NEMOTRON_UNIT, NEMOTRON_SUPER_UNIT, FLASH_LOCAL_UNIT,
                                 ORNITH_UNIT, FLASH_UNSLOTH_UNIT, IMAGE_H3_UNIT, TRANSCRIBE_UNIT, LFM3_UNIT,
-                                QWEN4_35B_FP8_UNIT, CYBER_FROST_35B_UNIT, DEEPSEEK_V41_UNIT))
+                                QWEN4_35B_FP8_UNIT, CYBER_FROST_35B_UNIT, MISTRAL_5_NANO_UNIT, DEEPSEEK_V41_UNIT))
 
 
 def blocked_reasons(action: str, params: dict, states: dict) -> list[str]:
@@ -796,7 +799,10 @@ REFERENCE_BOOT_S = {"qwen38-sglang.service": 540.0, "qwen38-flash.service": 780.
                     "qwen38-qwen4-35b-fp8.service": 110.0, "qwen38-cyber-frost-35b.service": 85.0,
                     # start to listening of ds4-dfm-rs, its model read from a USB SSD: 169 to 190 s on the reference
                     # box (2026-12-16 and 2026-12-17)
-                    "qwen38-deepseek-v41.service": 180.0}
+                    "qwen38-deepseek-v41.service": 180.0,
+                    # Cold engine and compiler caches on a GB10, 21 December 2026.
+                    # Replace this estimate with the box's own start history.
+                    "qwen38-mistral-5-nano.service": 280.0}
 
 
 def boot_usual(history: dict, unit: str, target: str | None = None) -> dict:
@@ -1812,7 +1818,8 @@ LANE_PROVIDER = {"qwen38-sglang.service": "qwen38", "qwen38-flash.service": "fla
                  "qwen38-flash-unsloth.service": "flash-unsloth", "qwen38-lfm25.service": "lfm25",
                  "qwen38-lfm3.service": "lfm3", "qwen38-inkling.service": "inkling",
                  "qwen38-qwen4-35b.service": "qwen4-35b", "qwen38-qwen4-35b-fp8.service": "qwen4-35b-fp8",
-                 "qwen38-cyber-frost-35b.service": "cyber-frost-35b", "qwen38-deepseek-v41.service": "deepseek-v41"}
+                 "qwen38-cyber-frost-35b.service": "cyber-frost-35b", "qwen38-mistral-5-nano.service": "mistral-5-nano",
+                 "qwen38-deepseek-v41.service": "deepseek-v41"}
 
 
 def opencode_default_follows(default_model, states: dict) -> tuple:

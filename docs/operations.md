@@ -14,6 +14,7 @@ systemctl status qwen38-qwen4-35b-fp8 qwen38-cyber-frost-35b   # the TensorFold 
 systemctl status qwen38-kolibri qwen38-nemotron qwen38-nemotron-super qwen38-flash-local qwen38-ornith-122b qwen38-lfm3   # the vLLM text lanes
 systemctl status qwen38-flash-unsloth qwen38-transcribe                 # the llama.cpp lanes, when installed
 systemctl status qwen38-deepseek-v41    # the DeepSeek V4.1 Flash 1214 lane (ds4-dfm-rs, beta, the box its own), when installed
+systemctl status qwen38-mistral-5-nano # Mistral 5 Nano on Alzeo's GB10 engine, when installed
 systemctl status qwen38-embed           # the embeddings lane (pplx-embed on the CPU, beside whichever lane serves), when installed
 systemctl status qwen38-clipstral       # the Mistral Multimodal Embed 1B lane (texts and images, on the CPU beside them), when installed
 systemctl status qwen38-ocr             # the OvisOCR3 lane (documents read on the GPU beside them), when installed
@@ -241,7 +242,7 @@ is 223 GB, the 27B 58), the image lane (46) and the video lane (about 174 of hea
 v1.33 they come on demand: that update gives each its units, and each is built at its first Load
 from the cockpit; `--all-weights` builds them all on that run and proves each, the served lane
 stopped meanwhile and proved again after. To keep a box as it is,
-say so on every run, as a `--no-<lane>` counts for the run that passes it only: `./install.sh --no-flash --no-image --no-video --no-kolibri --no-nemotron --no-nemotron-super --no-flash-local --no-ornith-122b --no-flash-unsloth --no-image-h3 --no-transcribe --no-lfm25 --no-lfm3 --no-inkling --no-qwen4-35b --no-qwen4-35b-fp8 --no-cyber-frost-35b --no-deepseek-v41 --no-embeddings --no-clipstral --no-ocr --no-speech`
+say so on every run, as a `--no-<lane>` counts for the run that passes it only: `./install.sh --no-flash --no-image --no-video --no-kolibri --no-nemotron --no-nemotron-super --no-flash-local --no-ornith-122b --no-flash-unsloth --no-image-h3 --no-transcribe --no-lfm25 --no-lfm3 --no-inkling --no-qwen4-35b --no-qwen4-35b-fp8 --no-cyber-frost-35b --no-deepseek-v41 --no-mistral-5-nano --no-embeddings --no-clipstral --no-ocr --no-speech`
 (or `--no-27b` on a flash box). A lane already installed is updated and not proved again.
 On a box that boots a side lane (images, video, Kolibri, a Nemotron lane, Qwen3.8 Flash-Next FP4-Local, Ornith, Qwen3.8 Flash-Next Unsloth GGUF, MiniMax-H3-Image, the NVIDIA Nemotron Transcribe lane, a Liquid AI lane, a TensorFold lane), a run
 brings up to date the text lane the box served last; left out by its flag, or not prepared, that lane gets its units only, at

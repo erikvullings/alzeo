@@ -40,14 +40,14 @@ MIN_64_GIB = 48
 # and whose 16 windows of 524,288 tokens a pool of 49.3 GiB beside them (the engine's start line on a 128 GB box,
 # 2026-12-07): no 64 GB run was made, so no 64 GB share is claimed; nor the DeepSeek V4.1 Flash 1214 lane, whose model
 # holds 105.75 GiB in the GPU's memory once loaded (its engine's own count, 2026-12-16), more than a 64 GB box has; nor
-# were
-# the embeddings lane, on the CPU beside the lane that serves, and the
+# the Mistral 5 Nano lane. Its 63 GB of weights leave no room for the engine and KV cache on a 64 GB Spark.
+# No 64 GB run was made with the embeddings lane, on the CPU beside the lane that serves, and the
 # Clipstral lane beside it: no run of either beside Bolt's share of a 64 GB box was measured; nor the OCR lane, on the GPU
 # beside the lane that serves with a share of its own, measured beside the 27B on a 128 GB box alone.
 FITS_64 = ("27b", "nemotron", "speech")
 LANES = ("27b", "flash", "image", "video", "kolibri", "nemotron", "nemotron-super", "flash-local",
          "ornith-122b", "flash-unsloth", "image-h3", "transcribe", "lfm25", "lfm3", "inkling", "qwen4-35b",
-         "qwen4-35b-fp8", "cyber-frost-35b", "deepseek-v41", "embeddings", "clipstral", "ocr", "speech")
+         "qwen4-35b-fp8", "cyber-frost-35b", "deepseek-v41", "mistral-5-nano", "embeddings", "clipstral", "ocr", "speech")
 # Each target switch-model.sh and MODEL_CHOICE name, and its lane.
 TARGETS = {"stock": "27b", "uncensored": "27b", "fp8": "27b", "uncensored-fp8": "27b", "arete": "27b",
            "daisyrose": "27b",
@@ -60,7 +60,7 @@ TARGETS = {"stock": "27b", "uncensored": "27b", "fp8": "27b", "uncensored-fp8": 
            "lfm25": "lfm25", "lfm3": "lfm3", "inkling": "inkling", "qwen4-35b": "qwen4-35b",
            "qwen4-35b-uncensored": "qwen4-35b",
            "qwen4-35b-fp8": "qwen4-35b-fp8", "cyber-frost-35b": "cyber-frost-35b",
-           "deepseek-v41": "deepseek-v41"}
+           "deepseek-v41": "deepseek-v41", "mistral-5-nano": "mistral-5-nano"}
 # Targets of a lane that fits, which a 64 GB box still does not take: Qwen's FP8 weights of the 27B
 # (30.9 GB against 21.9 GB for NVFP4) leave its KV pool too little, and no 64 GB run measured them.
 # Arete's NVFP4 (21.1 GB) weighs less than RadixArk's and takes the same KV cache: it goes where that one goes.

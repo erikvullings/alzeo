@@ -55,6 +55,7 @@ eval "$pins"
 more="$(grep -E '^(OPENCODE_VERSION|OPENCODE_SHA256|OPENCODE2_VERSION|OPENCODE2_SHA256)=' "$REPO_DIR/install.sh")"
 eval "$more"
 lane="$(grep -E '^(IMAGE_MODEL_PIN|IMAGE_MODEL_PIN_REV|IMAGE_TURBO_PIN|IMAGE_TURBO_PIN_REV|PIN|WHEEL)=' "$REPO_DIR/lanes/install-image.sh")"
+declare PIN WHEEL
 eval "$lane"
 IMAGE_PIN="$PIN"; IMAGE_WHEEL="$WHEEL"
 vline="$(grep -E '^(VIDEO_MODEL_PIN|VIDEO_MODEL_PIN_REV|VIDEO_TURBO_REPO|VIDEO_TURBO_REV|VIDEO_TURBO_FILE|PIN|WHEEL)=' "$REPO_DIR/lanes/install-video.sh")"
@@ -124,6 +125,13 @@ tfline="$(grep -E '^(QWEN4_35B_FP8_(REPO|REV|DRAFT_REPO|DRAFT_REV)|CYBER_FROST_3
 eval "$tfline"
 tfimg="$(grep -E '^(TENSORFOLD_IMAGE|TENSORFOLD_RECIPE_REPO|TENSORFOLD_RECIPE_COMMIT)=' "$REPO_DIR/lanes/tensorfold-lane.sh")"
 eval "$tfimg"
+nano_pin() {
+  sed -nE "s|^MISTRAL_5_NANO_${1}=\"([A-Za-z0-9._@:/-]+)\"$|\\1|p" "$REPO_DIR/lanes/install-mistral-5-nano.sh"
+}
+MISTRAL_5_NANO_REPO=$(nano_pin REPO)
+MISTRAL_5_NANO_REV=$(nano_pin REV)
+MISTRAL_5_NANO_IMAGE=$(nano_pin IMAGE)
+MISTRAL_5_NANO_CUDA=$(awk '$1 == "FROM" && $2 ~ /^nvidia\/cuda:/ {print $2}' "$REPO_DIR/images/nano-gb10/Dockerfile")
 tf_lfs(){  # $1 the installer, $2 the array: its LFS pins, PATH=SHA256:SIZE, one a line
   sed -n "/^$2=(/,/^)/p" "$REPO_DIR/lanes/$1" | grep -oE '"[^"=]+=[0-9a-f]{64}:[0-9]+"' | tr -d '"'
 }
@@ -602,6 +610,13 @@ for tpin in $(tf_lfs install-qwen4-35b-fp8.sh QWEN4_35B_FP8_DRAFT_FILES); do
   tpath="${tpin%%=*}"; tsha="${tpin##*=}"; tsha="${tsha%%:*}"
   check_model "qwen4-fp8-draft:${tpath##*/}" "$QWEN4_35B_FP8_DRAFT_REPO" "$QWEN4_35B_FP8_DRAFT_REV" "$tpath" "$tsha"
 done
+echo "Mistral 5 Nano lane"
+# Hugging Face returns LFS pointers for the four shards and the tokenizer.
+# Small Git files resolve at the immutable revision. Install hashes all eight.
+while read -r nsha nfile; do
+  case "$nfile" in *.safetensors|tekken.json) ;; *) nsha="" ;; esac
+  check_model "nano-model:$nfile" "$MISTRAL_5_NANO_REPO" "$MISTRAL_5_NANO_REV" "$nfile" "$nsha"
+done < "$REPO_DIR/lanes/mistral-5-nano.sha256"
 echo "Cyber-Frost 35B FP8 lane"
 check_model  cyber-frost     "$CYBER_FROST_35B_REPO" "$CYBER_FROST_35B_REV"
 check_model  cyber-frost-draft "$CYBER_FROST_35B_DRAFT_REPO" "$CYBER_FROST_35B_DRAFT_REV"
@@ -677,6 +692,8 @@ if [[ "$TENSORFOLD_IMAGE" =~ @sha256:[0-9a-f]{64}$ ]]; then
 elif [[ tensorfold-image == *"$FILTER"* ]]; then
   printf '  --    %-14s %s (not published yet: no digest pinned in lanes/tensorfold-lane.sh, nothing to ask)\n' tensorfold-image "$TENSORFOLD_IMAGE"
 fi
+check_image nano-cuda "$MISTRAL_5_NANO_CUDA"
+check_image nano-image "$MISTRAL_5_NANO_IMAGE"
 check_image transcribe-image "$TRANSCRIBE_IMAGE"
 
 echo
@@ -686,8 +703,7 @@ elif [ "$UNASKED" -eq "$FAILED" ]; then
   printf ''"${C_FAIL-}"'%s of %s pins could not be asked about.'"${C_OFF-}"' That says nothing about the pins\n' "$UNASKED" "$CHECKED"
   printf '(no answer, or an error on the other side): run it again before re-pinning anything.\n'
 else
-  printf ''"${C_FAIL-}"'Some pins do not resolve.'"${C_OFF-}"' A removed upstream revision is not fixable\n'
-  printf 'from here: open an issue, and in the meantime MODEL_REV=main ./install.sh serves\n'
-  printf 'the current revision instead of the validated one.\n'
+  printf '%sSome pins do not resolve.%s A removed upstream revision is not fixable\n' "${C_FAIL-}" "${C_OFF-}"
+  printf 'from here. Open an issue with the failing pin and the status code.\n'
 fi
 exit "$FAIL"
