@@ -202,6 +202,41 @@ Samples are about five seconds apart during the throughput workload. The last co
 | G | 147 | 1989 | 67.0 | 78.7 | 14.43 | 95.95 | 24.64 | 36.36 | 0.1424 |
 | X | 147 | 1989 | 69.0 | 81.7 | 15.52 | 95.95 | 24.87 | 43.2 | 0.1442 |
 
+### Traffic at the L2 cache
+
+We sampled hardware counters during steady decoding separately from the service tests.
+Each window lasted about 2.7 seconds, with every stream producing tokens throughout.
+Both engines used the selected settings, with a 110 GiB container limit for these diagnostics.
+Stock used one draft token and Alzeo used three.
+
+The table reports **L2 read misses plus L2 writes** in GB/s, with ranges for multiple
+windows. Cache writes can be combined before they reach memory. A miss can be served
+elsewhere in the system. These rates cannot establish sustained DRAM bandwidth or a
+hardware limit on tokens per second.
+
+| Streams | Windows per engine | Stock GB/s | Alzeo GB/s |
+| ---: | ---: | ---: | ---: |
+| 1 | 3 | 194.49 to 195.47 | 194.82 to 196.59 |
+| 2 | 1 | 203.00 | 195.46 |
+| 4 | 1 | 215.03 | 200.90 |
+| 8 | 1 | 221.41 | 211.19 |
+| 16 | 1 | 227.32 | 212.73 |
+| 32 | 2 | 235.18 to 235.79 | 208.85 to 212.77 |
+
+At 32 streams this amounted to roughly **0.80 to 0.84 GB per output token** for stock and
+**0.53 to 0.56 GB** for Alzeo. We divided the counted bytes by the sum of the token counts
+in `per_stream_counts`. Events near the two time boundaries can land on either side of
+a sample. These short intervals exclude startup, prompt work and the time it takes for
+the last streams to finish. Use the [full workloads](#aggregate-output-time-to-first-token-and-pauses)
+to compare throughput.
+
+We used the real-time L2 sector counters via CUPTI. For each window, add `read_miss` and
+`write`, multiply by [32 bytes per sector](https://docs.nvidia.com/nsight-compute/ComputeTriage/)
+and divide by `ns`. Decimal GB/s and bytes/ns are numerically equal. We excluded the first
+partial interval and checked the timing of the remaining samples. The raw counts and
+counts from a calibration copy of 42 GiB per direction are in `nano-l2.json`
+(SHA-256 `4198186f412c2211df04dd7991177132ac7b4184440816cdd668189af1ec0c92`).
+
 ## Recalculate speed and latency
 
 The per-request file `nano-performance.json` has SHA-256 `f768bbc6a645f7a51d14583bf667e743a43eea532f1e4d88ece773e7ce9e1d26`.
