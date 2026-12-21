@@ -28,6 +28,7 @@ ExecStart=/bin/bash -c 'case "$$(systemctl show -p ActiveState --value qwen38-oc
   --memory __MEMORY__g --memory-swap __MEMORY__g --shm-size 16g --network host --ipc=host \
   --ulimit memlock=-1 --ulimit stack=67108864 \
   -e HF_HUB_OFFLINE=1 -e VLLM_NO_USAGE_STATS=1 -e DO_NOT_TRACK=1 \
+  -e "PYTHONWARNINGS=ignore:Pydantic serializer warnings:UserWarning" \
   -e QWEN38_NANO_WARMUP=1 -e ALZ_NANO_DRAFT_STEPS -e PYTHONDONTWRITEBYTECODE=1 -e PYTHONPATH=/opt/qwen38-auth -e QWEN38_KEY_FILE=/out/api-key \
   -e CUDA_CACHE_PATH=/root/.cache/nv-jit -e CUDA_CACHE_MAXSIZE=4294967296 \
   -e HUMMING_CACHE_DIR=/root/.cache/humming -e TRITON_CACHE_DIR=/root/.cache/triton \

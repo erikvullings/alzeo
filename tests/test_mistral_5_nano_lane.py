@@ -3,6 +3,7 @@
 import hashlib
 import json
 import re
+import shlex
 import subprocess
 import tempfile
 import unittest
@@ -126,6 +127,21 @@ class NanoBox(unittest.TestCase):
                 self.assertEqual(got.returncode, 0 if allowed else 78, got.stderr)
                 if not allowed:
                     self.assertIn("qwen38-mistral-5-nano.service lacks room", got.stderr)
+
+    def test_request_serialization_diagnostics_do_not_repeat_content(self):
+        docker = self.unit.read_text().replace("\\\n", " ").split("/usr/bin/docker run ", 1)[1]
+        args = shlex.split(docker.split("|| {", 1)[0])
+        self.assertNotIn("--enable-log-requests", args)
+        self.assertNotIn("--enable-log-outputs", args)
+        policy, = [a for i, a in enumerate(args) if args[i - 1] == "-e" and a.startswith("PYTHONWARNINGS=")]
+        self.assertEqual(policy, "PYTHONWARNINGS=ignore:Pydantic serializer warnings:UserWarning")
+        source = ("import warnings\n"
+                  "warnings.warn('Pydantic serializer warnings:\\n  input_value=TEST_MARKER', UserWarning)\n"
+                  "warnings.warn('Other warning', UserWarning)\n")
+        result = subprocess.run(["python3", "-BS", "-c", source], capture_output=True, check=True, timeout=5,
+                                text=True, env={"PATH": "/usr/bin:/bin", "PYTHONWARNINGS": policy.split("=", 1)[1]})
+        self.assertNotIn("TEST_MARKER", result.stderr)
+        self.assertIn("Other warning", result.stderr)
 
     def test_isolated_warmup_and_auth(self):
         unit = self.unit.read_text()
