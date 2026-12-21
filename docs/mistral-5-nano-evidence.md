@@ -12,7 +12,7 @@ This is a local record. A digest alone cannot establish its creation time.
 We select each engine by median single-stream decode speed over three passes of the same
 six tasks at temperature 1, using aggregate throughput to break ties. We repeat the comparison
 at the shipping window and memory budget. Peak results on a single metric are separate from
-the selection rule. Both runs use one Spark, a 2,000 MHz GPU clock ceiling, up to 32 sequences,
+the selection rule. Both runs use the same GX10, a 2,000 MHz GPU clock ceiling, up to 32 sequences,
 an 8,192-token prefill budget and `fp8_ds_mla` KV. Stock is
 [Mistral's preview runtime](https://github.com/mistral/Mistral5-NemoChonk-Preview/tree/16916ca8d880553d3fa46e40715654c1b6d2f2c3).
 Both use [the same checkpoint and tokenizer](../lanes/mistral-5-nano.sha256).
@@ -92,6 +92,124 @@ The grid covers the tested configurations on one machine. Other settings, other 
 long prompts and the overhead of real clients can change the ranking.
 
 </details>
+
+## Decode speed
+
+One ASUS Ascent GX10 with NVIDIA GB10, driver 580.196.07, 1,048,576-token window, short prompts, temperature 1, top-p 1 and min-p 0.005. These measurements apply to six specific tasks and do not estimate speed at a full context.
+
+By the single-stream selection rule we use stock **A** and Alzeo **F** for the capability tests. The first row shows each selected configuration's median of the three six-task means. Each task row shows the best median for that task. Letters identify the server starts below.
+
+| One stream | Stock tok/s | Alzeo tok/s | Change |
+| --- | ---: | ---: | ---: |
+| Six-task mean | 29.49 A | 60.68 F | +105.8% |
+| Code | 30.54 A | 61.75 G | +102.2% |
+| French prose | 27.40 B | 51.48 F | +87.9% |
+| English prose | 28.33 A | 55.89 F | +97.3% |
+| Summarization | 29.32 B | 56.68 F | +93.3% |
+| Math | 31.90 D | 67.20 E | +110.7% |
+| Tool calling | 31.40 D | 71.87 F | +128.9% |
+
+## Aggregate output, time to first token and pauses
+
+Each cell gives **stock / Alzeo**. Pick the best available median throughput and the lowest measured latency or gap separately. A configuration that wins at one load can lose at another. Use the next table to compare two fixed configurations.
+
+The throughput test assigns a multiple of six requests to a pool of workers, with up to 512 generated tokens per request. At 32 streams each pass covers 36 requests. As workers finish, they take the four remaining jobs. Total tok/s counts all output tokens, including reasoning, over elapsed time from launch to last completion. Decode per stream averages individual rates from first to last content event and excludes the first generated token.
+
+The separate latency test sends synchronized requests with a 64-token cap and zero cached tokens. TTFT ends at the first event with a generated token ID. First content ends at the first event with reasoning, text or a tool call. Timings start at the client.
+
+| Streams | Total tok/s | TTFT p50 ms | TTFT p95 ms | First content p50 ms | Gap p95 ms |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 1 | 28.63 B / 58.71 F | 476.4 A / 271.1 F | 1000.6 B / 771.7 G | 531.7 A / 308.1 F | 60.2 A / 40.8 G |
+| 2 | 51.38 B / 91.55 F | 803.8 B / 458.2 G | 1118.0 B / 853.8 E | 862.1 B / 504.0 G | 65.6 A / 50.2 F |
+| 4 | 71.83 B / 124.58 F | 1474.0 C / 900.0 G | 1755.7 A / 1170.5 G | 1576.3 A / 1058.6 E | 79.3 A / 65.3 F |
+| 8 | 112.11 A / 168.24 G | 2435.0 D / 1365.6 F | 2802.4 D / 1640.8 F | 2565.2 B / 1441.3 F | 100.7 B / 93.0 F |
+| 16 | 150.28 B / 233.03 F | 4256.5 A / 2345.8 F | 5082.1 C / 2449.7 F | 4454.9 A / 2449.4 F | 131.0 A / 127.4 G |
+| 32 | 223.93 B / 325.58 F | 6960.8 C / 4149.8 G | 8757.5 B / 4581.9 E | 7233.2 C / 4279.7 G | 187.5 A / 177.6 F |
+
+With starts **A / F** held fixed, the observations below include the median per-stream decode speed and the largest pause between received content events. A single event can carry multiple tokens. First content includes reasoning and tool calls.
+
+| Streams | Total tok/s | Decode per stream | TTFT p50 ms | First content p95 ms | Max gap ms | Tokens/cycle |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | 28.55 / 58.71 | 29.49 / 60.68 | 476.4 / 271.1 | 1080.7 / 808.5 | 117.0 / 79.3 | 1.643 / 2.302 |
+| 2 | 50.68 / 91.55 | 26.73 / 47.59 | 832.0 / 465.2 | 1210.8 / 982.9 | 402.9 / 115.4 | 1.626 / 2.245 |
+| 4 | 70.92 / 124.58 | 23.86 / 40.09 | 1504.2 / 920.3 | 1845.4 / 1250.8 | 464.2 / 148.8 | 1.642 / 2.282 |
+| 8 | 112.11 / 164.44 | 18.69 / 26.82 | 2498.3 / 1365.6 | 3099.3 / 1713.0 | 677.9 / 182.0 | 1.634 / 2.219 |
+| 16 | 147.63 / 233.03 | 14.00 / 20.38 | 4256.5 / 2345.8 | 5201.4 / 2542.0 | 700.3 / 249.4 | 1.638 / 2.289 |
+| 32 | 222.96 / 325.58 | 10.69 / 14.22 | 7547.9 / 4220.7 | 9055.1 / 4782.4 | 1114.6 / 1867.2 | 1.638 / 2.276 |
+
+## Individual starts
+
+All dates are December 2026 in Paris time (CET). MTP depth counts proposed tokens per cycle. Probabilistic runs use block verification. The two Alzeo builds use a 65,536-token draft vocabulary and the full target vocabulary for verification. The run log identifies the exact package digests.
+
+| Run | Ended | Engine | MTP and setting | Solo passes (tok/s) | Median | Ready (s) | Nominal KV tokens |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| A | 21 Dec 12:59 | Stock | 1 probabilistic | 29.49 / 29.71 / 29.27 | 29.49 | 112 | 5,770,948 |
+| B | 21 Dec 15:15 | Stock | 1 probabilistic | 29.35 / 29.27 / 29.66 | 29.35 | 114 | 5,768,428 |
+| C | 21 Dec 16:59 | Stock | 2 stock defaults | 27.21 / 27.63 / 28.24 | 27.63 | 118 | 5,571,793 |
+| D | 21 Dec 17:27 | Stock | 2 probabilistic | 28.94 / 28.43 / 28.72 | 28.72 | 122 | 5,595,475 |
+| E | 21 Dec 13:17 | Alzeo | 3 baseline GDP | 56.80 / 57.44 / 58.35 | 57.44 | 144 | 4,679,527 |
+| F | 21 Dec 14:48 | Alzeo | 3 interleaved GDP | 58.44 / 61.15 / 60.68 | 60.68 | 136 | 4,765,880 |
+| G | 21 Dec 17:44 | Alzeo | 3 interleaved GDP | 60.18 / 58.95 / 58.72 | 58.95 | 144 | 4,820,708 |
+| X | 21 Dec 16:30 | Alzeo | 3 interleaved GDP | 60.10 / 59.03 / 59.30 | 59.30 | 138 | 4,739,837 |
+
+### Long pauses at 32 streams
+
+Each start includes three synchronized waves of 32 short responses. Count a response once per threshold if any two consecutive content events were at least that far apart. The gap p95 above is the median of the per-response 95th percentiles. A long pause in one response can coexist with a low median.
+
+| Run | Gap p95 ms | Max gap ms | At least 0.5 s | At least 1 s | Preemptions |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| A | 187.5 | 1114.6 | 44 / 96 | 2 / 96 | 0.0 |
+| B | 384.4 | 1092.4 | 55 / 96 | 1 / 96 | 0.0 |
+| C | 368.7 | 768.4 | 45 / 96 | 0 / 96 | 0.0 |
+| D | 412.8 | 1008.8 | 53 / 96 | 2 / 96 | 0.0 |
+| E | 191.2 | 1206.9 | 1 / 96 | 1 / 96 | 0.0 |
+| F | 177.6 | 1867.2 | 6 / 96 | 1 / 96 | 0.0 |
+| G | 201.7 | 1210.8 | 2 / 96 | 2 / 96 | 0.0 |
+| X | 191.3 | 891.8 | 5 / 96 | 0 / 96 | 0.0 |
+
+Run A overlapped a host code check at 16 streams. The same settings in run B without that overlap gave 150.28 tok/s against 147.63. The solo selection metric preceded that overlap.
+
+A and B use the same stock settings. E is the earlier Alzeo build. F, G and X use the selected package. G is its independent restart. Run X overlapped an unrelated CPU test for roughly the first 33 seconds of the single-stream measurement. We excluded that start before reading the rates and reran the same configuration. The overlap alone does not establish a performance effect.
+
+## Power and available memory
+
+Samples are about five seconds apart during the throughput workload. The last column estimates GPU joules per output token by multiplying average reported GPU power by duration and dividing by total output. It includes prompt processing. It excludes the separate latency workload and does not measure power at the wall. GPU busy time does not measure memory bandwidth.
+
+| Run | Samples | SM MHz | GPU peak °C | Hottest sensor °C | Min available GiB | GPU busy % | Mean W | Peak W | Est. J/token |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| A | 243 | 1989 | 65.0 | 80.2 | 10.45 | 95.17 | 19.85 | 32.11 | 0.1899 |
+| B | 242 | 1989 | 66.0 | 81.9 | 15.05 | 94.52 | 21.05 | 27.42 | 0.2006 |
+| C | 257 | 1989 | 67.0 | 80.3 | 14.33 | 94.49 | 21.88 | 30.57 | 0.2208 |
+| D | 248 | 1989 | 67.0 | 80.4 | 14.08 | 94.67 | 21.55 | 27.55 | 0.2106 |
+| E | 150 | 1989 | 69.0 | 78.9 | 15.89 | 95.26 | 23.75 | 38.71 | 0.1395 |
+| F | 146 | 1989 | 69.0 | 79.9 | 15.23 | 95.05 | 24.78 | 39.07 | 0.1421 |
+| G | 147 | 1989 | 67.0 | 78.7 | 14.43 | 95.95 | 24.64 | 36.36 | 0.1424 |
+| X | 147 | 1989 | 69.0 | 81.7 | 15.52 | 95.95 | 24.87 | 43.2 | 0.1442 |
+
+## Recalculate speed and latency
+
+The per-request file `nano-performance.json` has SHA-256 `f768bbc6a645f7a51d14583bf667e743a43eea532f1e4d88ece773e7ce9e1d26`.
+It includes all reported starts. The original clients ran on the same host as a dedicated engine, without the cockpit proxy or a bearer handshake. The public benchmark checks the same request fingerprint, uses a monotonic timer, and additionally verifies the listener for an authenticated run. It cannot reproduce random output or exact wall times.
+
+Speed passes record whole-batch output rates before rounding durations to 0.1 seconds. Use the recorded rates to reproduce medians. Recalculating rates from rounded times will give small differences. The separate first-token trials require zero cached tokens and every generated token ID. Prompt lengths and request counts are reported for those trials.
+
+With the JSON file in the repository root, recompute each summary using the public client.
+
+```bash
+python3 -I - <<'PY'
+import json, runpy
+from pathlib import Path
+bench = runpy.run_path('bench/bench-nano.py')
+data = json.loads(Path('nano-performance.json').read_bytes())
+assert data['request_manifest'] == bench['PLAN']
+for name, run in data['starts'].items():
+    for phase in ('speed', 'latency'):
+        for width, raw in run[phase + '_trials'].items():
+            summary = bench['summarize'](phase, raw['trials'], int(width))
+            assert summary == raw['summary']
+            print(name, run['eligible'], phase, width, summary)
+PY
+```
 
 ## What the binary preserves
 
