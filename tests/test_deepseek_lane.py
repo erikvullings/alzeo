@@ -2049,7 +2049,7 @@ class ItIsNeverADefault(unittest.TestCase):
         # a new 128 GB box serves the Qwen4 35B-A3B lane, a box booting this one is not a new box
         new_box = re.search(r"^NEW_BOX_QWEN4=0$.*?^fi$", install, re.M | re.S).group(0)
         self.assertIn("NEW_BOX_QWEN4=1; QWEN4_35B_BOOT=1; WITH_QWEN4_35B=1", new_box)
-        self.assertIn("+ DEEPSEEK_V41_BOOT))\" -eq 0 ]", new_box)
+        self.assertIn("+ DEEPSEEK_V41_BOOT + MISTRAL_5_NANO_BOOT))\" -eq 0 ]", new_box)
 
 
 class TheBoxItsOwn(unittest.TestCase):
@@ -2070,6 +2070,10 @@ class TheBoxItsOwn(unittest.TestCase):
         for unit in ("qwen38-embed.service", "qwen38-clipstral.service", "qwen38-ocr.service"):
             with self.subTest(unit):
                 head = (REPO / "systemd" / f"{unit}.template").read_text()
+                if unit == "qwen38-ocr.service":
+                    self.assertRegex(head, r'others="[^"]*\bqwen38-deepseek-v41\b[^"]*"')
+                    self.assertIn("for u in qwen38-mistral-5-nano $others; do", head)
+                    continue
                 self.assertRegex(head, r"for u in [^;]*\bqwen38-deepseek-v41\b[^;]*; do")
         launcher = (REPO / "systemd" / "qwen38-speech-launch.sh.template").read_text()
         self.assertIn("for u in qwen38-deepseek-v41; do", launcher)

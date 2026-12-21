@@ -256,8 +256,8 @@ class ItsUnit(Base):
         # their unit's window, the Unsloth GGUF lane by each of its two targets (v1.49), the DeepSeek V4.1 Flash 1214 lane
         # (beta), and no other target
         self.assertEqual(self.ck.ACTIONS["clients"]["params"],
-                         {"target": ["flash-local", "flash-unsloth", "flash-unsloth-iq3", "deepseek-v41"]})
-        for t in ("flash-local", "flash-unsloth", "flash-unsloth-iq3", "deepseek-v41"):
+                         {"target": ["flash-local", "flash-unsloth", "flash-unsloth-iq3", "deepseek-v41", "mistral-5-nano"]})
+        for t in ("flash-local", "flash-unsloth", "flash-unsloth-iq3", "deepseek-v41", "mistral-5-nano"):
             self.assertEqual(self.ck.ACTIONS["clients"]["argv"]({"target": t}),
                              ["bash", str(REPO / "switch-model.sh"), t, "--clients"])
         code, body = self.ck.start_action("clients", {"target": "kolibri"})

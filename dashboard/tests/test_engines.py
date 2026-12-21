@@ -147,7 +147,7 @@ class EveryPinIsItsInstallers(unittest.TestCase):
                     tag = hashlib.sha256((pin + "\n").encode() + recipe).hexdigest()[:24]
                     unit = f["unit"]
                     local = "qwen38-mistral-5-nano:" + tag
-                    self.assertEqual(EN.label(unit), "vLLM Alzeo " + pin.rsplit(":", 1)[1][:8])
+                    self.assertEqual(EN.label(unit), "vLLM Alzeo " + pin.rsplit(":", 1)[1][:8] + " b12x")
                     self.assertEqual(EN.ENGINES[unit]["unit_image"], local)
                     self.assertRegex(pin, r"^ghcr\.io/hasso5703/nano-gb10@sha256:[0-9a-f]{64}$")
                     self.assertTrue(EN.runs_pin(unit, [local]))
