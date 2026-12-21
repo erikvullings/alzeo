@@ -139,8 +139,9 @@ if ! docker image inspect "$LOCAL_IMAGE" >/dev/null 2>&1; then
   [[ $MODE != fetch ]] || die "prepare the engine first with ./lanes/install-mistral-5-nano.sh --prepare"
   step "Assembling the Nano engine with the pinned NVIDIA runtime"
   docker image inspect "$MISTRAL_5_NANO_IMAGE" >/dev/null 2>&1 || docker pull "$MISTRAL_5_NANO_IMAGE"
+  # The recipe copies only from the pinned package. Send just the Dockerfile as the empty context.
   docker build --platform linux/arm64 --build-arg "ALZ_NANO_PACKAGE=$MISTRAL_5_NANO_IMAGE" \
-    --label "io.alzeo.nano.build=$build_id" -t "$LOCAL_IMAGE" -f "$recipe" - </dev/null
+    --label "io.alzeo.nano.build=$build_id" -t "$LOCAL_IMAGE" - < "$recipe"
 fi
 [[ $(docker image inspect --format '{{index .Config.Labels "io.alzeo.nano.build"}}' "$LOCAL_IMAGE") == "$build_id" ]] \
   || die "unexpected local Nano build, inspect $LOCAL_IMAGE before preparing the lane"

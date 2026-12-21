@@ -16,7 +16,11 @@ DOCKER = r"""
 printf 'docker %s\n' "$*" >>"$LOG"
 case "$*" in
   info*) echo "$HOME";;
-  *io.alzeo.nano.build*) printf '%s\n' "$BUILD";;
+  image\ inspect*io.alzeo.nano.build*) printf '%s\n' "$BUILD";;
+  build*)
+    cmp -s - "$RECIPE" || exit 78
+    ;;
+  image\ inspect\ ghcr.io/*|image\ inspect\ qwen38-pinned:*) echo package;;
   image\ inspect*) [ "$IMAGE_PRESENT" = yes ];;
   run*) [ "$FETCH" = yes ];;
   *) exit 83;;
@@ -54,6 +58,7 @@ class NanoBox(unittest.TestCase):
             "PATH": f"{self.bindir}:/usr/bin:/bin", "HOME": str(self.home),
             "LANES_UNIT_DIR": str(self.units), "LOG": str(self.log), "BUILD": self.build,
             "IMAGE_PRESENT": "yes", "FETCH": "yes", "ALLOW_ROOT": "1",
+            "RECIPE": str(REPO / "images/nano-gb10/Dockerfile"),
             "PYTHONDONTWRITEBYTECODE": "1",
         }
         self.fake("sudo", 'echo "sudo $*" >>"$LOG"\nexit 89')
@@ -81,6 +86,13 @@ class NanoBox(unittest.TestCase):
     def render(self):
         log = self.invoke(INSTALL, "--stage", str(self.unit))
         self.assertNotIn("sudo ", log)
+        self.assertNotIn("docker run", log)
+
+    def test_assemble_only_sends_the_recipe_on_stdin(self):
+        self.env["IMAGE_PRESENT"] = "no"
+        log = self.invoke(INSTALL, "--prepare")
+        self.assertIn("docker build --platform linux/arm64", log)
+        self.assertIn(f"-t qwen38-mistral-5-nano:{self.build[:24]} -\n", log)
         self.assertNotIn("docker run", log)
 
     def test_isolated_warmup_and_auth(self):
