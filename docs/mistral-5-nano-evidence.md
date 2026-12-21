@@ -348,6 +348,11 @@ Each run replays the same prefixes and retains either four tokens per step or a 
 1, 2, 3, 4 tokens after the first token. Forced replay checks target calculations and restoration
 of state after partial acceptance. Sampling needs a separate check.
 
+For these numerical replays, both servers use the same GPU memory utilization setting of
+0.82. The isolated test launcher checks available host memory before each run and does
+not impose a Docker swap limit. This differs from the throughput benchmark and the lane.
+We exclude all replay durations from the speed tables.
+
 Each policy covers 80 excerpts of 512 tokens, with a 256-token prefix and 161 scored positions
 per excerpt. The ten groups have eight excerpts each. Five come from
 [OPUS Books](https://huggingface.co/datasets/Helsinki-NLP/opus_books/tree/1f9f6191d0e91a3c539c2595e2fe48fc1420de9b) in German, French, Spanish, Italian and English.
@@ -442,6 +447,33 @@ seed 512731 for the new panels and 512732 for the combined analysis. Each excerp
 the same weight. The combined result depends on both studies. This follow-up was chosen
 after observing the first result and gives no overall false-positive guarantee across
 attempts. The initial result stays in the record.
+
+### Simultaneous verification, 21 December 2026
+
+This separate diagnostic replays **16 development texts**. At each width we save an MTP3
+stock anchor, then compare one stock repeat and one Alzeo run to it. We use 128 tokens
+of prefix and the 1, 2, 3, 4 schedule. We score offsets 21 through 120 in each text.
+At width 32, sixteen additional sequences provide load only. Each width thus has 1,600
+scored positions per engine. We checked token IDs, request membership, order and offsets.
+All scored sequences occupied the same slots as they did in the matched stock batch.
+
+Paired cells show **stock / Alzeo**. Raw KL is in nats per token. The KL difference is
+Alzeo minus stock. The interval uses 10,000 paired resamples of the texts within language
+(English, French and German, seed 81479). The same texts appear at each width, so the
+8,000 measurements share inputs. These diagnostics cannot replace the independent study.
+
+| Streams | KL | KL difference | Two-sided 95% interval | Top-1 match | TV after min-p |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 2 | 0.0008485 / 0.0009161 | 0.0000675 | -0.0000376 to 0.0001701 | 98.63% / 98.19% | 0.0110773 / 0.0114294 |
+| 4 | 0.0033083 / 0.0032309 | -0.0000774 | -0.0002714 to 0.0001285 | 97.19% / 97.38% | 0.0234780 / 0.0232349 |
+| 8 | 0.0030804 / 0.0032270 | 0.0001465 | -0.0000986 to 0.0003932 | 96.88% / 96.44% | 0.0227526 / 0.0232840 |
+| 16 | 0.0033570 / 0.0031416 | -0.0002153 | -0.0003644 to -0.0000432 | 96.31% / 97.06% | 0.0236969 / 0.0229448 |
+| 32 | 0.0034360 / 0.0033398 | -0.0000961 | -0.0003032 to 0.0001035 | 96.44% / 96.44% | 0.0236279 / 0.0237337 |
+
+At eight streams the stock repeat has a higher top-1 match and a lower KL. At sixteen
+streams both point estimates favor Alzeo. The separate `nano-batches.json` file includes
+the 16 per-text means for each engine and width. Its SHA-256 is
+`653950b6d8e7b1d578b87f1587db160c0b5f28752ff2a83d74bc185c9803d604`.
 
 ## Capability tasks
 
