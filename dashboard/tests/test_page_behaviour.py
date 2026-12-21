@@ -904,6 +904,19 @@ class TheTimelineAnnouncesOnlyWhatIsNew(unittest.TestCase):
         self.assertTrue(r["kept"], "the rows already announced stay")
         self.assertEqual(r["order"], "dcba")
 
+    def test_a_phone_can_scroll_the_recent_events_by_keyboard(self):
+        r = run(self, r"""
+        const box = $('now-timeline'), states = [];
+        const events = Array.from({length: 8}, (_, i) => ({ts: 100 + i, kind: 'state', msg: 'm' + i}));
+        for (const [n, phone] of [[0, true], [3, true], [4, true], [8, true], [8, false], [1, true]]){
+          feed({lifecycle: life({'qwen38-sglang.service': eng('ready')}, {events: events.slice(0, n)})});
+          timelineFocus(phone);
+          states.push(box.getAttribute('tabindex'));
+        }
+        report(states);
+        """)
+        self.assertEqual(r, [None, None, "0", "0", None, None])
+
     def test_now_keeps_its_last_eight_and_logs_keeps_forty(self):
         r = run(self, r"""
         const evs = Array.from({length: 50}, (_, i) => ({ts: 100 + i, kind: 'state', msg: 'm' + i}));

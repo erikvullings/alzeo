@@ -444,6 +444,15 @@ function foldEvents(evs){
   });
   return out.map(e => e.fold && e.count === 1 ? {ts: e.ts, kind: 'kernel', msg: `GPU driver refused ${e.n} allocation${e.n > 1 ? 's' : ''} at the edge of memory`} : e.fold && e.count > 1 ? {ts: e.ts, kind: 'kernel', msg: `GPU driver refused ${e.n} allocations at the edge of memory, ${clockTime(e.first)} to ${clockTime(e.ts)}`, key: 'fold' + e.first} : e);
 }
+const phoneTimeline = window.matchMedia?.('(max-width:720px)');
+function timelineFocus(phone = phoneTimeline?.matches){
+  const box = $('now-timeline');
+  if (phone && box.children.length > 3){
+    if (box.getAttribute('tabindex') !== '0') box.setAttribute('tabindex', '0');
+  } else if (box.hasAttribute('tabindex')) box.removeAttribute('tabindex');
+}
+phoneTimeline?.addEventListener?.('change', () => timelineFocus());
+
 function renderEvents(box, n){
   if (!box) return;
   const evs = foldEvents(((F.life || {}).events || []).slice().reverse()).slice(0, n);
@@ -610,6 +619,7 @@ function imgPortAsk(unit){
 afterApply(() => {
   renderServing(); renderPool(); renderRack(); renderActivity(); renderVitals(); renderPair();
   renderEvents($('now-timeline'), 8);
+  timelineFocus();
   const bad = Object.values(engines()).find(e => ['wedged', 'failed', 'degraded', 'orphan'].includes(e.state));
   const trans = Object.values(engines()).find(e => TRANSITIONAL.has(e.state) || e.state === 'stopping');
   badge('now', bad ? '!' : '', bad ? 'err' : '');
