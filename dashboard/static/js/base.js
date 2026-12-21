@@ -138,7 +138,7 @@ const NEW_LANES = new Set([MISTRAL_5_NANO_UNIT, DEEPSEEK_V41_UNIT]);
 const ART_LANES = new Set([QWEN4_35B_UNIT]);
 // the lanes whose card says Beta in a pill after New (the DeepSeek V4.1 Flash 1214 lane, 2026-12-17); the other lanes
 // in beta say so at the head of their description
-const BETA_LANES = new Set([MISTRAL_5_NANO_UNIT, DEEPSEEK_V41_UNIT]);
+const BETA_LANES = new Set([DEEPSEEK_V41_UNIT]);
 const newPill = () => el('span', 'new-pill', 'New');
 const betaPill = () => el('span', 'new-pill beta-pill', 'Beta');
 // a card's pills, New then Beta, in one box each view places; none for a lane that has neither

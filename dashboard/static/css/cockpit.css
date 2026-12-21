@@ -901,7 +901,6 @@ button.bay.soon:hover{border-color:var(--bay-soon-border)}
   .bay.nano-art .facts-line .figures .uptime{display:none}
 }
 @container (max-width:258px){
-  .bay.nano-art.pills-2 h3{margin-left:-5px; font-size:var(--t-14); padding-right:92px}
   .bay.nano-art .engine-badge{padding-inline:7px; gap:5px}
   .bay.nano-art .foot .act{padding-inline:3px}
   .bay.nano-art .foot .faint{max-width:80px}
@@ -915,7 +914,6 @@ button.bay.soon:hover{border-color:var(--bay-soon-border)}
 @container (max-width:388px){
   .nano-art .pills{gap:4px}
   .nano-art .new-pill{font-size:11px; padding:0 6px}
-  .bay.nano-art.pills-2 h3{padding-right:96px}
   .lane-panel.nano-art .who{gap:8px; align-items:start}
   .lane-panel.nano-art .names > *{white-space:normal; overflow-wrap:anywhere}
   .lane-panel.nano-art .lane-acts > .btn:not([hidden]){padding-inline:6px; white-space:normal; height:auto; min-height:44px}

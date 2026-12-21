@@ -31,9 +31,9 @@ class TopOfTheRack(unittest.TestCase):
         self.assertEqual(units[:5], ["MISTRAL_5_NANO_UNIT", "QWEN4_35B_UNIT", "QWEN4_35B_FP8_UNIT", "DEEPSEEK_V41_UNIT", "CYBER_FROST_35B_UNIT"])
         self.assertEqual(len(units), len(set(units)), "a lane listed twice")
 
-    def test_nano_and_deepseek_say_new_and_beta(self):
+    def test_nano_is_new_and_deepseek_keeps_both_badges(self):
         self.assertEqual(js_set(BASE, "NEW_LANES"), {"MISTRAL_5_NANO_UNIT", "DEEPSEEK_V41_UNIT"})
-        self.assertEqual(js_set(BASE, "BETA_LANES"), {"MISTRAL_5_NANO_UNIT", "DEEPSEEK_V41_UNIT"})
+        self.assertEqual(js_set(BASE, "BETA_LANES"), {"DEEPSEEK_V41_UNIT"})
         # both views draw a card's pills from one place, New before Beta
         self.assertIn("lanePills(unit)", NOW)
         self.assertIn("lanePills(unit)", LANES)

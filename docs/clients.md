@@ -120,7 +120,7 @@ Served model names: `qwen3.8-27b` (27B lane, both context modes),
 (Nemotron Super lane), `ornith-1.5-122b` (Ornith lane), `lfm2.5-24b-a2b` (Liquid AI LFM2.5 24B-A2B lane),
 `lfm3-1.7b` (Liquid AI LFM3 lane), `inkling-2-mini` (Inkling 2 Mini lane), `qwen4-35b-a3b` (Qwen4 35B-A3B lane),
 `qwen4-35b-a3b-fp8` (Qwen4 35B-A3B FP8 lane), `cyber-frost-35b-fp8` (Cyber-Frost 35B FP8 lane),
-`mistral-5-nano` (Mistral 5 Nano, beta) and
+`mistral-5-nano` (Mistral 5 Nano) and
 `deepseek-v4.1-flash` (DeepSeek V4.1 Flash 1214 lane, beta). Send the name, not the checkpoint path. A client set up for one lane
 keeps working on another: SGLang answers any name, and on the vLLM lanes, whose vLLM
 refuses a model it does not serve, the proxy gives such a request the served name

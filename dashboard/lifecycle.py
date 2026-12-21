@@ -685,8 +685,8 @@ DEEPSEEK_V41_UNIT = "qwen38-deepseek-v41.service"
 # its own facts, as it does the image and the video lanes. So do the Nemotron lanes, the Flash
 # FP4-Local lane, the Ornith lane and the Liquid AI LFM3 lane, vLLM too, the Unsloth GGUF lane, llama.cpp's, and the
 # Qwen4 35B-A3B FP8 and Cyber-Frost 35B FP8 lanes, TensorFold's, and the DeepSeek V4.1 Flash 1214 lane, ds4-dfm-rs's;
-# and the Mistral 5 Nano lane (beta), vLLM's on Mistral's own fork of it, which the cockpit follows as it follows the
-# family's lanes, from its table (cockpit.TABLE_LANES);
+# the Mistral 5 Nano lane runs Alzeo GB10 Engine, built on Mistral's vLLM fork.
+# The cockpit follows its startup through cockpit.TABLE_LANES.
 # the NVIDIA Nemotron Transcribe lane, llama.cpp's too, serves no text, on a port of its own.
 TEXT_UNITS = tuple(u for u in ENGINE_UNITS
                    if u not in (IMAGE_UNIT, VIDEO_UNIT, KOLIBRI_UNIT, NEMOTRON_UNIT, NEMOTRON_SUPER_UNIT, FLASH_LOCAL_UNIT,

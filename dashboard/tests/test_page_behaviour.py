@@ -3197,7 +3197,7 @@ class ALaneToComeFollowsTheNewLane(unittest.TestCase):
 
 class TheNewLaneOpensBothViews(unittest.TestCase):
     """Nano opens both views. Its own art is separate from the Qwen4 artwork.
-    Both Nano and DeepSeek have the New and Beta badges and accessible names."""
+    Both views announce the same badges in the accessible names."""
 
     def test_first_in_both_views_with_its_pill_however_often_they_render(self):
         r = run(self, r"""
@@ -3215,10 +3215,10 @@ class TheNewLaneOpensBothViews(unittest.TestCase):
         """)
         self.assertEqual(r["bay"], "Mistral 5 Nano")
         self.assertEqual((r["bayArt"], r["bayPill"]), (True, "New"))
-        self.assertTrue(r["aria"].startswith("Mistral 5 Nano, new, beta: "), r["aria"])
+        self.assertTrue(r["aria"].startswith("Mistral 5 Nano, new: "), r["aria"])
         self.assertEqual((r["card"], r["cardArt"], r["cardPill"]), ("Mistral 5 Nano", True, "New"))
         self.assertTrue(r["ariaDs"].startswith("DeepSeek V4.1 Flash 1214, new, beta: "), r["ariaDs"])
-        mine = [["Mistral 5 Nano", "New"], ["Mistral 5 Nano", "Beta"],
+        mine = [["Mistral 5 Nano", "New"],
                 ["DeepSeek V4.1 Flash 1214", "New"], ["DeepSeek V4.1 Flash 1214", "Beta"]]
         self.assertEqual(r["pills"], mine + mine)
         self.assertEqual(r["fresh"], 2, "the art is the Qwen4 lane's alone")

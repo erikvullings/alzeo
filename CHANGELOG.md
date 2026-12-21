@@ -1,6 +1,6 @@
 # Changelog
 
-## v1.70.0 (2026-12-22): Mistral 5 Nano lane (beta) with Alzeo GB10 Engine on a single 128 GB Spark
+## v1.70.0 (2026-12-22): Mistral 5 Nano with Alzeo GB10 Engine on a single 128 GB Spark
 
 Mistral 5 Nano takes text and images, calls tools and serves up to 32 requests at a time.
 Open **Now** or **Lanes**, choose **Mistral 5 Nano**, then pick a window per request and a

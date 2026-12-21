@@ -78,7 +78,7 @@ PIN_MODELS = {
     # lanes/deepseek-v41-files.txt and keeps in a folder of its own, not in a Hugging Face cache (the cockpit's
     # deepseek_v41_state)
     "DEEPSEEK_V41_REV": "Baekpica/DeepSeek-V4.1-Flash-1214-VQ-GGUF",
-    # the Mistral 5 Nano lane (beta): Mistral's NemoChonk-Nano checkpoint, its tekken tokenizer and its MTP head inside it,
+    # The Mistral 5 Nano lane uses Mistral's NemoChonk-Nano checkpoint, Tekken tokenizer and MTP head,
     # which its install fetches by the sha256 of each file (lanes/mistral-5-nano.sha256)
     "MISTRAL_5_NANO_REV": "mistralai/NemoChonk-Nano-95B-A7B-Preview",
     # the two embeddings lanes': Perplexity's pplx-embed and Mistral's Multimodal Embed
