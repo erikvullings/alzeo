@@ -104,7 +104,7 @@ class Prefix(unittest.TestCase):
         root = Path("/work/project")
         ready = threading.Barrier(2, timeout=5)
 
-        def fake(client, variant, *, scope):
+        def fake(client, variant, *, scope, window):
             self.assertEqual((client, scope), ("opencode", b"fixture"))
             ready.wait()
             return request(variant)
@@ -127,7 +127,7 @@ class Prefix(unittest.TestCase):
             self.assertNotEqual(warm.main(30000, root, client="opencode"), 0)
 
     def test_automatic_warmup_keeps_waiting_and_skips_a_missing_client(self):
-        def fake(client, variant, *, scope):
+        def fake(client, variant, *, scope, window):
             self.assertIsNone(scope)
             return request(variant) if client == "opencode" else None
 
@@ -167,6 +167,11 @@ class Prefix(unittest.TestCase):
         self.assertIsNone(warm.project_input("opencode", None))
 
     def test_isolated_provider_matches_the_installed_opencode_profile(self):
+        for window in (131072, 262144, 524288, 1048576):
+            with self.subTest(window=window):
+                self.assert_provider(window)
+
+    def assert_provider(self, window):
         # The model label and optional provider filters change the system text
         # well before the first project path, including in the Agent tab.
         class Captured(Exception):
@@ -181,7 +186,7 @@ class Prefix(unittest.TestCase):
         script = SRC.with_name("nano-prefix.py")
         with (
             patch.object(sys, "argv", [str(script), "opencode", "first"]),
-            patch.dict(os.environ, {"HOME": "/home/first"}),
+            patch.dict(os.environ, {"HOME": "/home/first", "ALZ_NANO_WINDOW": str(window)}),
             patch("socket.if_nameindex", return_value=[(1, "lo")]),
             patch.object(Path, "cwd", return_value=Path("/work")),
             patch.object(Path, "mkdir"),
@@ -199,7 +204,7 @@ class Prefix(unittest.TestCase):
         ctx, out = map(
             int,
             subprocess.check_output(
-                [str(clients / "oc-limits.sh"), model], text=True
+                [str(clients / "oc-limits.sh"), model, str(window)], text=True
             ).split()[:2],
         )
         expected = profile["provider"](
@@ -207,7 +212,7 @@ class Prefix(unittest.TestCase):
             "unused",
             ctx,
             out,
-            label(model, "1048576"),
+            label(model, str(window)),
             "2",
         )
         expected["options"]["apiKey"] = "only-a-probe"

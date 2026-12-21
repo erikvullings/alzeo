@@ -97,6 +97,30 @@ class Prepare(unittest.TestCase):
         self.images.add("qwen38-kolibri:1.0")
         self.assertIs(self.cp.collect_lanes_ready()["kolibri"], True)
 
+    def test_nano_load_accepts_only_the_profile_table_and_only_on_a_switch(self):
+        cp = self.cp
+        raw = "--max-model-len 262144 --gpu-memory-utilization 0.74 --max-num-seqs 32"
+        cfg = cp.nano_settings(raw)
+        self.assertEqual((cfg["window"], cfg["budget"]), ("256k", "shared"))
+        self.assertTrue(cp.nano_settings(raw + " --max-model-len 131072")["unknown"])
+        target = "mistral-5-nano"
+        base = {"target": target, "nano_window": "128k", "nano_budget": "compact", "nano_boot": "keep"}
+        for k, meta in cfg["windows"].items():
+            for budget in meta["memory"]:
+                for startup, flag in (("keep", "--nano-load"), ("select", "--nano-profile")):
+                    args = {**base, "nano_window": k, "nano_budget": budget, "nano_boot": startup}
+                    clean = {"target": target, **cp.nano_options(args)}
+                    self.assertEqual(cp.ACTIONS["switch"]["argv"](clean),
+                                     ["bash", str(REPO / "switch-model.sh"), target, flag, k, budget])
+        for bad in ({"nano_window": "1048576"}, {"nano_budget": 0.82}, {"nano_boot": ["keep"]},
+                    {"nano_budget": "compact; id"}, {"nano_boot": "true"}, {"extra": "argv"},
+                    {"target": "stock"}, {"nano_window": None}):
+            with self.subTest(bad=bad):
+                self.assertEqual(cp.start_action("switch", {**base, **bad}), (400, {"error": "invalid Nano settings"}))
+        self.assertEqual(cp.start_action("switch", {"target": target, "nano_budget": "compact"})[0], 400)
+        self.assertEqual(cp.start_action("clients", base)[0], 400)
+        self.assertEqual(cp.ACTIONS["switch"]["argv"]({"target": "stock"}), ["bash", str(REPO / "switch-model.sh"), "stock"])
+
     def test_nano_load_checks_the_bound_snapshot_in_its_own_cache(self):
         cache = self.tmp / "private-nano"
         unit = "qwen38-mistral-5-nano.service"
@@ -114,7 +138,10 @@ class Prepare(unittest.TestCase):
                 f"ExecStart=/usr/bin/docker run --mount type=bind,source={src},target=/checkpoint,readonly "
                 f"{tag} /checkpoint/snapshots/{pin} --revision {pin} --served-model-name {lane}\n")
         path.write_text(text)
-        self.assertEqual(self.cp.unit_target(unit), {"model": model, "target": lane})
+        info = self.cp.unit_target(unit)
+        self.assertEqual(info, {"model": model, "target": lane, "nano": self.cp.nano_settings(text)})
+        self.assertEqual(info["nano"]["window"], "1m")
+        self.assertEqual(info["nano"]["budget"], "dedicated")
         self.assertIs(self.cp.lane_startable(lane), False)
         weights = {str(i): f"consolidated-{i:05d}-of-00004.safetensors" for i in range(1, 5)}
         (snap / "consolidated.safetensors.index.json").write_text(json.dumps({"weight_map": weights}))

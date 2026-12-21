@@ -390,11 +390,7 @@ case "$CHOICE" in
     CTX=368000; OUT=131072; LABEL="local, 524K"
     ;;
   mistral-5-nano)
-    # Leave a 25k margin for the client and a 64k answer in the 1,048,576 token window.
-    case "${SELECTOR:-1m}" in
-      1m) CTX=959000; OUT=64000; LABEL="local, 1M" ;;
-      *) printf 'oc-limits: unknown Nano window "%s" (use 1m)\n' "$SELECTOR" >&2; exit 2 ;;
-    esac
+    exec python3 -IB "$(dirname "$0")/oc-mistral-5-nano.py" --pair "${SELECTOR:-1m}"
     ;;
   deepseek-v41)
     # The DeepSeek V4.1 Flash 1214 lane (beta) is served by ds4-dfm-rs, one request at a time over the window in the

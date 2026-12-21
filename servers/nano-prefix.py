@@ -50,6 +50,15 @@ if sys.argv[3:] == ["--project"]:
 elif sys.argv[3:]:
     raise SystemExit(2)
 model = "mistral-5-nano"
+# Only this script and the local client enter the isolated namespace. These
+# public values are checked against the real provider for every window.
+window = int(os.environ.get("ALZ_NANO_WINDOW", "1048576"))
+label, context, prompt, output = {
+    131072: ("128K", 129000, 128000, 32000),
+    262144: ("256K", 259000, 258000, 64000),
+    524288: ("512K", 519000, 518000, 64000),
+    1048576: ("1M", 1038000, 1037000, 64000),
+}[window]
 received = []
 event = threading.Event()
 
@@ -73,7 +82,7 @@ class Capture(BaseHTTPRequestHandler):
                 {
                     "object": "list",
                     "data": [
-                        {"object": "model", "id": model, "max_model_len": 1048576}
+                        {"object": "model", "id": model, "max_model_len": window}
                     ],
                 },
             )
@@ -116,8 +125,8 @@ with ThreadingHTTPServer(("127.0.0.1", 0), Capture) as server:
         "options": {"baseURL": base + "/v1", "apiKey": "only-a-probe"},
         "models": {
             model: {
-                "name": "Mistral 5 Nano (preview) (local, 1M)",
-                "limit": {"context": 1038000, "input": 1037000, "output": 64000},
+                "name": f"Mistral 5 Nano (preview) (local, {label})",
+                "limit": {"context": context, "input": prompt, "output": output},
                 "variants": {
                     level: {"reasoning_effort": level}
                     for level in ("high", "low", "max")

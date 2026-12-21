@@ -1085,7 +1085,8 @@ const argvFor = (name, p) => name === 'unit' ? ['sudo', '-n', '/usr/bin/systemct
   : name === 'speech_boot' ? ['sudo', '-n', '/usr/bin/systemctl', p.verb, SPEECH_UNIT]
   : name === 'fit_opencode' ? ['python3', 'clients/oc-fit-limits.py', '--restart-agent']
   : name === 'boot_off' ? ['sudo', '-n', '/usr/bin/systemctl', 'disable', p.unit]
-  : name === 'switch' ? ['bash', 'switch-model.sh', p.target] : name === 'fetch' ? ['bash', 'switch-model.sh', p.target, '--fetch']
+  : name === 'switch' ? ['bash', 'switch-model.sh', p.target].concat(p.nano_window ? [p.nano_boot === 'keep' ? '--nano-load' : '--nano-profile', p.nano_window, p.nano_budget] : [])
+  : name === 'fetch' ? ['bash', 'switch-model.sh', p.target, '--fetch']
   : name === 'clients' ? ['bash', 'switch-model.sh', p.target, '--clients']
   : name === 'prepare' ? ['bash', 'lanes/prepare-lane.sh', laneOfTarget(p.target)].concat(['flash', '27b'].includes(laneOfTarget(p.target)) ? [p.target] : [])
   : name === 'gpu_clock' && GC.has !== false && ((F.config || {}).gpu_clock_argv || {})[p.cap] ? F.config.gpu_clock_argv[p.cap]
@@ -1122,6 +1123,7 @@ function syncInert(){
 }
 function openSheet(focusId = 'sh-go'){
   const a = document.activeElement; OPENER.sheet = a && !a.closest('#scrim') ? a : OPENER.sheet;
+  show('sh-nano', !!(SHEET && SHEET.nano));
   $('scrim').hidden = false; syncInert(); setTimeout(() => $(focusId).focus(), 0);
 }
 // A result's screen takes the shape of what it shows: its own proportions, as wide as the
@@ -1413,7 +1415,7 @@ function besideJourneySteps(unit){
   return steps;
 }
 
-function laneJourneySteps(target){
+function laneJourneySteps(target, nano = null){
   const unit = TARGET_UNIT(target);
   // a lane beside every lane: its Load downloads what it lacks, enables it and
   // starts it, and stops nothing (no switch drives it)
@@ -1450,7 +1452,7 @@ function laneJourneySteps(target){
   // it (a lane started as installed is not the boot lane) or switch it back, which no update
   // asked for (found in review, 2026-10-17). The lane's card asks the same of it (lanes.js).
   const sv0 = servingEngine();
-  if (sv0 && sv0[0] === unit && laneTarget(unit) === target && (updateOwed(unit) || applies))
+  if (!nano && sv0 && sv0[0] === unit && laneTarget(unit) === target && (updateOwed(unit) || applies))
     return steps.concat(!WINDOW_CLIENTS.has(unit) ? [] : bootUnit() === unit ? [clientsStep(unit, target)] : [clientsOnlyStep(unit, target)],
                         [{name: 'unit', params: {verb: 'restart', unit}, title: `Restart ${LANE_NAME[unit]} on what the update installed`,
              desc: `It answers again in ${readyIn(unit)}.` + (isImageLane(unit) || unit === VIDEO_UNIT ? ' A generation in flight is lost.' : '')}]);
@@ -1463,7 +1465,15 @@ function laneJourneySteps(target){
   // alone and it failed again on the same missing file (found in review, 2026-10-20)
   const whole = !lane || (F.lanesStartable || {})[lane] !== false;
   const switchAt = steps.length;
-  if (enabled !== unit || (curTarget && curTarget !== target) || (!curTarget && LANE_TARGETS[unit].length > 1 && target !== LANE_TARGETS[unit][0])
+  if (nano){
+    const live = servingEngine(), cfg = (engines()[unit] || {}).nano || {};
+    const changed = cfg.window !== nano.nano_window || cfg.budget !== nano.nano_budget;
+    if (!changed && nano.nano_boot === 'keep' && live && live[0] === unit && !updateOwed(unit) && !steps.length) return [];
+    steps.push({name:'switch', params:{target, ...nano},
+      title:'Set Nano to ' + nano.nano_window.toUpperCase() + ' · ' + nanoBudgetLabel[nano.nano_budget],
+      desc:'Verifies the checkpoint and updates the local clients. '
+        + (nano.nano_boot === 'keep' ? 'Keeps the current startup settings.' : 'Makes Nano the model that starts at boot.')});
+  } else if (enabled !== unit || (curTarget && curTarget !== target) || (!curTarget && LANE_TARGETS[unit].length > 1 && target !== LANE_TARGETS[unit][0])
       || !whole || (pend && pendAsked && !applies))
     // for a boot lane that lacks a file, the step fetches or copies it: up to 102 GB, not a check
     steps.push({name: 'switch', params: {target},
@@ -1492,7 +1502,7 @@ function laneJourneySteps(target){
   const updated = !!updateOwed(unit);
   if (serving && serving[0] === unit && (switched || updated))
     steps.push({name: 'unit', params: {verb: 'restart', unit},
-      title: switched ? `Restart ${LANE_NAME[unit]} on the new checkpoint` : `Restart ${LANE_NAME[unit]} on what the update installed`,
+      title: nano ? 'Restart Nano with these settings' : switched ? `Restart ${LANE_NAME[unit]} on the new checkpoint` : `Restart ${LANE_NAME[unit]} on what the update installed`,
       desc: `It answers again in ${readyIn(unit)}.` + (isImageLane(unit) || unit === VIDEO_UNIT ? ' A generation in flight is lost.' : '')});
   else if (!serving || serving[0] !== unit)
     steps.push({name: 'unit', params: {verb: 'start', unit}, title: `Start ${LANE_NAME[unit]}`, desc: `It loads and answers in ${readyIn(unit)}.`});
@@ -1607,6 +1617,34 @@ function roomWarns(unit, target, steps){
   return [`${up.map(u => LANE_NAME[u]).join(' and ')} run${many ? '' : 's'} beside every lane and keep${many ? '' : 's'} ${many ? 'their' : 'its'} memory: a lane loaded now gets a smaller KV cache, or leaves the box less. `
     + (little ? `This one leaves the box as little as ${little} GiB by itself: stop ${many ? 'them' : 'it'} first.` : `Stop ${many ? 'them' : 'it'} first to give it everything.`)];
 }
+// Keep both knobs in the confirmation sheet so Now and Lanes launch the same command.
+const nanoBudgetLabel = {compact: 'Compact', shared: 'Balanced', dedicated: 'Maximum'};
+function pickNano(target, opts){
+  const cfg = (engines()[MISTRAL_5_NANO_UNIT] || {}).nano;
+  if (target !== 'mistral-5-nano' || !cfg || !cfg.windows || !$('sh-nano')) return null;
+  const panel = $('sh-nano'), windowPick = $('sh-nano-window'), budget = $('sh-nano-budget'), boot = $('sh-nano-boot');
+  const atBoot = bootUnit() === MISTRAL_5_NANO_UNIT;
+  panel.disabled = false;
+  windowPick.value = cfg.window || '1m'; budget.value = cfg.budget || 'dedicated';
+  boot.checked = false; show('sh-nano-boot-row', !atBoot);
+  const read = () => {
+    const k = windowPick.value, b = budget.value, info = cfg.windows[k], share = info.memory[b];
+    const total = ((F.machine || {}).mem || {}).MemTotal;
+    const aim = total ? fmtGiB(share * total) + ' target · ' + fmtGiB((1 - share) * total) + ' outside the budget, including the OS.'
+      : (100 * share).toFixed(1) + '% of unified memory targeted.';
+    const purpose = {compact: 'Leaves room for other apps.', shared: 'Extra cache for parallel work.', dedicated: 'Largest shared cache for a dedicated box.'};
+    setText('sh-nano-memory', purpose[b] + ' ' + aim);
+    setText('sh-nano-oc', fmtN(info.tokens) + ' tokens including the answer. OpenCode 2 normally compacts near '
+      + fmtN(info.compaction) + '. The KV pool is shared across requests.');
+    return {nano_window:k, nano_budget:b, nano_boot:!atBoot && boot.checked ? 'select' : 'keep'};
+  };
+  panel.onchange = () => {
+    if (!SHEET || SHEET.running || SHEET.target !== target || panel.disabled) return;
+    drawJourney(target, opts, read(), true);
+  };
+  return read();
+}
+
 function askJourney(target, opts = {}){
   if (offline) return toast('The cockpit is unreachable right now: nothing can be started.', 'err');
   if (loadRunning()) return toast(LOAD_RUNNING, 'warn');
@@ -1614,15 +1652,25 @@ function askJourney(target, opts = {}){
   if (!$('scrim').hidden) return;
   const unit = TARGET_UNIT(target);
   if (!installed(unit)) return toast(`${LANE_NAME[unit]} is not installed on this box. ${installHint(unit)}`, 'warn', 7000);
-  const steps = laneJourneySteps(target);
-  if (!steps.length) return toast(`${TARGET_NAME[target]} is already serving.`, 'ok');
-  setText('sh-title', `Load ${TARGET_NAME[target]}`);
+  drawJourney(target, opts, pickNano(target, opts), false);
+}
+function drawJourney(target, opts, nano, refresh){
+  const unit = TARGET_UNIT(target), steps = laneJourneySteps(target, nano);
+  if (!steps.length && !nano) return toast(`${TARGET_NAME[target]} is already serving.`, 'ok');
+  setText('sh-title', nano ? 'Load Mistral 5 Nano' : `Load ${TARGET_NAME[target]}`);
   setText('sh-lede', (TARGET_NOTE[target] || '') + `\n\nThe page runs these steps one after the other, each as its own job, and stops at the first that fails. Hide puts this window away while they run; closing the page stops the chain after the step that is running.` + (F.config.dry_run ? '\n\nDry run: nothing will really be executed, the state on the box never moves, and a gate can refuse a later step of the walk-through because it still reads the box as it was.' : ''));
   const w = $('sh-warns'); clear(w);
   // the Load of a lane beside every lane stops nothing and takes no turn on the GPU: none of the warnings below,
   // which are a Load's that takes that turn from the lane that serves, is true of it (code review of v1.60.0)
   const serving = BESIDE_UNITS.has(unit) ? null : servingEngine();
   const warns = roomWarns(unit, target, steps);
+  if (nano){
+    setText('sh-lede', 'Text and images · Up to 32 simultaneous requests. The Mistral 5 Ecosystem Open-Weight License applies.'
+      + (F.config.dry_run ? ' Dry run. No changes will be made.' : ''));
+    if ((engines()[unit].nano || {}).unknown) warns.push('The installed profile is unrecognized. Loading replaces those settings.');
+    if (steps.some(s => s.name === 'unit' && s.params.verb === 'restart'))
+      warns.push('Restarting clears the prefix cache and interrupts active requests. Finish your current turn first.');
+  }
   if (serving && serving[0] === UFLASH && TRANSITIONAL.has(serving[1].state)) warns.push('Flash is booting: stopping now throws that boot away, and the next start takes a whole boot again.');
   if (serving && serving[0] !== unit && (serving[0] === U27 || serving[0] === UFLASH || serving[0] === LFM25_UNIT || serving[0] === INKLING_UNIT || serving[0] === QWEN4_35B_UNIT || serving[0] === KOLIBRI_UNIT || isVllmTable(serving[0]) || isLlamacpp(serving[0]) || isTensorfold(serving[0]) || isDs4(serving[0]))) warns.push(`Agent clients on ${proxyPort()} lose their engine until a text lane answers again.`);
   // stopped for another lane, or restarted on its other checkpoint: either ends a generation
@@ -1643,8 +1691,12 @@ function askJourney(target, opts = {}){
   $('sheet').setAttribute('aria-describedby', 'sh-lede sh-warns sh-status');
   setText('sh-status', journeyTime(steps, unit, target)); $('sh-status').className = 'status';
   const go = $('sh-go'); go.disabled = false; go.className = 'btn primary'; setText(go, `Load ${LANE_NAME[unit]}`);
-  SHEET = {mode: 'journey', target, steps, idx: 0, onClose: opts.onClose};
-  openSheet();
+  if (nano && !steps.length){
+    go.disabled = true;
+    setText('sh-status', 'Nano is using these settings. Change an option to reload.');
+  }
+  SHEET = {mode: 'journey', target, steps, idx: 0, onClose: opts.onClose, nano};
+  if (!refresh) openSheet(nano ? 'sh-nano-window' : 'sh-go');
   if (steps.some(s => s.name === 'switch' || s.name === 'prepare')) journeyPlan(SHEET, unit);
 }
 // How long a Load takes: the page can time a boot, not a download, so "in all" is said only of a Load with none. It stood
@@ -1695,7 +1747,12 @@ function jLive(i, text){
 }
 const jobLast = cur => String((cur.lines || []).slice(-1)[0] || '').replace(/\x1b\[[0-9;]*[A-Za-z]/g, '').trim();
 async function runJourney(){
-  const S = SHEET; S.running = true;
+  const S = SHEET;
+  if (S.nano){
+    if (!S.steps.length) return;
+    $('sh-nano').disabled = true;
+  }
+  S.running = true;
   $('sh-go').disabled = true; setText($('sh-cancel'), 'Hide'); journeyChanged();
   // A step that fails stops the chain, said in one place: the window comes back over whatever was open
   // (the menu, the image viewer), with the focus on its status line, never on a button, and deaf to Escape

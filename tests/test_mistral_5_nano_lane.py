@@ -185,6 +185,79 @@ class NanoBox(unittest.TestCase):
         self.invoke(INSTALL, "--fetch")
         self.assertIn("checkpoint about 24 GB to download", self.output)
 
+    def test_windows_and_memory_are_independent_and_survive_rendering(self):
+        for key, tokens, compact in (("128k", 131072, "0.615"), ("256k", 262144, "0.62"),
+                                     ("512k", 524288, "0.635"), ("1m", 1048576, "0.66")):
+            for profile, gmu in (("compact", compact), ("shared", "0.74"), ("dedicated", "0.82")):
+                with self.subTest(key=key, budget=profile):
+                    self.invoke(INSTALL, "--stage", str(self.unit), "--profile", key, profile)
+                    text = self.unit.read_text()
+                    self.assertIn(f"--max-model-len {tokens} --gpu-memory-utilization {gmu} ", text)
+                    self.assertIn(f"Environment=ALZ_NANO_WINDOW={tokens}\n", text)
+                    self.render()
+                    self.assertEqual(self.unit.read_text(), text)
+
+    def test_unknown_sizes_and_profiles_fail_before_fetch_or_privilege(self):
+        for args in (("stock", "128k", "compact"), (NAME, "131072", "compact"), (NAME, "2m", "shared"),
+                     (NAME, "128k", "0.8"), (NAME, "1m", "shared", "extra"), (NAME, "256k")):
+            with self.subTest(args=args):
+                log = self.invoke("switch-model.sh", args[0], "--nano-load", *args[1:], ok=False)
+                self.assertNotIn("sudo ", log)
+                self.assertNotIn("docker run", log)
+        self.unit.write_text(self.unit.read_text() + "\n--max-model-len 999999999\n")
+        before = self.unit.read_bytes()
+        self.invoke(INSTALL, "--stage", str(self.unit), ok=False)
+        self.assertEqual(self.unit.read_bytes(), before)
+
+    def test_real_switch_script_updates_all_windows_and_resets_the_buffer(self):
+        self.fake("sudo", '''echo "sudo $*" >>"$LOG"
+case "$1" in
+  install) [ "$5" = "$LANES_UNIT_DIR/qwen38-mistral-5-nano.service" ] || exit 81
+           shift; exec /usr/bin/install "$@" ;;
+  systemctl) [ "$2" = daemon-reload ] || [ "$2" = restart ] || exit 82 ;;
+  *) exit 83 ;;
+esac''')
+        self.fake("systemctl", '''echo "systemctl $*" >>"$LOG"
+[ "$*" = "is-active --quiet opencode-web.service" ]''')
+        config = self.config / "opencode.json"
+        config.write_text(json.dumps({"provider": {"qwen38": {}}, "model": "qwen38/qwen3.8-27b"}))
+        (self.config / "opencode.major").write_text("2\n")
+        for size, ctx, threshold, answer in (("128k", 129000, 119808, 32000), ("256k", 259000, 247808, 64000),
+                                             ("512k", 519000, 505808, 64000), ("1m", 1038000, 1019808, 64000),
+                                             ("128k", 129000, 119808, 32000)):
+            with self.subTest(size=size):
+                log = self.invoke("switch-model.sh", NAME, "--nano-load", size, "shared")
+                self.assertIn("sudo systemctl restart opencode-web.service", log)
+                self.assertNotRegex(log, r"sudo systemctl (?:enable|disable|start|stop) ")
+                doc = json.loads(config.read_text())
+                self.assertEqual(doc["model"], f"{NAME}/{NAME}")
+                item = doc["provider"][NAME]["models"][NAME]
+                self.assertIn(f"(local, {size.upper()})", item["name"])
+                lim = item["limit"]
+                self.assertEqual(lim, {"context": ctx, "input": ctx - 1000, "output": answer})
+                self.assertEqual(lim["input"] - doc["compaction"]["buffer"], threshold)
+                self.assertGreaterEqual(int(ctx * .99) - threshold, 7800)
+                self.assertTrue(doc["compaction"]["background"])
+        subprocess.run(["python3", "-IB", "clients/oc-point-default.py", str(config), "27b", "stock", "262144"],
+                       cwd=self.repo, env={**self.env, "OC_MAJOR": "2"}, check=True, stdout=subprocess.PIPE)
+        self.assertNotIn("buffer", json.loads(config.read_text())["compaction"])
+        self.assertFalse(list(self.config.glob(".nano-buffer-*")))
+
+    def test_custom_buffer_and_other_defaults_are_not_taken_over(self):
+        config = self.config / "opencode.json"
+        (self.config / "opencode.major").write_text("2\n")
+        for active, buffer in (("other/remote", None), ("qwen38/qwen3.8-27b", 8192), ("qwen38/qwen3.8-27b", "8%")):
+            doc = {"model": active, "provider": {"qwen38": {}, "other": {}}, "compaction": {}}
+            if buffer is not None:
+                doc["compaction"]["buffer"] = buffer
+            config.write_text(json.dumps(doc))
+            self.invoke("switch-model.sh", NAME, "--select")
+            saved = json.loads(config.read_text())
+            self.assertEqual(saved["compaction"].get("buffer"), buffer)
+            if active == "other/remote":
+                self.assertEqual(saved["model"], active)
+            self.assertFalse(list(self.config.glob(".nano-buffer-*")))
+
     def test_fetch_only(self):
         before = self.unit.read_bytes()
         log = self.invoke("switch-model.sh", NAME, "--fetch")

@@ -3947,8 +3947,10 @@ fi
 [ -f "$MISTRAL_5_NANO_UNIT_PATH" ] && OC_MISTRAL_5_NANO=1
 OC_MISTRAL_5_NANO_CTX=""; OC_MISTRAL_5_NANO_OUT=""; OC_MISTRAL_5_NANO_NAME=""; OC_MISTRAL_5_NANO_WINDOW=""
 if [ "$OC_MISTRAL_5_NANO" -eq 1 ]; then
-  OC_MISTRAL_5_NANO_WINDOW=1048576
-  OC_MISTRAL_5_NANO_PAIR="$("$REPO_DIR/clients/oc-limits.sh" mistral-5-nano)" \
+  _nano_settings="$(python3 -IB "$REPO_DIR/clients/oc-mistral-5-nano.py" --installed "$MISTRAL_5_NANO_UNIT_PATH")" \
+    || die "cannot determine the installed Nano window"
+  OC_MISTRAL_5_NANO_WINDOW="${_nano_settings%% *}"
+  OC_MISTRAL_5_NANO_PAIR="$("$REPO_DIR/clients/oc-limits.sh" mistral-5-nano "$OC_MISTRAL_5_NANO_WINDOW")" \
     || die "oc-limits.sh refused mistral-5-nano (repo bug: please open an issue)"
   OC_MISTRAL_5_NANO_CTX="${OC_MISTRAL_5_NANO_PAIR%% *}"; OC_MISTRAL_5_NANO_OUT="$(echo "$OC_MISTRAL_5_NANO_PAIR" | cut -d' ' -f2)"
   OC_MISTRAL_5_NANO_NAME="$(python3 "$REPO_DIR/clients/oc-point-default.py" --label mistral-5-nano "$OC_MISTRAL_5_NANO_WINDOW" || true)"
@@ -4605,6 +4607,16 @@ if [ -f "$OC_USER_CFG" ]; then
         || { [ $? -eq 3 ] || echo "NOTE: could not update the Qwen4 35B-A3B limits in $OC_USER_CFG; check them by hand ($_q4c $_q4i $_q4o)"; }
     fi
     unset _q4c _q4i _q4o
+  fi
+  # The user's OpenCode file can predate a change to the installed window.
+  if [ "$OC_MISTRAL_5_NANO" -eq 1 ] && [ -n "$OC_MISTRAL_5_NANO_CTX" ]; then
+    read -r _nc _ni _no < <(python3 -IB "$REPO_DIR/clients/oc-mistral-5-nano.py" --limits "$OC_MISTRAL_5_NANO_CTX" "$OC_MISTRAL_5_NANO_OUT") \
+      || die "could not resolve Nano client limits"
+    python3 "$REPO_DIR/clients/oc-merge-limits.py" "$OC_USER_CFG" mistral-5-nano mistral-5-nano "$_nc" "$_no" --input "$_ni" >/dev/null \
+      || { [ $? -eq 3 ] || echo "NOTE: check the Nano limits in $OC_USER_CFG"; }
+    python3 "$REPO_DIR/clients/oc-point-default.py" --name-only "$OC_USER_CFG" mistral-5-nano mistral-5-nano "$OC_MISTRAL_5_NANO_WINDOW" \
+      || echo "NOTE: check the Nano label in $OC_USER_CFG"
+    unset _nc _ni _no
   fi
 fi
 # The default model and the served entry's picker name follow the install, not

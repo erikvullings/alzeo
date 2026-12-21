@@ -107,6 +107,8 @@ def label_for(choice: str, window: str) -> str | None:
         ctx = 0
     if ctx >= 1_000_000:
         suffix = " (local, 1M)"
+    elif choice == "mistral-5-nano" and ctx in (131_072, 262_144, 524_288):
+        suffix = f" (local, {ctx // 1024}K)"
     elif ctx:
         suffix = f" (local, {ctx // 1000}K)"
     else:
@@ -179,6 +181,7 @@ def point(path: str, lane: str, choice: str, window: str, name_only: bool) -> No
         if m.get("name") != name:
             new["provider"][prov]["models"][mid]["name"] = name
             new_text = ocm.set_member(new_text, ["provider", prov, "models", mid], "name", json.dumps(name))
+    new_text, buffer_update = ocm.nano_buffer(path, new_text, new)
     moved = cfg.get("model") != new.get("model") or cfg.get("small_model") != new.get("small_model")
     if new_text == text:
         print(f"opencode entry {want} ({path}){shown}: unchanged" if name_only else
@@ -190,6 +193,7 @@ def point(path: str, lane: str, choice: str, window: str, name_only: bool) -> No
             sys.exit(1)
         what = f"opencode default model -> {want}" if moved else f"opencode entry {want}"
         print(f"{what} ({path}){shown} (backup {saved})")
+    ocm.record_nano_buffer(buffer_update)
     for key, cur in kept:
         print(f"NOTE: {key} in {path} is {cur}, not this box's: left as it is. This box serves")
         print(f"      {want}; pick it in opencode, or set \"{key}\" to it yourself.")

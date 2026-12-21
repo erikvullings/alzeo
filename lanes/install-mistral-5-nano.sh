@@ -24,17 +24,21 @@ MISTRAL_5_NANO_REPO="mistralai/NemoChonk-Nano-95B-A7B-Preview"
 MISTRAL_5_NANO_REV="8b1fcd46eae2d962c3ccdab0d1dc929990ac2a07"
 MISTRAL_5_NANO_IMAGE="ghcr.io/hasso5703/nano-gb10@sha256:0dda15b22bbdbfdefc7ce8cee96b8b2cc6b6a09584e755714fb01e09070f73bb"
 MISTRAL_5_NANO_GB="64"
-MISTRAL_5_NANO_GMU="0.82"
 MISTRAL_5_NANO_SEQS="32"
-MISTRAL_5_NANO_MAXLEN="1048576"
 MISTRAL_5_NANO_MEMORY="110"
 die(){ printf 'ERROR: %s\n' "$*" >&2; exit 1; }
 step(){ printf '\n%s\n' "$*"; }
 
 MODE=full; ACTION=install; SMOKE=1; STAGE_OUT=""
-for a in "$@"; do
+original_args=("$@")
+settings=()
+while (( $# )); do
+  a=$1; shift
   case "$a" in
     --no-smoke) SMOKE=0 ;;
+    --profile)
+      [[ $# -ge 2 && ${#settings[@]} -eq 0 ]] || die "--profile needs one context and one memory setting"
+      settings=(--profile "$1" "$2"); shift 2 ;;
     --uninstall|--units-only|--prepare|--fetch|--stage|--switch-stage)
       [ "$MODE" = full ] || die "choose a single mode"
       case "$a" in
@@ -47,6 +51,9 @@ for a in "$@"; do
   esac
 done
 [[ $MODE != stage || -n $STAGE_OUT ]] || die "--stage requires an output file"
+if (( ${#settings[@]} )) && [[ $MODE != stage && $MODE != switch-stage ]]; then
+  die "use --profile with --stage or --switch-stage"
+fi
 [[ $(id -u) != 0 || ${ALLOW_ROOT:-0} == 1 ]] || die "run this as the account using Alzeo"
 while [[ $HOME != / && $HOME == */ ]]; do HOME="${HOME%/}"; done
 export HOME
@@ -59,7 +66,7 @@ INSTALLED="${LANES_UNIT_DIR:-/etc/systemd/system}/$UNIT"
 [ "$ACTION" = uninstall ] || [ "$(box_mem_class)" != 64 ] || lane_fits mistral-5-nano || die "The Mistral 5 Nano lane needs a 128 GB DGX Spark, and this box is a 64 GB one."
 # shellcheck source=lanes/vllm-lane.sh
 . "$HERE/lanes/vllm-lane.sh"
-docker_session bash "$HERE/lanes/${BASH_SOURCE[0]##*/}" "$@"
+docker_session bash "$HERE/lanes/${BASH_SOURCE[0]##*/}" "${original_args[@]}"
 MODEL="$MISTRAL_5_NANO_REPO"; MODEL_REV="$MISTRAL_5_NANO_REV"
 WEIGHTS_GB="$MISTRAL_5_NANO_GB"
 VLANE_CACHE="${MISTRAL_5_NANO_HF_CACHE:-$(unit_hf_cache "$INSTALLED")}"
@@ -82,6 +89,10 @@ LOCAL_IMAGE="qwen38-mistral-5-nano:${build_id:0:24}"
 cache="$CONFIG_DIR/mistral-5-nano-cache"
 warm="$CONFIG_DIR/nano-warmup.py"
 render_unit(){
+  local values MISTRAL_5_NANO_MAXLEN MISTRAL_5_NANO_GMU
+  if (( ! ${#settings[@]} )); then settings=(--installed "$INSTALLED"); fi
+  values="$(python3 -IB "$HERE/clients/oc-mistral-5-nano.py" "${settings[@]}")" || die "cannot resolve Nano settings"
+  read -r MISTRAL_5_NANO_MAXLEN MISTRAL_5_NANO_GMU <<< "$values"
   local path
   for path in "$HOME" "$HF_CACHE"; do
     [[ $path =~ ^/[a-zA-Z0-9_./+-]+$ ]] || die "use absolute home and cache paths without shell metacharacters"

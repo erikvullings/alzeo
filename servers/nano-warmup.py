@@ -93,7 +93,7 @@ def project_input(client, directory, *, include_home_path=False):
     return json.dumps(data).encode("utf-8")
 
 
-def collect(client, variant, root=ROOT, *, scope=None):
+def collect(client, variant, root=ROOT, *, scope=None, window=1048576):
     if client not in ("opencode", "claude") or variant not in ("first", "second"):
         raise ValueError("unsupported capture")
     binary = executable(client)
@@ -160,6 +160,7 @@ def collect(client, variant, root=ROOT, *, scope=None):
         "DISABLE_AUTOUPDATER": "1",
         "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
         "OPENCODE_DISABLE_AUTOUPDATE": "true",
+        "ALZ_NANO_WINDOW": str(window),
         "OPENCODE_DISABLE_MODELS_FETCH": "true",
         "OPENCODE_DISABLE_DEFAULT_PLUGINS": "true",
         "OPENCODE_DISABLE_LSP_DOWNLOAD": "true",
@@ -252,6 +253,7 @@ class Local:
     def __init__(self, port, key):
         if not 1 <= port <= 65535 or not key or "\n" in key or "\r" in key:
             raise ValueError("invalid loopback endpoint")
+        self.window = int(os.environ.get("ALZ_NANO_WINDOW", "1048576"))
         self.port = port
         self.key = key
 
@@ -303,7 +305,10 @@ class Local:
     def ready(self):
         try:
             rows = self.request("/v1/models", timeout=3)["data"]
-            return bool(rows) and rows[0]["id"] == MODEL
+            if not rows or rows[0]["id"] != MODEL:
+                return False
+            self.window = int(rows[0].get("max_model_len") or self.window)
+            return self.window in (131072, 262144, 524288, 1048576)
         except (
             OSError,
             ValueError,
@@ -340,19 +345,19 @@ class Local:
         return used
 
 
-def capture_pair(client, scope, *, parallel):
+def capture_pair(client, scope, *, parallel, window):
     if parallel:
         # A manual warmup is on the user's critical path. The two captures
         # have separate namespaces, empty homes and local listeners.
         with ThreadPoolExecutor(max_workers=2) as pool:
             jobs = [
-                pool.submit(collect, client, variant, scope=scope)
+                pool.submit(collect, client, variant, scope=scope, window=window)
                 for variant in ("first", "second")
             ]
             return tuple(job.result() for job in jobs)
     # During service startup, use less memory while the weights load.
-    first = collect(client, "first", scope=scope)
-    return first, first and collect(client, "second", scope=scope)
+    first = collect(client, "first", scope=scope, window=window)
+    return first, first and collect(client, "second", scope=scope, window=window)
 
 
 def main(port, project=None, *, include_home_path=False, client=None):
@@ -385,7 +390,7 @@ def main(port, project=None, *, include_home_path=False, client=None):
     for app in clients:
         try:
             scope = project_input(app, project, include_home_path=include_home_path)
-            pair = capture_pair(app, scope, parallel=manual)
+            pair = capture_pair(app, scope, parallel=manual, window=local.window)
             if all(pair):
                 samples[app] = pair
         except failures:

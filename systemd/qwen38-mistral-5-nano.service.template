@@ -14,6 +14,7 @@ User=__USER__
 Group=__GROUP__
 Environment=HF_HOME=__HF_CACHE__
 Environment=ALZ_NANO_DRAFT_STEPS=3
+Environment=ALZ_NANO_WINDOW=__MAXLEN__
 RuntimeDirectory=qwen38-mistral-5-nano
 RuntimeDirectoryMode=0700
 ExecStartPre=-/usr/bin/docker rm -f qwen38-mistral-5-nano

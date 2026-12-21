@@ -397,7 +397,7 @@ CODE_FILES = ("cockpit.py", "recipes.py", "lifecycle.py", "registry.py",
 # A change to one of them alone left the cockpit running the old code, and nothing said so (found
 # in review, 2026-10-17).
 REPO_CODE_FILES = ("lanes/engine-inputs.py", "clients/oc-fit-limits.py", "clients/oc-merge-limits.py",
-                   "clients/oc-permissions.py", "lanes/conformity.py", "lanes/boxmem.py", "lanes/lane_registry.py")
+                   "clients/oc-mistral-5-nano.py", "clients/oc-permissions.py", "lanes/conformity.py", "lanes/boxmem.py", "lanes/lane_registry.py")
 
 
 def code_fingerprint() -> dict:
@@ -4052,6 +4052,46 @@ UNIT_PATHS = {"qwen38-sglang.service": SYSTEMD_DIR / "qwen38-sglang.service",
 UNIT_TARGET_CACHE: dict = {}
 
 
+def _nano_module():
+    spec = importlib.util.spec_from_file_location("oc_nano_for_cockpit", HERE.parent / "clients/oc-mistral-5-nano.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+_NANO = _nano_module()
+_NANO_OPTIONS = _NANO.window_options()
+
+
+def nano_settings(text):
+    """The actual options in the installed unit, distinct from a running engine."""
+    try:
+        key, budget = _NANO.from_service(text)
+        return {"window": key, "budget": budget, "windows": _NANO_OPTIONS}
+    except ValueError:
+        return {"unknown": True, "windows": _NANO_OPTIONS}
+
+
+def switch_command(params):
+    cmd = ["bash", str(REPO_DIR / "switch-model.sh"), params["target"]]
+    if "nano_window" in params:
+        cmd.extend(["--nano-load" if params["nano_boot"] == "keep" else "--nano-profile",
+                    params["nano_window"], params["nano_budget"]])
+    return cmd
+
+
+def nano_options(params):
+    names = {"nano_window", "nano_budget", "nano_boot"}
+    if not any(isinstance(k, str) and k.startswith("nano_") for k in params):
+        return {}
+    if (set(params) != names | {"target"} or params["target"] != "mistral-5-nano"
+            or any(not isinstance(params[k], str) for k in names)
+            or params["nano_window"] not in _NANO.WINDOWS or params["nano_budget"] not in _NANO.BUDGETS
+            or params["nano_boot"] not in ("keep", "select")):
+        raise ValueError("invalid Nano settings")
+    return {k: params[k] for k in sorted(names)}
+
+
 def unit_target(unit: str) -> dict:
     """{model, target} the unit is configured for, from its own file. Cached on mtime."""
     if unit == "qwen38-image.service":
@@ -4092,6 +4132,7 @@ def unit_target(unit: str) -> dict:
                      "target=/checkpoint,readonly") if len(dirs) == 1 else None
             snap = re.search(r"\s/checkpoint/snapshots/([0-9a-f]{40}) --revision \1(?=\s|$)", clean)
             model = repo if snap and mount and mount in clean else None
+            return {"model": model, "target": TABLE_LANES[unit][1] if model else None, "nano": nano_settings(text)}
         return {"model": model, "target": TABLE_LANES[unit][1] if model else None}
     if unit in LLAMACPP_LANES:
         # its checkpoint, named in its unit by the path of its first GGUF part in the cache's snapshot (llama-server
@@ -5917,7 +5958,7 @@ ACTIONS = {
                               "flash-unsloth", "flash-unsloth-iq3", "image-h3", "transcribe", "lfm25", "lfm3",
                               "inkling", "qwen4-35b", "qwen4-35b-uncensored", "qwen4-35b-fp8", "cyber-frost-35b",
                               "mistral-5-nano", "deepseek-v41"]},
-        "argv": lambda p: ["bash", str(REPO_DIR / "switch-model.sh"), p["target"]],
+        "argv": switch_command,
         # A switch can download a whole checkpoint (JOB_IDLE_S). Past its deadline the job's
         # whole process group is stopped (run_job): the download went on after the job said
         # "failed" (found in review, 2026-09-24).
@@ -9489,6 +9530,13 @@ def start_action(name: str, params: dict, origin: str = "ui") -> tuple[int, dict
         if val not in allowed:
             return 400, {"error": f"invalid {key}"}
         clean[key] = val
+    try:
+        extra = nano_options(params)
+    except ValueError as exc:
+        return 400, {"error": str(exc)}
+    if extra and name != "switch":
+        return 400, {"error": "invalid Nano settings"}
+    clean.update(extra)
     if name == "unit" and clean["verb"] in ("enable", "disable") and clean["unit"] not in ENABLE_UNITS:
         return 400, {"error": "invalid verb"}
     # lifecycle gates: the server refuses what the UI also disables

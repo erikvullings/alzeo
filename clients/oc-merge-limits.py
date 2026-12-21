@@ -1277,6 +1277,68 @@ def add_providers(path: str, source: str) -> int:
     return 0
 
 
+def nano_buffer(path, text, doc, *, remove=False):
+    """Tie OpenCode 2's global buffer to the managed default on this box.
+
+    Only claim an absent key. A private marker records the number Alzeo put
+    there. Remove it on the next lane switch, or leave a user's edit alone.
+    No marker, credentials or unsupported keys go in the OpenCode document.
+    """
+    base = _pl.Path.home() / ".config"
+    cfg = _pl.Path(os.path.abspath(path))
+    if cfg.parent not in (base / "qwen38", base / "opencode") or cfg.name not in ("opencode.json", "opencode.jsonc"):
+        return text, None
+    mark = base / "qwen38" / f".nano-buffer-{cfg.parent.name}-{cfg.suffix[1:]}"
+    block = doc.get("compaction", {})
+    if not isinstance(block, dict):
+        return text, None
+    stored = None
+    if mark.is_file() and not mark.is_symlink():
+        try:
+            stored = int(mark.read_text(encoding="ascii"))
+        except (ValueError, OSError):
+            return text, None
+    managed = stored is not None and block.get("buffer") == stored
+    active = not remove and _major() == "2" and doc.get("model") == "mistral-5-nano/mistral-5-nano"
+    desired = None
+    if active and (managed or "buffer" not in block) and block.get("auto") is not False:
+        bounds = _dig(doc, "provider", "mistral-5-nano", "models", "mistral-5-nano", "limit")
+        if isinstance(bounds, dict):
+            spec = _ilu.spec_from_file_location("oc_nano", _pl.Path(__file__).with_name("oc-mistral-5-nano.py"))
+            mod = _ilu.module_from_spec(spec)
+            spec.loader.exec_module(mod)
+            desired = mod.buffer_for(bounds)
+    if desired is not None:
+        if managed and desired == stored:
+            return text, None
+        if "compaction" not in doc:
+            doc["compaction"] = block
+            text = set_member(text, [], "compaction", "{}")
+        block["buffer"] = desired
+        text = set_member(text, ["compaction"], "buffer", str(desired))
+    elif managed:
+        del block["buffer"]
+        text = remove_member(text, ["compaction", "buffer"])
+    elif stored is None:
+        return text, None
+    return text, (mark, desired)
+
+
+def record_nano_buffer(change):
+    if change is None:
+        return
+    mark, desired = change
+    if desired is None:
+        mark.unlink(missing_ok=True)
+        return
+    with tempfile.NamedTemporaryFile(dir=mark.parent, mode="w", delete=False) as tmp:
+        tmp.write(str(desired) + "\n")
+    try:
+        os.replace(tmp.name, mark)
+    finally:
+        _pl.Path(tmp.name).unlink(missing_ok=True)
+
+
 def remove_provider(path: str, pid: str) -> int:
     """Take one provider of this box out of an opencode.json, with "model" and "small_model"
     when they name it: a lane removed on its own (install-kolibri.sh --uninstall) left opencode
@@ -1311,6 +1373,7 @@ def remove_provider(path: str, pid: str) -> int:
                   f"as it is; remove the {pid} provider by hand")
             return 1
         new_text = cand
+    new_text, update = nano_buffer(path, new_text, cur, remove=True) if "mistral-5-nano" not in cur.get("provider", {}) else (new_text, None)
     saved, bad = commit(path, new_text, cur)
     if bad:
         print(f"{path}: refused, {bad}; unchanged.")
@@ -1321,6 +1384,7 @@ def remove_provider(path: str, pid: str) -> int:
         ok = False
     if not _landed(path, saved, "" if ok else "it reads back differently", "the removal"):
         return 1
+    record_nano_buffer(update)
     print(f"removed the {pid} provider from {path} (backup {saved})")
     return 0
 
@@ -1396,6 +1460,7 @@ def remove_providers(path: str, key_file: str) -> int:
                   f"as it is; remove the {', '.join(gone)} provider by hand")
             return 1
         new_text = cand
+    new_text, update = nano_buffer(path, new_text, cur, remove=True) if "mistral-5-nano" not in cur.get("provider", {}) else (new_text, None)
     saved, bad = commit(path, new_text, cur)
     if bad:
         print(f"{path}: refused, {bad}; unchanged.")
@@ -1406,6 +1471,7 @@ def remove_providers(path: str, key_file: str) -> int:
         ok = False
     if not _landed(path, saved, "" if ok else "it reads back differently", "the removal"):
         return 1
+    record_nano_buffer(update)
     print(f"removed the {', '.join(gone)} provider from {path}: it read {key_file} (backup {saved})")
     return 0
 

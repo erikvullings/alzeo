@@ -174,7 +174,9 @@ function renderRack(){
     setText(b.note, !has ? (laneFits(unit) ? LANE_INSTALL[unit] : NEEDS_128) : unbuilt ? 'built at its first Load' : en === 'enabled' ? 'starts at boot' : en === '?' ? '' : 'manual start');
     // the view's name as the button says it: "Open the agent", "Open transcription"
     const viewOpen = v => ({agent: 'the agent', transcribe: 'transcription'})[v] || v;
-    setText(b.act, !has ? 'Not installed' : here ? (st === 'ready' || st === 'degraded' ? (LANE_META[unit].view === 'lanes' ? 'Details' : `Open ${viewOpen(LANE_META[unit].view)}`) : 'Details') : 'Load this lane');
+    const launch = unit === MISTRAL_5_NANO_UNIT ? 'Load' : 'Load this lane';
+    const open = unit === MISTRAL_5_NANO_UNIT ? 'Agent' : viewOpen(LANE_META[unit].view);
+    setText(b.act, !has ? 'Not installed' : here ? (st === 'ready' || st === 'degraded' ? (LANE_META[unit].view === 'lanes' ? 'Details' : `Open ${open}`) : 'Details') : launch);
     b.root.setAttribute('aria-label', `${LANE_META[unit].title}${NEW_LANES.has(unit) ? ', new' : ''}${BETA_LANES.has(unit) ? ', beta' : ''}: ${!has ? 'not installed' : stateLabel(e)}. ${b.act.textContent}.`);
   });
   soonBays();

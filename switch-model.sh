@@ -108,9 +108,15 @@ case "$CHOICE" in stock|uncensored|fp8|uncensored-fp8|arete|daisyrose|flash|flas
 # at it, which no update asks for, and a window chosen with --units-only reached the engine and not the clients (review
 # of v1.48.0, 2026-11-13).
 FETCH_ONLY=0; CLIENTS_ONLY=0; NANO_SELECT=0
+NANO_SETTINGS=(); NANO_KEEP_BOOT=0
 case "${2:-}" in
   "") ;;
   --fetch) FETCH_ONLY=1 ;;
+  --nano-profile|--nano-load)
+    [ "$CHOICE" = mistral-5-nano ] && [ "$#" -eq 4 ] || die "Nano needs a window and memory setting"
+    NANO_SETTINGS=(--profile "$3" "$4")
+    python3 -IB "$REPO_DIR/clients/oc-mistral-5-nano.py" "${NANO_SETTINGS[@]}" >/dev/null || die "invalid Nano settings"
+    if [ "$2" = --nano-load ]; then NANO_KEEP_BOOT=1; fi ;;
   --select)
     [ "$CHOICE" = mistral-5-nano ] || die "--select is available for mistral-5-nano"
     CLIENTS_ONLY=1; NANO_SELECT=1 ;;
@@ -2577,7 +2583,7 @@ if [ "$CHOICE" = "mistral-5-nano" ]; then
     bash "$NANO_INSTALLER" --fetch || die "Nano checkpoint verification failed. Prepare with ./lanes/prepare-lane.sh mistral-5-nano and retry."
     fetched "Mistral 5 Nano"
     trap 'rm -f -- "$NANO_STAGE"' EXIT
-    bash "$NANO_INSTALLER" --switch-stage || die "could not prepare the Nano service"
+    bash "$NANO_INSTALLER" --switch-stage "${NANO_SETTINGS[@]}" || die "could not prepare the Nano service"
     if ! cmp -s "$NANO_STAGE" "$MISTRAL_5_NANO_UNIT"; then
       diff "$NANO_STAGE" "$MISTRAL_5_NANO_UNIT" || true
       sudo install -m 644 "$NANO_STAGE" "$MISTRAL_5_NANO_UNIT"
@@ -2585,24 +2591,30 @@ if [ "$CHOICE" = "mistral-5-nano" ]; then
     unit_pending_clear "$MISTRAL_5_NANO_UNIT"
     rm -f -- "$NANO_STAGE"
     trap - EXIT
-    for TEXT_UNIT_NAME in $TEXT_LANE_UNITS; do
-      if systemctl is-enabled --quiet "$TEXT_UNIT_NAME" 2>/dev/null; then
-        text_lane_note "$TEXT_UNIT_NAME"; break
-      fi
-    done
-    # A switch sets the next boot. Both client-only options skip this block.
-    for TEXT_UNIT_NAME in qwen38-sglang.service qwen38-flash.service qwen38-image.service qwen38-video.service qwen38-kolibri.service qwen38-nemotron.service qwen38-nemotron-super.service qwen38-flash-local.service qwen38-ornith-122b.service qwen38-flash-unsloth.service qwen38-image-h3.service qwen38-transcribe.service qwen38-lfm25.service qwen38-lfm3.service qwen38-inkling.service qwen38-qwen4-35b.service qwen38-qwen4-35b-fp8.service qwen38-cyber-frost-35b.service qwen38-deepseek-v41.service; do
-      if systemctl is-enabled --quiet "$TEXT_UNIT_NAME" 2>/dev/null; then
-        sudo systemctl disable "$TEXT_UNIT_NAME"
-      fi
-    done
-    sudo systemctl enable "$MISTRAL_5_NANO_UNIT_NAME"
+    if [ "$NANO_KEEP_BOOT" -eq 0 ]; then
+      for TEXT_UNIT_NAME in $TEXT_LANE_UNITS; do
+        if systemctl is-enabled --quiet "$TEXT_UNIT_NAME" 2>/dev/null; then
+          text_lane_note "$TEXT_UNIT_NAME"; break
+        fi
+      done
+      # A switch sets the next boot. Both client-only options skip this block.
+      for TEXT_UNIT_NAME in qwen38-sglang.service qwen38-flash.service qwen38-image.service qwen38-video.service qwen38-kolibri.service qwen38-nemotron.service qwen38-nemotron-super.service qwen38-flash-local.service qwen38-ornith-122b.service qwen38-flash-unsloth.service qwen38-image-h3.service qwen38-transcribe.service qwen38-lfm25.service qwen38-lfm3.service qwen38-inkling.service qwen38-qwen4-35b.service qwen38-qwen4-35b-fp8.service qwen38-cyber-frost-35b.service qwen38-deepseek-v41.service; do
+        if systemctl is-enabled --quiet "$TEXT_UNIT_NAME" 2>/dev/null; then
+          sudo systemctl disable "$TEXT_UNIT_NAME"
+        fi
+      done
+      sudo systemctl enable "$MISTRAL_5_NANO_UNIT_NAME"
+    fi
     sudo systemctl daemon-reload
     RUNNING=""
     for u in qwen38-sglang.service qwen38-flash.service qwen38-image.service qwen38-video.service qwen38-kolibri.service qwen38-nemotron.service qwen38-nemotron-super.service qwen38-flash-local.service qwen38-ornith-122b.service qwen38-flash-unsloth.service qwen38-image-h3.service qwen38-transcribe.service qwen38-lfm25.service qwen38-lfm3.service qwen38-inkling.service qwen38-qwen4-35b.service qwen38-qwen4-35b-fp8.service qwen38-cyber-frost-35b.service qwen38-deepseek-v41.service; do
       systemctl is-active --quiet "$u" 2>/dev/null && RUNNING="$u"
     done
-    echo "Switch queued for Mistral 5 Nano at boot."
+    if [ "$NANO_KEEP_BOOT" -eq 1 ]; then
+      echo "Saved Nano settings. The boot lane is unchanged."
+    else
+      echo "Switch queued for Mistral 5 Nano at boot."
+    fi
     for u in qwen38-embed.service qwen38-clipstral.service qwen38-ocr.service qwen38-speech.service; do
       if systemctl is-active --quiet "$u" 2>/dev/null; then echo "Stop the extra service first with sudo systemctl stop $u"; fi
     done
@@ -2619,10 +2631,11 @@ if [ "$CHOICE" = "mistral-5-nano" ]; then
   else
     nano_clients_sum(){ { cat "$CONFIG_DIR/opencode.json" "$HOME/.config/opencode/opencode.json" "$HOME/.config/opencode/opencode.jsonc" 2>/dev/null || true; } | sha256sum; }
     NANO_SUM="$(nano_clients_sum)"
-    NANO_WINDOW=1048576
     NANO_GEN="$REPO_DIR/clients/oc-mistral-5-nano.py"
     NANO_EDIT="$REPO_DIR/clients/oc-merge-limits.py"
-    NANO_PAIR="$("$REPO_DIR/clients/oc-limits.sh" mistral-5-nano)"
+    NANO_VALUES="$(python3 -IB "$NANO_GEN" --installed "$MISTRAL_5_NANO_UNIT")" || die "cannot determine the installed Nano window"
+    NANO_WINDOW="${NANO_VALUES%% *}"
+    NANO_PAIR="$("$REPO_DIR/clients/oc-limits.sh" mistral-5-nano "$NANO_WINDOW")"
     read -r NANO_CTX NANO_OUT _ <<< "$NANO_PAIR"
     NANO_NAME="$(python3 "$REPO_DIR/clients/oc-point-default.py" --label mistral-5-nano "$NANO_WINDOW")"
     NANO_PORT="$({ grep -m1 -oE 'PROXY_PORT=[0-9]+|keepalive-proxy.py [0-9]+' /etc/systemd/system/qwen38-keepalive.service 2>/dev/null || true; } | grep -oE '[0-9]+$' || true)"

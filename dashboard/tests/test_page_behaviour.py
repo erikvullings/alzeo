@@ -3223,6 +3223,20 @@ class TheNewLaneOpensBothViews(unittest.TestCase):
         self.assertEqual(r["pills"], mine + mine)
         self.assertEqual(r["fresh"], 2, "the art is the Qwen4 lane's alone")
 
+    def test_setting_nano_context_restarts_it_without_switching_the_boot_lane(self):
+        r = run(self, r"""
+        const unit = MISTRAL_5_NANO_UNIT, target = 'mistral-5-nano';
+        const nano = {window:'1m', budget:'dedicated'};
+        feed({config: CONFIG, units: UNITS, lifecycle: life({[unit]: eng('ready', {target, elapsed:104, nano})})});
+        const orig = {nano_window:'1m', nano_budget:'dedicated', nano_boot:'keep'};
+        const same = laneJourneySteps(target, orig);
+        const plan = laneJourneySteps(target, {...orig, nano_window:'128k', nano_budget:'compact'});
+        report({same, verbs:plan.map(x=>x.name==='unit'?x.params.verb:x.name), cmd:argvFor(plan[0].name, plan[0].params)});
+        """)
+        self.assertEqual(r["same"], [])
+        self.assertEqual(r["verbs"], ["switch", "restart"])
+        self.assertEqual(r["cmd"], ["bash", "switch-model.sh", "mistral-5-nano", "--nano-load", "128k", "compact"])
+
     def test_phone_keeps_the_engine_build_separate_from_runtime_figures(self):
         r = run(self, r"""
         const unit = MISTRAL_5_NANO_UNIT;

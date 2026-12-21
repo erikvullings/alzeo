@@ -980,6 +980,28 @@
   <div class="sheet" id="sheet" role="dialog" aria-modal="true" aria-labelledby="sh-title" aria-describedby="sh-lede sh-warns sh-cmd-lbl sh-cmd">
     <h2 id="sh-title">…</h2>
     <p class="lede" id="sh-lede"></p>
+    <fieldset id="sh-nano" class="nano-plan" hidden>
+      <legend>Context &amp; memory</legend>
+      <div class="nano-choices">
+        <label>Per request
+          <select id="sh-nano-window" aria-describedby="sh-nano-fit">
+            <option value="128k">128K</option><option value="256k">256K</option>
+            <option value="512k">512K</option><option value="1m">1M</option>
+          </select>
+        </label>
+        <label>Shared memory
+          <select id="sh-nano-budget" aria-describedby="sh-nano-fit">
+            <option value="compact">Compact</option><option value="shared">Balanced</option>
+            <option value="dedicated">Maximum</option>
+          </select>
+        </label>
+      </div>
+      <div id="sh-nano-fit" aria-live="polite">
+        <p id="sh-nano-memory"></p>
+        <p id="sh-nano-oc"></p>
+      </div>
+      <label id="sh-nano-boot-row"><input type="checkbox" id="sh-nano-boot"> Make Nano the model that starts at boot</label>
+    </fieldset>
     <div class="warns" id="sh-warns" hidden></div>
     <ol class="journey" id="sh-journey" hidden></ol>
     <p class="cmd-lbl" id="sh-cmd-lbl">The exact command</p>
