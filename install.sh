@@ -2672,8 +2672,8 @@ claude_local_launcher(){
 cockpit_runs_older(){   # its files: those step 10 compares (dashboard/install-dashboard.sh), its code and what it loads once
   [ -f /etc/systemd/system/qwen38-dashboard.service ] \
     && grep -qF "$REPO_DIR/dashboard/cockpit.py" /etc/systemd/system/qwen38-dashboard.service \
-    && lane_serves_older qwen38-dashboard.service "$REPO_DIR"/dashboard/*.py "$REPO_DIR/clients/oc-fit-limits.py" \
-         "$REPO_DIR/clients/oc-merge-limits.py" "$REPO_DIR/clients/oc-permissions.py" "$REPO_DIR/lanes/engine-inputs.py" \
+    && lane_serves_older qwen38-dashboard.service "$REPO_DIR"/dashboard/*.py "$REPO_DIR/clients/oc-mistral-5-nano.py" \
+         "$REPO_DIR/clients/oc-fit-limits.py" "$REPO_DIR/clients/oc-merge-limits.py" "$REPO_DIR/clients/oc-permissions.py" "$REPO_DIR/lanes/engine-inputs.py" \
          "$REPO_DIR/lanes/conformity.py" "$REPO_DIR/lanes/boxmem.py" "$REPO_DIR/lanes/lane_registry.py" "$REPO_DIR/CHANGELOG.md"
 }
 # The job the cockpit's process runs now, by its audit log (a job_start since that process started, with no job_end):
@@ -4698,7 +4698,7 @@ if [ -f "$OC_USER_CFG" ]; then
     unset _q4c _q4i _q4o
   fi
   # The user's OpenCode file can predate a change to the installed window.
-  if [ "$OC_MISTRAL_5_NANO" -eq 1 ] && [ -n "$OC_MISTRAL_5_NANO_CTX" ]; then
+  if [ "${OC_MISTRAL_5_NANO:-0}" -eq 1 ] && [ -n "${OC_MISTRAL_5_NANO_CTX:-}" ]; then
     read -r _nc _ni _no < <(python3 -IB "$REPO_DIR/clients/oc-mistral-5-nano.py" --limits "$OC_MISTRAL_5_NANO_CTX" "$OC_MISTRAL_5_NANO_OUT") \
       || die "could not resolve Nano client limits"
     python3 "$REPO_DIR/clients/oc-merge-limits.py" "$OC_USER_CFG" mistral-5-nano mistral-5-nano "$_nc" "$_no" --input "$_ni" >/dev/null \
@@ -5653,7 +5653,7 @@ else
     if ! side_install mistral-5-nano "$(side_mode mistral-5-nano "$WITH_MISTRAL_5_NANO")" "$WITH_MISTRAL_5_NANO" \
        || ! nano_clients_follow; then
       [ "$WITH_MISTRAL_5_NANO" -eq 0 ] || die "Nano installation failed. Check the engine preparation and client settings above."
-      echo "NOTE: the Mistral 5 Nano lane or its client settings did not update. Retry with ./install.sh --with-mistral-5-nano"
+      echo "NOTE: the Mistral 5 Nano lane did not install or update, or its client settings did not; retry with ./install.sh --with-mistral-5-nano"
     elif [ "$WITH_MISTRAL_5_NANO" -eq 1 ]; then
       echo "Mistral 5 Nano prepared, test deferred to preserve the running or stopped lanes. Check it after Load."
     fi

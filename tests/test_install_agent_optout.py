@@ -1,5 +1,4 @@
 """Run the real API-only installer branch with private units and no host service access."""
-import os
 import subprocess
 import tempfile
 import unittest

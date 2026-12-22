@@ -207,6 +207,8 @@ while :; do
   if [ -z "$reason" ]; then
     # Nano can be loaded temporarily while a different lane remains the
     # startup choice. A direct Start or reboot bypasses switch-model.sh.
+    # -- main lanes only: a lane beside (MODE beside) runs this script from a read-only view of the config folder that
+    # shows it alone, and never enters this block (tests/test_side_lanes_config_read_only.py) --
     if [[ -z $MODE && $EUID -ne 0 && -n ${HOME:-} ]]; then
       marker="$HOME/.config/qwen38/nano-client-on-start"
       if [[ -f $marker && ! -L $marker && -O $marker && ! -f $HOME/.config/qwen38/opencode.off ]]; then
@@ -216,6 +218,7 @@ while :; do
         fi
       fi
     fi
+    # -- end of main lanes only --
     echo "preflight: $LANE starts: no GPU memory held from before, $(avail_gib) GiB available" \
          "($((SECONDS - start)) s)${oth:+; other programs hold GPU memory: ${oth%; }}"
     exit 0

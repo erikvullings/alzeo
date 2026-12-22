@@ -97,7 +97,8 @@ def nav_labels():
 # "<Name> tab" in prose and messages; a leading word that only introduces the name
 # ("The Agent tab", "Every tab") is not part of it
 TAB_REF = re.compile(r"\b([A-Z][a-z]+(?: [A-Z][a-z]+)?) tab\b")
-NOT_A_NAME = {"The", "Every", "One", "Each", "This", "That", "A", "An", "Its", "Any", "Which"}
+# "Cockpit" too: the Agent unit's description, "the Spark Cockpit Agent tab", which install.sh reads back
+NOT_A_NAME = {"The", "Every", "One", "Each", "This", "That", "A", "An", "Its", "Any", "Which", "Cockpit"}
 
 
 class TheTabsTheDocsNameExist(unittest.TestCase):

@@ -1052,7 +1052,8 @@ class InstallShSaysTheSame(unittest.TestCase):
         for b in blocks:
             lane = LANE_OF_VAR.get(b.group(2), b.group(2))
             inst = re.findall(r'"\$REPO_DIR/lanes/(install-[a-z0-9-]+\.sh)"', b.group(3))
-            inst += [f"install-{x}.sh" for x in re.findall(r"^\s*(?:if\s+)?side_install ([a-z0-9-]+) ", b.group(3), re.M)]
+            # "if ! side_install": the Nano block, which tells a failed install from its clients' step after it
+            inst += [f"install-{x}.sh" for x in re.findall(r"^\s*(?:if\s+(?:!\s+)?)?side_install ([a-z0-9-]+) ", b.group(3), re.M)]
             copies.setdefault(len(b.group(1)), []).append((lane, line_at(sh, b.start())))
             if inst != [LANES[lane]["installer"] if lane in LANES else None]:
                 p.append(f"{rel}:{line_at(sh, b.start())} WANT_{b.group(2)} runs {inst}, the registry says "

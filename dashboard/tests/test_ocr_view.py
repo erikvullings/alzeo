@@ -300,7 +300,8 @@ class InItsTurnWhenTheBoxCannotHoldBoth(unittest.TestCase):
         } else {
           askJourney(a.target);
           report({steps: [...$('sh-journey').children].map(li => li.textContent),
-                  warns: $('sh-warns').hidden ? [] : [...$('sh-warns').children].map(p => p.textContent)});
+                  warns: $('sh-warns').hidden ? [] : [...$('sh-warns').children].map(p => p.textContent),
+                  toasts: txt('toasts')});
         }
         """ % json.dumps(data))
 
@@ -340,7 +341,10 @@ class InItsTurnWhenTheBoxCannotHoldBoth(unittest.TestCase):
         r = self.journey("mistral-5-nano", 60, {nano: "stopped", ocr: "ready", "qwen38-clipstral.service": "ready"})
         stop, start = self.at(r["steps"], "Stop OvisOCR3"), self.at(r["steps"], "Start Mistral 5 Nano")
         self.assertTrue(0 <= stop < start, r)
-        self.assertEqual(self.at(r["steps"], "Stop Mistral Multimodal Embed 1B"), -1, r)
+        # Clipstral stops too: Nano and it run separately (8f4f1a6f, review of the Nano lane R18), before Nano starts
+        clip = self.at(r["steps"], "Stop Mistral Multimodal Embed 1B")
+        self.assertTrue(0 <= clip < start, r)
+        self.assertIn("Clipstral and Nano run separately", r["steps"][clip])
         self.assertEqual(sum("Stop OvisOCR3" in text for text in r["steps"]), 1, r)
 
     def test_missing_nano_profile_offers_no_stop_or_boot_change(self):
@@ -350,14 +354,21 @@ class InItsTurnWhenTheBoxCannotHoldBoth(unittest.TestCase):
 
     def test_nano_as_boot_lane_distinguishes_ocr_from_clipstral(self):
         nano = "qwen38-mistral-5-nano.service"
+        # Nano at boot alone leaves a temporary turn of OvisOCR3 compatible (8f4f1a6f, review of the Nano lane R27): its
+        # Load starts it, not at boot, and says so in its step, with no warning
         r = self.journey("ocr", 60, {nano: "stopped", "qwen38-ocr.service": "stopped"}, boot=nano)
-        self.assertTrue(any("Mistral 5 Nano" in w and "boot lane" in w for w in r["warns"]), r)
+        start = self.at(r["steps"], "Start OvisOCR3")
+        self.assertGreaterEqual(start, 0, r)
+        self.assertIn("not enabled at boot", r["steps"][start])
+        self.assertEqual(self.at(r["steps"], "Enable OvisOCR3"), -1, r)
+        self.assertEqual(r["warns"], [], r)
+        # Clipstral and Nano run separately (8f4f1a6f, review of the Nano lane R18): its Load while Nano serves opens no
+        # sheet and says what to do first, where it offered a start beside it
         r = self.journey("clipstral", 60, {nano: "ready", "qwen38-clipstral.service": "stopped"}, boot=nano)
-        self.assertGreaterEqual(self.at(r["steps"], "Start Mistral Multimodal Embed 1B"), 0, r)
-        self.assertEqual(len(r["warns"]), 1, r)
-        self.assertIn("Clipstral", r["warns"][0])
-        self.assertIn("separately", r["warns"][0])
-        self.assertNotIn("refused", r["warns"][0])
+        self.assertEqual(r["steps"], [], r)
+        self.assertIn("Stop Nano before starting Clipstral", r["toasts"])
+        self.assertIn("separately", r["toasts"])
+        self.assertNotIn("refused", r["toasts"])
 
     def test_in_its_turn_beside_the_qwen4_lane(self):
         # its share of 0.72 left the box 13.5 GiB under 24 agents, less than the 16 this lane starts with (2026-12-04): a box

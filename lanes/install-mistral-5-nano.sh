@@ -9,6 +9,14 @@
 #   --stage FILE   render the service without changing the installed unit
 #   --no-smoke     keep the serving lane running during a full install
 #   --uninstall    remove this lane and its build cache, keeping the checkpoint
+# NO_COLOR set (no-color.org: any value but empty): plain text for a screen reader or a log, no color, no drawn mark,
+# and no progress drawn again in place (docker pull --quiet on a terminal, Hugging Face's bars off). The same block in
+# every script, which uses some of its colors only:
+# shellcheck disable=SC2034
+if [ -n "${NO_COLOR:-}" ]; then C_OFF='' C_STEP='' C_FAIL='' C_ERR='' C_DONE='' C_OK='' C_WARN='' C_MARK='' C_ARROW='' C_CHECK='' C_PULL=''
+  export HF_HUB_DISABLE_PROGRESS_BARS=1
+  if [ -t 1 ]; then C_PULL=1; fi   # docker draws its progress again in place on a terminal only
+else C_OFF=$'\033[0m' C_STEP=$'\033[1;36m' C_FAIL=$'\033[0;31m' C_ERR=$'\033[1;31m' C_DONE=$'\033[1;32m' C_OK=$'\033[0;32m' C_WARN=$'\033[1;33m' C_MARK='── ' C_ARROW='▶ ' C_CHECK='✅ ' C_PULL=; fi
 set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -26,8 +34,8 @@ MISTRAL_5_NANO_IMAGE="ghcr.io/hasso5703/nano-gb10@sha256:0dda15b22bbdbfdefc7ce8c
 MISTRAL_5_NANO_GB="64"
 MISTRAL_5_NANO_SEQS="32"
 MISTRAL_5_NANO_MEMORY="110"
-die(){ printf 'ERROR: %s\n' "$*" >&2; exit 1; }
-step(){ printf '\n%s\n' "$*"; }
+die(){ printf '\n'"${C_ERR-}"'ERROR:'"${C_OFF-}"' %s\n' "$*" >&2; exit 1; }
+step(){ printf '\n'"${C_STEP-}${C_MARK-}"'%s'"${C_OFF-}"'\n' "$*"; }
 
 MODE=full; ACTION=install; SMOKE=1; STAGE_OUT=""
 original_args=("$@")
@@ -64,10 +72,12 @@ INSTALLED="${LANES_UNIT_DIR:-/etc/systemd/system}/$UNIT"
 # A 64 GB DGX Spark cannot hold this lane with its runtime and KV cache.
 # Keep uninstall available for migrations and recovery.
 [ "$ACTION" = uninstall ] || [ "$(box_mem_class)" != 64 ] || lane_fits mistral-5-nano || die "The Mistral 5 Nano lane needs a 128 GB DGX Spark, and this box is a 64 GB one."
-# Rendering alone is also used for checks on non-Spark hosts.
+# Rendering alone is also used for checks on non-Spark hosts. Anything else needs a box that says it is a 128 GB one:
+# one whose memory class cannot be read is not taken for one (review of the Nano lane, R52). The guard above is the
+# lane's 64 GB one (tests/test_lane_registry.py reads it); this is a second condition, not a copy of it.
 case "$MODE" in
   stage|uninstall) ;;
-  *) lane_fits mistral-5-nano || die "Mistral 5 Nano requires a confirmed 128 GB DGX Spark. Check the memory class." ;;
+  *) if ! lane_fits mistral-5-nano; then die "Mistral 5 Nano requires a confirmed 128 GB DGX Spark. Check the memory class."; fi ;;
 esac
 # shellcheck source=lanes/vllm-lane.sh
 . "$HERE/lanes/vllm-lane.sh"
@@ -213,7 +223,7 @@ fi
 if ! docker image inspect "$LOCAL_IMAGE" >/dev/null 2>&1; then
   [[ $MODE != fetch ]] || die "prepare the engine first with ./lanes/install-mistral-5-nano.sh --prepare"
   step "Assembling the Nano engine with the pinned NVIDIA runtime"
-  docker image inspect "$MISTRAL_5_NANO_IMAGE" >/dev/null 2>&1 || docker pull "$MISTRAL_5_NANO_IMAGE"
+  docker image inspect "$MISTRAL_5_NANO_IMAGE" >/dev/null 2>&1 || docker pull ${C_PULL:+--quiet} "$MISTRAL_5_NANO_IMAGE"
   # The recipe copies only from the pinned package. Send just the Dockerfile as the empty context.
   docker build --platform linux/arm64 --build-arg "ALZ_NANO_PACKAGE=$MISTRAL_5_NANO_IMAGE" \
     --label "io.alzeo.nano.build=$build_id" -t "$LOCAL_IMAGE" - < "$recipe"

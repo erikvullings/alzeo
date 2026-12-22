@@ -1312,22 +1312,24 @@ class ALaneSaysTheWindowItsUnitRuns(unittest.TestCase):
     native window, said "262K tokens of context" of it. The engine table reads each unit's window."""
 
     def test_nano_cards_follow_the_served_window_when_the_unit_changes(self):
+        # a reading of the engine counts once it is younger than the unit's start (c5576261, review of the Nano lane R49):
+        # one from before it says nothing of this start, and the cards say the window the unit saved, as saved
         sizes = run(self, r"""
         const unit = MISTRAL_5_NANO_UNIT;
         const U = JSON.parse(JSON.stringify(UNITS));
         U.units[unit] = {active:'active', enabled:'disabled'};
-        const life2 = life({[unit]:eng('ready')});
-        feed({config: CONFIG, units: U, lifecycle: life2,
-              engine_table:{table:{[unit]:{engine:'vLLM',label:'Alzeo', pinned:true, window:1048576}}}});
         const result = [];
-        for (const context_length of [131072, 262144, 524288, 1048576]){
-          feed({engine_info: {served_target:'mistral-5-nano', info:{context_length, version:'0.20.1'}}});
-          feed({lifecycle:life2});
+        for (const [context_length, age] of [[131072, 0], [262144, 0], [524288, 0], [1048576, 0], [131072, 700]]){
+          const data = wrap({config: CONFIG, units: U, lifecycle: life({[unit]: eng('ready', {elapsed: 600})}),
+                             engine_table: {table: {[unit]: {engine:'vLLM', label:'Alzeo', pinned:true, window:1048576}}},
+                             engine_info: {served_target:'mistral-5-nano', info:{context_length, version:'0.20.1'}}});
+          data.engine_info.ts -= age;
+          apply(data);
           result.push([BAYS.get(unit).kind.textContent, LCARDS.get(unit).kind.textContent]);
         }
         report(result);
         """)
-        for size, cards in zip(("128K", "256K", "512K", "1M"), sizes, strict=True):
+        for size, cards in zip(("128K", "256K", "512K", "1M", "1M saved"), sizes, strict=True):
             self.assertEqual(cards, [f"Text and images, {size} context"] * 2)
 
     def test_the_fp4_local_lane_says_1m_when_its_unit_runs_it(self):

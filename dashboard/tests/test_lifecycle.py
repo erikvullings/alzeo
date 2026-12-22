@@ -1125,6 +1125,7 @@ class FeedOutcomes(unittest.TestCase):
         "503 pair own key unreadable": "fail",   # this box cannot check a key, so it sends nothing on (review, 2026-11-02)
         "409 pair another model here": "fail",
         "409 pair another checkpoint here": "fail",  # role 10 (v6.52): a hop for another checkpoint than this box's
+        "409 pair another context window here": "fail",  # a hop for a Nano window other than this box's (678b6509)
         "503 pair stopped there": "fail",  # role 10 (v6.52): the other box ended it by order, not run here too
         "503 pair stopped here": "fail",   # role 10 (v6.52): its lane stopped by order with a hop in it, no answer
         "502 pair upstream": "fail",

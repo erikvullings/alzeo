@@ -915,7 +915,10 @@ class TheLoadSetsOpencodeForTheWindow(unittest.TestCase):
         text = (REPO / "switch-model.sh").read_text()
         start = text.rindex('  if [ -f "$CONFIG_DIR/opencode.off" ]; then', 0, text.index("FLU_OC_SUM="))
         end = text.index('  echo "Clients reach it through the proxy on :30001 with the box\'s key, as model qwen3.8-flash-next-unsloth."')
-        self.block = text[start:end].replace("/etc/systemd/system/qwen38-keepalive.service", str(self.d / "keepalive.service"))
+        # the global file the switch edits, as its head resolves it for every lane (a lone JSONC of this box's, 7e533e4d)
+        head = text[text.index('OC_USER_CFG="$HOME/.config/opencode/opencode.json"\n'):]
+        head = head[:head.index("\nfi\n") + 4]
+        self.block = head + text[start:end].replace("/etc/systemd/system/qwen38-keepalive.service", str(self.d / "keepalive.service"))
 
     def load(self, form, choice="flash-unsloth"):
         unit = self.d / "qwen38-flash-unsloth.service"

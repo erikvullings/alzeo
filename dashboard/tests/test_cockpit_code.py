@@ -156,6 +156,8 @@ class Fingerprint(unittest.TestCase):
             root = Path(tmp) / "dashboard"
             shutil.copytree(DASH, root, ignore=shutil.ignore_patterns(
                 "__pycache__", ".ruff_cache", "tests"))
+            # the clients folder beside it, as in a clone: the cockpit reads the Nano profiles at import
+            shutil.copytree(DASH.parent / "clients", Path(tmp) / "clients", ignore=shutil.ignore_patterns("__pycache__"))
             (root / "tests").mkdir(exist_ok=True)
             ck = load_cockpit(root)
             self.assertEqual(ck.code_is_stale(), [])
@@ -173,6 +175,7 @@ class Fingerprint(unittest.TestCase):
             root = Path(tmp) / "dashboard"
             shutil.copytree(DASH, root, ignore=shutil.ignore_patterns(
                 "__pycache__", ".ruff_cache", "tests"))
+            shutil.copytree(DASH.parent / "clients", Path(tmp) / "clients", ignore=shutil.ignore_patterns("__pycache__"))
             ck = load_cockpit(root)
             (root / "registry.py").unlink()
             self.assertIn("registry.py", ck.code_is_stale())

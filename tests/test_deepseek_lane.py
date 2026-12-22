@@ -2135,7 +2135,9 @@ class TheBoxItsOwn(unittest.TestCase):
                 head = (REPO / "systemd" / f"{unit}.template").read_text()
                 if unit == "qwen38-ocr.service":
                     self.assertRegex(head, r'others="[^"]*\bqwen38-deepseek-v41\b[^"]*"')
-                    self.assertIn("for u in qwen38-mistral-5-nano $others; do", head)
+                    # Nano by its own check, which reads a pending start too (fa6b0063); the others in the loop
+                    self.assertIn("qwen38-mistral-5-nano.service 2>/dev/null)\" in inactive|failed) ;; *)", head)
+                    self.assertIn("for u in $others; do", head)
                     continue
                 self.assertRegex(head, r"for u in [^;]*\bqwen38-deepseek-v41\b[^;]*; do")
         launcher = (REPO / "systemd" / "qwen38-speech-launch.sh.template").read_text()
