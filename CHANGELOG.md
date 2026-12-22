@@ -12,9 +12,12 @@ applications without shortening every conversation. Reloading clears the prefix 
   eight checkpoint files. Allow 99 GB for a fresh build and download. The cockpit accounts
   for files already in Nano's cache and shows the space needed on Docker's disk. It asks
   before stopping another GPU lane, including OvisOCR3. Start at boot is a separate choice.
-- OpenCode and claude-local follow the selected window. OpenCode 2.5.1 can keep more of a
-  long conversation before summarizing it. The optional warmup uses an empty working
-  directory. Reading a project's instructions requires an explicit command.
+- Managed OpenCode and claude-local clients follow the selected window. OpenCode 2.5.1
+  can keep more of a long conversation before summarizing it. The optional warmup uses
+  an empty working directory. Reading a project's instructions requires an explicit command.
+- With `--no-opencode`, Nano skips OpenCode warmup and Settings leaves personal profiles
+  unread. Removing an individual lane leaves those profiles alone. Updating just the client
+  settings works without a Docker session.
 - Alzeo GB10 Engine builds on Mistral's vLLM fork. Our Nano kernels and speculative decoding
   changes ship as a pinned binary package. The model comes separately from Mistral AI,
   with the original MXFP4 weights. The cockpit identifies the package separately from the

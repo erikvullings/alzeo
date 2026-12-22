@@ -52,7 +52,9 @@ inside an isolated local environment, tokenizes them and warms their common pref
 generation. It uses no chat history or project files. If the client or Bubblewrap is unavailable,
 that client is skipped. With `./install.sh --no-opencode`, Nano skips OpenCode even if
 you have your own copy installed. It also skips the OpenCode project instructions.
-Use `./install.sh --with-opencode` to opt back in. Read the recorded prefix sizes with
+Use `./install.sh --with-opencode` to opt back in. An explicit `--recommended` reset can also
+re-enable OpenCode. Include `--no-opencode` in that command to keep it off.
+Read the recorded prefix sizes with
 `journalctl -u qwen38-mistral-5-nano -g 'Nano .*prefix|Nano .*warmup|Nano .*capture'`.
 A different client version, tool list, path or template can shorten the actual cache hit.
 
