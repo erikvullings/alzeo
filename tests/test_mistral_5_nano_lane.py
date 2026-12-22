@@ -274,6 +274,95 @@ esac''')
                 self.assertEqual(saved["model"], active)
             self.assertFalse(list(self.config.glob(".nano-buffer-*")))
 
+    def test_select_leaves_global_compaction_with_the_personal_default(self):
+        target = self.home / ".config/opencode/opencode.json"
+        target.parent.mkdir()
+        for major, model, settings in (
+            ("1", "other/remote", {"prune": True, "preserve_recent_tokens": 12288}),
+            ("2", "other/remote", {"keep": {"tokens": 12288}, "background": False, "buffer": 7777}),
+            ("2", {"providerID": "other", "model": "remote"}, {"auto": False, "background": False}),
+            ("2", "other/remote", None),
+        ):
+            with self.subTest(major=major, model=model, settings=settings):
+                (self.config / "opencode.major").write_text(major + "\n")
+                doc = {"model": model, "provider": {"qwen38": {}, "other": {}}}
+                if settings is not None:
+                    doc["compaction"] = settings
+                target.write_text(json.dumps(doc))
+                self.invoke("switch-model.sh", NAME, "--select")
+                saved = json.loads(target.read_text())
+                self.assertIn(NAME, saved["provider"])
+                del saved["provider"][NAME]
+                self.assertEqual(saved, doc)
+                self.assertFalse(list(self.config.glob(".nano-buffer-*")))
+
+    def test_json_and_jsonc_share_one_compaction_block_and_default(self):
+        (self.config / "opencode.major").write_text("2\n")
+        path = self.home / ".config/opencode/opencode.json"
+        path.parent.mkdir()
+        peer = path.with_suffix(".jsonc")
+        for owns_choice in (path, peer):
+            with self.subTest(choice=owns_choice.name):
+                original = {}
+                for p in (path, peer):
+                    doc = {"provider": {"qwen38": {}}, "compaction": {"background": False}}
+                    if p == owns_choice:
+                        doc.update(model="other/remote", provider={"other": {}, "qwen38": {}})
+                    original[p] = doc
+                    p.write_text(("// preferences\n" if p == peer else "") + json.dumps(doc))
+                self.invoke("switch-model.sh", NAME, "--select")
+                for p in (path, peer):
+                    saved = json.loads(p.read_text().removeprefix("// preferences\n"))
+                    self.assertIn(NAME, saved["provider"])
+                    del saved["provider"][NAME]
+                    self.assertEqual(saved, original[p])
+                self.assertTrue(peer.read_text().startswith("// preferences\n"))
+                self.assertFalse(list(self.config.glob(".nano-buffer-*")))
+
+    def test_opencode_2_native_nano_provider_is_personal(self):
+        (self.config / "opencode.major").write_text("2\n")
+        target = self.home / ".config/opencode/opencode.json"
+        target.parent.mkdir()
+        native = {"providers": {NAME: {"name": "Mine", "package": "aisdk:@ai-sdk/openai-compatible",
+                                      "settings": {"baseURL": "https://example.invalid/v1"}}}}
+        for separate in (False, True):
+            with self.subTest(separate=separate):
+                doc = {"model": "qwen38/qwen3.8-27b", "provider": {"qwen38": {}}}
+                if not separate:
+                    doc.update(native)
+                target.write_text(json.dumps(doc))
+                peer = target.with_suffix(".jsonc")
+                side = "// overlay\n" + json.dumps(native if separate else {})
+                peer.write_text(side)
+                self.invoke("switch-model.sh", NAME, "--select")
+                self.assertEqual(target.read_text(), json.dumps(doc))
+                self.assertEqual(peer.read_text(), side)
+                self.assertFalse(list(self.config.glob(".nano-buffer-*")))
+
+    def test_clients_only_resizes_history_when_nano_is_still_the_default(self):
+        for major in ("1", "2"):
+            with self.subTest(major=major):
+                (self.config / "opencode.major").write_text(major + "\n")
+                config = self.config / "opencode.json"
+                state = {"model": "qwen38/qwen3.8-27b", "provider": {"qwen38": {}},
+                         "compaction": {"keep": {"tokens": 33000}, "background": False}
+                         if major == "2" else {"preserve_recent_tokens": 33000, "prune": False}}
+                config.write_text(json.dumps(state))
+                self.invoke(INSTALL, "--stage", str(self.unit), "--profile", "1m", "dedicated")
+                self.invoke("switch-model.sh", NAME, "--clients")
+                self.assertEqual(json.loads(config.read_text())["compaction"], state["compaction"])
+                self.invoke("switch-model.sh", NAME, "--select")
+                self.invoke(INSTALL, "--stage", str(self.unit), "--profile", "128k", "compact")
+                self.invoke("switch-model.sh", NAME, "--clients")
+                saved = json.loads(config.read_text())
+                self.assertEqual(saved["model"], f"{NAME}/{NAME}")
+                settings = saved["compaction"]
+                if major == "2":
+                    self.assertEqual(settings["buffer"], 8192)
+                    self.assertEqual(settings["keep"]["tokens"], 13000)
+                else:
+                    self.assertEqual(settings["preserve_recent_tokens"], 13000)
+
     def test_v1_rollback_cleans_owned_buffers_in_json_and_jsonc_only(self):
         (self.config / "opencode.major").write_text("2\n")
         main = self.home / ".config/opencode/opencode.json"
@@ -316,6 +405,21 @@ esac''')
                        check=True, cwd=self.repo, env={**self.env, "OC_MAJOR": "1"}, stdout=subprocess.PIPE)
         self.assertEqual(json.loads(config.read_text())["compaction"], {"auto": False})
         self.assertFalse(list(self.config.glob(".nano-buffer-*")))
+
+    def test_rendering_a_nano_unit_does_not_need_a_docker_session(self):
+        self.fake("getent", 'echo "getent $*" >>"$LOG"\necho docker:x:987:tester')
+        self.fake("id", 'case "$1" in -G) echo 1000;; -nG) echo "tester docker";; '
+                        '-un) echo tester;; *) exec /usr/bin/id "$@";; esac')
+        self.fake("sg", 'echo sg >>"$LOG"\nexit 1')
+        for action, out in (("--stage", self.unit), ("--switch-stage", self.config / (UNIT + ".switch-stage"))):
+            with self.subTest(action=action):
+                args = [str(out)] if action == "--stage" else []
+                log = self.invoke(INSTALL, action, *args, "--profile", "128k", "compact")
+                self.assertIn("--max-model-len 131072", out.read_text())
+                self.assertNotIn("getent group docker", log)
+                self.assertNotIn("sg", log.splitlines())
+                self.assertNotIn("sudo ", log)
+                self.assertNotIn("docker ", log)
 
     def test_client_edits_do_not_require_a_new_docker_group_session(self):
         # The account joined Docker after this shell opened. An OpenCode-only

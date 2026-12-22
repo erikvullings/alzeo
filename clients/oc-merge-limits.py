@@ -2,7 +2,7 @@
 """Merge this repo's opencode limits into an EXISTING opencode.json.
 
 Usage: oc-merge-limits.py <target opencode.json> <provider> <model id> <context> <output> [--keep-lower] [--input <n>]
-       oc-merge-limits.py <target opencode.json> --compaction <keep tokens>   (v1 keys, or the v2
+       oc-merge-limits.py <target opencode.json> --compaction <keep tokens> [--if-default provider/model] (v1 keys, or the v2
          block when OC_MAJOR=2 in the environment: install.sh exports it for the box's choice)
        oc-merge-limits.py <target opencode.json> <provider> <model id> --add-variant <level>
        oc-merge-limits.py <target opencode.json> --autoupdate false|notify
@@ -36,7 +36,9 @@ review).
 --input <n> writes <n> as limit.input instead of <context>: OpenCode 2's limits of a lane whose limit.context is the
 engine's window and limit.input its compaction's (oc-fit-limits.py, v2_limits; --keep-lower does not apply to them).
 
---compaction writes the top-level "compaction" object instead. That block is not
+--compaction writes the top-level "compaction" object only for a managed default.
+--if-default sizes the history only when the named model is selected in that file.
+That block is not
 per-model, which is why it has its own mode: `preserve_recent_tokens` is how much
 of the recent conversation survives a compaction verbatim, and opencode's own
 default clamps it at 15,000 tokens whatever the window. On a 262K lane that
@@ -498,12 +500,15 @@ def _landed(path: str, saved: str, bad: str, what: str) -> bool:
     return False
 
 
-def merge_compaction(path: str, keep: int) -> int:
+def merge_compaction(path: str, keep: int, expected=None) -> int:
     """Write the top-level compaction block, keeping everything else byte for byte."""
     opened = _open(path)
     if opened is None:
         return 1
     text, doc = opened
+    if not manages_selection(path, doc, expected=expected):
+        print(f"compaction follows another default in {path}: unchanged")
+        return 0
     cur = doc.get("compaction")
     if isinstance(cur, dict) and cur.get("preserve_recent_tokens") == keep and cur.get("prune") is False:
         print(f"compaction already preserve_recent_tokens={keep}, prune=false: unchanged")
@@ -569,13 +574,16 @@ def _verify_compaction_v2(path: str, keep: int) -> str:
     return "" if not left else f"v1 keys left in the block: {', '.join(left)}"
 
 
-def merge_compaction_v2(path: str, keep: int) -> int:
+def merge_compaction_v2(path: str, keep: int, expected=None) -> int:
     """Write OpenCode 2's compaction block (keep.tokens + background, v1 keys out), keeping
     everything else byte for byte."""
     opened = _open(path)
     if opened is None:
         return 1
     text, doc = opened
+    if not manages_selection(path, doc, expected=expected):
+        print(f"compaction follows another default in {path}: unchanged")
+        return 0
     want = compaction_v2_want(doc, keep)
     if doc.get("compaction") == want["compaction"]:
         print(f"compaction already keep.tokens={keep}, background=true: unchanged")
@@ -1239,7 +1247,8 @@ def nano_permitted(doc):
     if not isinstance(doc, dict):
         return False
     providers = doc.get("provider", {})
-    if not isinstance(providers, dict):
+    native = doc.get("providers", {})
+    if not isinstance(providers, dict) or not isinstance(native, dict) or NANO in native:
         return False
     if NANO in providers:
         item = providers[NANO]
@@ -1274,19 +1283,55 @@ def nano_permitted(doc):
     return allowed
 
 
-def nano_available(path, doc):
-    """Respect exclusions in either global file, even a preferences-only JSONC."""
-    if not nano_permitted(doc):
-        return False
+def global_configs(path, doc):
+    """OpenCode merges both user files, including a preferences-only JSONC."""
     cfg = _pl.Path(os.path.abspath(path))
     if cfg.parent == _pl.Path.home() / ".config/opencode" and cfg.name in ("opencode.json", "opencode.jsonc"):
         peer = cfg.with_suffix(".jsonc" if cfg.suffix == ".json" else ".json")
-        if peer.is_file():
+        if os.path.lexists(peer):
+            if not peer.is_file():
+                return ()
             try:
-                return nano_permitted(load(read(str(peer))))
-            except (OSError, ValueError):
+                other = _reread(str(peer))
+            except ValueError:
+                return ()
+            return (doc, other) if isinstance(other, dict) else ()
+    return (doc,)
+
+
+def manages_selection(path, doc, key="model", expected=None):
+    """Keep global defaults and compaction together across JSON and JSONC.
+
+    Alzeo writes provider/model strings. OpenCode 2 also accepts selection
+    objects and native providers. Those belong to the user.
+    """
+    if expected is not None and doc.get(key) != expected:
+        return False
+    configs = global_configs(path, doc)
+    if not configs:
+        return False
+    for cfg in configs:
+        value = cfg.get(key)
+        if value is None:
+            continue
+        if not isinstance(value, str):
+            return False
+        provider = value.partition("/")[0]
+        if provider not in OURS:
+            return False
+        for item in configs:
+            legacy, native = item.get("provider", {}), item.get("providers", {})
+            if not isinstance(native, dict) or not isinstance(legacy, dict) or provider in native:
+                return False
+            if provider == NANO and NANO in legacy and not nano_managed(legacy[NANO]):
                 return False
     return True
+
+
+def nano_available(path, doc):
+    """Respect exclusions in either global file, even a preferences-only JSONC."""
+    configs = global_configs(path, doc)
+    return bool(configs) and all(nano_permitted(item) for item in configs)
 
 
 def _added_ok(text: str, before: dict, blocks: dict) -> str:
@@ -1386,7 +1431,8 @@ def nano_buffer(path, text, doc, *, remove=False):
     managed = stored is not None and block.get("buffer") == stored
     active = not remove and _major() == "2" and doc.get("model") == "mistral-5-nano/mistral-5-nano"
     desired = None
-    if active and nano_available(path, doc) and (managed or "buffer" not in block) and block.get("auto") is not False:
+    if (active and nano_available(path, doc) and manages_selection(path, doc)
+            and (managed or "buffer" not in block) and block.get("auto") is not False):
         bounds = _dig(doc, "provider", "mistral-5-nano", "models", "mistral-5-nano", "limit")
         if isinstance(bounds, dict):
             spec = _ilu.spec_from_file_location("oc_nano", _pl.Path(__file__).with_name("oc-mistral-5-nano.py"))
@@ -1573,6 +1619,8 @@ def shadow(path: str):
     if os.environ.get("OC_ONE_FILE") or os.path.abspath(path) != os.path.join(folder, "opencode.json"):
         return None
     beside = os.path.join(folder, "opencode.jsonc")
+    if not os.path.isfile(beside):
+        return None
     try:
         doc = load(read(beside))
     except (OSError, ValueError):
@@ -1600,10 +1648,11 @@ def main(argv: list[str]) -> int:
 
 
 def edit(argv: list[str]) -> int:
-    if len(argv) == 4 and argv[2] == "--compaction":
-        if _major() == "2":
-            return merge_compaction_v2(argv[1], int(argv[3]))
-        return merge_compaction(argv[1], int(argv[3]))
+    if len(argv) >= 3 and argv[2] == "--compaction":
+        if len(argv) != 4 and not (len(argv) == 6 and argv[4] == "--if-default" and "/" in argv[5]):
+            return 2
+        merge = merge_compaction_v2 if _major() == "2" else merge_compaction
+        return merge(argv[1], int(argv[3]), argv[5] if len(argv) == 6 else None)
     if len(argv) == 4 and argv[2] == "--autoupdate":
         if argv[3] not in AUTOUPDATE:
             print(f"--autoupdate takes false or notify, not {argv[3]!r}: {argv[1]} unchanged")

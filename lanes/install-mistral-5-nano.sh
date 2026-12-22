@@ -66,7 +66,10 @@ INSTALLED="${LANES_UNIT_DIR:-/etc/systemd/system}/$UNIT"
 [ "$ACTION" = uninstall ] || [ "$(box_mem_class)" != 64 ] || lane_fits mistral-5-nano || die "The Mistral 5 Nano lane needs a 128 GB DGX Spark, and this box is a 64 GB one."
 # shellcheck source=lanes/vllm-lane.sh
 . "$HERE/lanes/vllm-lane.sh"
-docker_session bash "$HERE/lanes/${BASH_SOURCE[0]##*/}" "${original_args[@]}"
+# Rendering and staging a service only use local files.
+if [[ $MODE != stage && $MODE != switch-stage ]]; then
+  docker_session bash "$HERE/lanes/${BASH_SOURCE[0]##*/}" "${original_args[@]}"
+fi
 MODEL="$MISTRAL_5_NANO_REPO"; MODEL_REV="$MISTRAL_5_NANO_REV"
 WEIGHTS_GB="$MISTRAL_5_NANO_GB"
 VLANE_CACHE="${MISTRAL_5_NANO_HF_CACHE:-$(unit_hf_cache "$INSTALLED")}"

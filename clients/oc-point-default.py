@@ -166,16 +166,14 @@ def point(path: str, lane: str, choice: str, window: str, name_only: bool) -> No
     new_text = text
     kept = []
     for key in () if name_only else ("model", "small_model"):
-        cur = cfg.get(key)
-        if cur == want:
+        if (key == "small_model" and ("model" in kept or new.get("model") != want)
+                and cfg.get(key) is None):
             continue
-        if isinstance(cur, str) and (cur.split("/", 1)[0] not in ocm.OURS
-                                     or (cur.startswith(ocm.NANO + "/") and ocm.NANO in cfg["provider"]
-                                         and not ocm.nano_managed(cfg["provider"][ocm.NANO]))):
-            kept.append((key, cur))
+        if not ocm.manages_selection(path, cfg, key):
+            kept.append(key)
             continue
-        if cur is None and key == "small_model" and new.get("model") != want:
-            continue            # unset under a default kept elsewhere: opencode derives it from that one
+        if cfg.get(key) == want:
+            continue
         new[key] = want
         new_text = ocm.set_member(new_text, [], key, json.dumps(want))
     shown = ""
@@ -199,9 +197,8 @@ def point(path: str, lane: str, choice: str, window: str, name_only: bool) -> No
         what = f"opencode default model -> {want}" if moved else f"opencode entry {want}"
         print(f"{what} ({path}){shown} (backup {saved})")
     ocm.record_nano_buffer(buffer_update)
-    for key, cur in kept:
-        print(f"NOTE: {key} in {path} is {cur}, not this box's: left as it is. This box serves")
-        print(f"      {want}; pick it in opencode, or set \"{key}\" to it yourself.")
+    for key in kept:
+        print(f"NOTE: personal {key} in the OpenCode settings left as it is. This box serves {want}.")
 
 
 if __name__ == "__main__":
