@@ -4,6 +4,7 @@ from the lane's stream, what a model wrote is shown as text and the few tags a p
 to a CSV a spreadsheet cannot run, and the pages people type are the lane's, counted from 0."""
 import json
 import pathlib
+import runpy
 import sys
 import unittest
 
@@ -268,7 +269,13 @@ class InItsTurnWhenTheBoxCannotHoldBoth(unittest.TestCase):
     first), a fixed-share lane that leaves the box too little stops the OCR lane first, and the OCR view offers to load the boot
     lane again, nothing restarting by itself."""
 
-    def journey(self, target, avail, engines, boot=None, view=False, turn=None):
+    def journey(self, target, avail, engines, boot=None, view=False, turn=None, *, include_profile=True):
+        data = {"target": target, "avail": avail, "engines": engines, "boot": boot, "view": view, "turn": turn}
+        if include_profile and "qwen38-mistral-5-nano.service" in engines:
+            module = pathlib.Path(__file__).resolve().parents[2] / "clients/oc-mistral-5-nano.py"
+            profiles = runpy.run_path(str(module))
+            window, budget = profiles["DEFAULT"]
+            data["nano"] = {"window": window, "budget": budget, "windows": profiles["window_options"]()}
         return run(self, r"""
         const a = %s;
         if (a.turn) localStorage.setItem('cockpit.ocr.turn', a.turn);
@@ -279,6 +286,7 @@ class InItsTurnWhenTheBoxCannotHoldBoth(unittest.TestCase):
         for (const [u, s] of Object.entries(a.engines)){
           units[u] = {active: s === 'ready' ? 'active' : 'inactive', enabled: a.boot === u ? 'enabled' : 'disabled'};
           engs[u] = {state: s, target: T[u], elapsed: 600};
+          if (T[u] === 'mistral-5-nano' && a.nano) engs[u].nano = a.nano;
         }
         __fetch = () => __response(200, {port: 30032, model: 'ovisocr3', modes: ['document']});
         feed({config: CONFIG, units: {units}, lifecycle: {engines: engs, events: [], blocked: {}},
@@ -294,7 +302,7 @@ class InItsTurnWhenTheBoxCannotHoldBoth(unittest.TestCase):
           report({steps: [...$('sh-journey').children].map(li => li.textContent),
                   warns: $('sh-warns').hidden ? [] : [...$('sh-warns').children].map(p => p.textContent)});
         }
-        """ % json.dumps({"target": target, "avail": avail, "engines": engines, "boot": boot, "view": view, "turn": turn}))
+        """ % json.dumps(data))
 
     @staticmethod
     def at(steps, words):
@@ -334,6 +342,11 @@ class InItsTurnWhenTheBoxCannotHoldBoth(unittest.TestCase):
         self.assertTrue(0 <= stop < start, r)
         self.assertEqual(self.at(r["steps"], "Stop Mistral Multimodal Embed 1B"), -1, r)
         self.assertEqual(sum("Stop OvisOCR3" in text for text in r["steps"]), 1, r)
+
+    def test_missing_nano_profile_offers_no_stop_or_boot_change(self):
+        r = self.journey("mistral-5-nano", 60, {"qwen38-mistral-5-nano.service": "stopped",
+                                                 "qwen38-ocr.service": "ready"}, include_profile=False)
+        self.assertEqual(r["steps"], [])
 
     def test_nano_as_boot_lane_warns_only_for_ocr(self):
         nano = "qwen38-mistral-5-nano.service"
