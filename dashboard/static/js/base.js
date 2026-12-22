@@ -1431,7 +1431,9 @@ function besideJourneySteps(unit){
   const s = unit === OCR_UNIT && !up ? servingEngine() : null;
   const avail = ((F.machine || {}).mem || {}).MemAvailable, room = BESIDE_ROOM_GIB[unit], little = s ? leavesLittle(s[0], unit) : 0;
   const turn = !!s && (!!little || (avail != null && avail / GIB < room));
-  if ((F.units[unit] || {}).enabled !== 'enabled' && !turn)
+  // A temporary start must not schedule an incompatible service alongside Nano at boot.
+  const guest = turn || (bootUnit() === MISTRAL_5_NANO_UNIT && [OCR_UNIT, CLIPSTRAL_UNIT].includes(unit));
+  if ((F.units[unit] || {}).enabled !== 'enabled' && !guest)
     steps.push({name: 'unit', params: {verb: 'enable', unit}, title: `Enable ${LANE_NAME[unit]} at boot`,
       desc: 'No unit stops and no boot lane moves.'});
   if (up && (pend || updateOwed(unit)))
@@ -1446,7 +1448,7 @@ function besideJourneySteps(unit){
           + 'are making end, and the OCR view offers to load it again.'});
     steps.push({name: 'unit', params: {verb: 'start', unit}, title: `Start ${LANE_NAME[unit]}`,
       desc: `It answers in about ${READY_DEFAULT[unit]} s, on its own port and through ${BESIDE_ROUTE[unit]}. `
-        + (turn && (F.units[unit] || {}).enabled !== 'enabled' ? 'In its turn it is not enabled at boot: the box boots its boot lane alone, as before.'
+        + (guest && (F.units[unit] || {}).enabled !== 'enabled' ? 'In its turn it is not enabled at boot: the box boots its boot lane alone, as before.'
            : "Its memory is the box's: a lane loaded while it runs gets a smaller KV cache, or leaves the box less.")});
   }
   return steps;
@@ -1563,11 +1565,13 @@ function laneJourneySteps(target, nano = null){
   // first, and does not start again while this one serves or boots (its unit's head)
   const at = steps.findIndex(s => s.name === 'unit' && s.params.unit === unit && s.params.verb !== 'stop');
   // a lane that takes the box alone stops every lane beside first, the embeddings lane too
-  for (const b of [EMBED_UNIT, CLIPSTRAL_UNIT, OCR_UNIT])
-    if (at >= 0 && unit !== UFLASH && besideUp(b) && (ALONE.has(unit) || (b !== EMBED_UNIT && LEAVES_LITTLE_GIB(unit, target, b))))
+  for (const b of [EMBED_UNIT, CLIPSTRAL_UNIT, OCR_UNIT]){
+    const separate = unit === MISTRAL_5_NANO_UNIT && b === CLIPSTRAL_UNIT;
+    if (at >= 0 && unit !== UFLASH && besideUp(b) && (separate || ALONE.has(unit) || (b !== EMBED_UNIT && LEAVES_LITTLE_GIB(unit, target, b))))
       steps.splice(at, 0, {name: 'unit', params: {verb: 'stop', unit: b}, title: `Stop ${LANE_NAME[b]}`,
-        desc: ALONE.has(unit) ? `${LANE_NAME[unit]} takes the box alone, ${ALONE.get(unit)}: this lane stops first. Start it again once another lane serves.`
+        desc: separate ? NANO_CLIPSTRAL_NOTE : ALONE.has(unit) ? `${LANE_NAME[unit]} takes the box alone, ${ALONE.get(unit)}: this lane stops first. Start it again once another lane serves.`
           : `${LANE_NAME[unit]} leaves the box as little as ${LEAVES_LITTLE_GIB(unit, target, b)} GiB, and this lane holds ${BESIDE_HOLDS_GIB[b]}: start it again once another lane serves.`});
+  }
   // the speech lane, on the CPU, is no lane of the units collector: a lane its launcher refuses to run beside stops it first,
   // as it stops the lanes beside every lane (found in review, 2026-12-17: it kept its host memory beside the DeepSeek lane)
   if (at >= 0 && SPEECH_REFUSED.has(unit) && speechRunning())
@@ -1642,9 +1646,9 @@ function ocrTurn(){
 }
 function tightLane(beside){
   const s = servingEngine(), b = bootUnit();
-  return s && leavesLittle(s[0], beside) ? s[0] : b && b !== UFLASH && leavesLittle(b, beside) ? b : null;
+  return s && leavesLittle(s[0], beside) ? s[0] : b && b !== UFLASH && b !== MISTRAL_5_NANO_UNIT && leavesLittle(b, beside) ? b : null;
 }
-const NANO_CLIPSTRAL_NOTE = 'Nano’s 1M test covered text embeddings and speech. For long requests, run Multimodal Embed (Clipstral) separately.';
+const NANO_CLIPSTRAL_NOTE = 'Clipstral and Nano run separately. The 1M test covered text embeddings and speech.';
 function roomWarns(unit, target, steps){
   const stopping = u => steps.some(s => s.name === 'unit' && s.params.unit === u && s.params.verb === 'stop');
   const does = verbs => steps.some(s => s.name === 'unit' && s.params.unit === unit && verbs.includes(s.params.verb));
@@ -1656,7 +1660,7 @@ function roomWarns(unit, target, steps){
     if (starts && alone && unit !== OCR_UNIT)
       return [`${LANE_NAME[alone]} takes the box alone, ${ALONE.get(alone)}: this lane does not start beside it, nor while it is the boot lane. Load another lane first.`];
     if ((starts || again) && unit === CLIPSTRAL_UNIT && sv?.[0] === MISTRAL_5_NANO_UNIT && !stopping(MISTRAL_5_NANO_UNIT))
-      out.push(NANO_CLIPSTRAL_NOTE);
+      return ['Stop Nano before starting Clipstral. ' + NANO_CLIPSTRAL_NOTE];
     const tight = starts ? tightLane(unit) : null, little = tight ? leavesLittle(tight, unit) : 0, holds = BESIDE_HOLDS_GIB[unit];
     if (tight && unit === CLIPSTRAL_UNIT) out.push(`${LANE_NAME[tight]} leaves the box as little as ${little} GiB, and this lane holds ${holds}: its start would be refused. Load another lane first.`);
     // the boot lane, stopped, that leaves the box too little (the one that serves would have stopped first, above): the two
@@ -1672,13 +1676,13 @@ function roomWarns(unit, target, steps){
   if (!does(['start', 'restart'])) return [];
   const up = [...BESIDE_UNITS].filter(u => besideUp(u) && !stopping(u));
   if (unit === MISTRAL_5_NANO_UNIT){
-    // Speech has its own collector. The OCR conflict has a separate Stop step.
+    // Speech has its own collector. OCR and Clipstral have separate Stop steps.
+    if (up.includes(CLIPSTRAL_UNIT)) return ['Stop Clipstral before starting Nano. ' + NANO_CLIPSTRAL_NOTE];
     if (up.includes(OCR_UNIT)) return [`Stop ${LANE_NAME[OCR_UNIT]} before starting Nano.`];
     const cpu = up.map(u => LANE_NAME[u]);
     if (speechRunning() && !stopping(SPEECH_UNIT)) cpu.push('Speech');
     if (!cpu.length) return [];
-    const tip = up.includes(CLIPSTRAL_UNIT) ? NANO_CLIPSTRAL_NOTE
-      : `To free more shared memory for Nano, stop ${cpu.length > 1 ? 'them' : 'it'} before loading.`;
+    const tip = `To free more shared memory for Nano, stop ${cpu.length > 1 ? 'them' : 'it'} before loading.`;
     return [`${cpu.join(' and ')} ${cpu.length > 1 ? 'stay' : 'stays'} active. ${tip}`];
   }
   if (!up.length) return [];
@@ -1757,6 +1761,8 @@ function askJourney(target, opts = {}){
   if (!$('scrim').hidden) return;
   const unit = TARGET_UNIT(target);
   if (!installed(unit)) return toast(`${LANE_NAME[unit]} is not installed on this box. ${installHint(unit)}`, 'warn', 7000);
+  if (unit === CLIPSTRAL_UNIT && servingEngine()?.[0] === MISTRAL_5_NANO_UNIT)
+    return toast('Stop Nano before starting Clipstral. ' + NANO_CLIPSTRAL_NOTE, 'warn', 7000);
   drawJourney(target, opts, pickNano(target, opts), false);
 }
 function drawJourney(target, opts, nano, refresh){

@@ -194,7 +194,7 @@ function renderLanes(){
       // a file it reads is missing (its unit's guard): the reason says which, and the Load brings it back
       // or the box had too little memory for its start (a lane beside every lane)
       : st === 'failed' && (e.lacks || e.room) ? `${sentence(e.lacks || e.room)}.`
-      : st === 'failed' ? 'The unit failed: read its journal, then start it again.' : blocked ? blocked[0] : '');
+      : blocked ? blocked[0] : st === 'failed' ? 'The unit failed: read its journal, then start it again.' : '');
     c.logs.hidden = !has;
     // boot or stop in progress
     if (e && TRANSITIONAL.has(st)){

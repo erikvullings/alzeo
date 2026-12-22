@@ -675,6 +675,7 @@ LFM3_UNIT = "qwen38-lfm3.service"
 QWEN4_35B_FP8_UNIT = "qwen38-qwen4-35b-fp8.service"
 CYBER_FROST_35B_UNIT = "qwen38-cyber-frost-35b.service"
 MISTRAL_5_NANO_UNIT = "qwen38-mistral-5-nano.service"
+NANO_SEPARATE = ("qwen38-ocr.service", "qwen38-clipstral.service")
 DEEPSEEK_V41_UNIT = "qwen38-deepseek-v41.service"
 # The SGLang engines that serve text on ENGINE_BASE: the 27B's, the flash's, the Liquid AI LFM2.5 24B-A2B lane's, on the
 # 27B's image, and the Inkling 2 Mini and Qwen4 35B-A3B lanes', each on its own. Every probe, guard and belt that talks to that port (the generation canary, the pool guard, the
@@ -697,7 +698,7 @@ TEXT_UNITS = tuple(u for u in ENGINE_UNITS
 def blocked_reasons(action: str, params: dict, states: dict) -> list[str]:
     """Why an action must NOT run now. Empty list = allowed.
 
-    states: {unit_name: state_string} for the engine units (ENGINE_UNITS).
+    states: {unit_name: state_string} for engines and installed side services.
     The cardinal rule on 128 GB unified memory: never two engines at once.
     """
     reasons = []
@@ -705,6 +706,23 @@ def blocked_reasons(action: str, params: dict, states: dict) -> list[str]:
         return states.get(u, "stopped")
     if action == "unit":
         unit, verb = params.get("unit", ""), params.get("verb", "")
+        if verb in ("start", "restart"):
+            if unit == MISTRAL_5_NANO_UNIT:
+                separate = NANO_SEPARATE
+            elif unit in NANO_SEPARATE:
+                separate = (MISTRAL_5_NANO_UNIT,)
+            else:
+                separate = ()
+            for other in separate:
+                state = st(other)
+                if state in ("stopped", "failed"):
+                    continue
+                message = f"Stop {other} ({state}) first."
+                if state == "orphan":
+                    message = f"Stop the container for {other} outside systemd first."
+                elif unit != "qwen38-clipstral.service":
+                    message += " Use Load to review the stops before you confirm."
+                reasons.append(message)
         if unit in ENGINE_UNITS and verb in ("start", "restart"):
             # Every other engine, not "the other one": with three lanes, picking [0]
             # checked one of two neighbours and let the third through.

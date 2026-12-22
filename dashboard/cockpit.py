@@ -5076,7 +5076,7 @@ def collect_lifecycle():
     with LIFE_LOCK:
         LIFE["states"] = states
     blocked = {}
-    for unit in lc.ENGINE_UNITS:
+    for unit in lc.ENGINE_UNITS + lc.NANO_SEPARATE:
         r = lc.blocked_reasons("unit", {"unit": unit, "verb": "start"}, states)
         if r:
             blocked[f"unit:start:{unit}"] = r

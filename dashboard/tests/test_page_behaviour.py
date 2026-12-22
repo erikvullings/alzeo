@@ -3372,6 +3372,37 @@ class TheNewLaneOpensBothViews(unittest.TestCase):
         self.assertNotIn("1M test", r["text"])
         self.assertNotIn("1M test", r["stopping"])
 
+    def test_nano_memory_conflicts_are_disclosed_before_actions(self):
+        r = run(self, r"""
+        const nano = MISTRAL_5_NANO_UNIT, clip = CLIPSTRAL_UNIT, ocr = OCR_UNIT;
+        const names = [nano,ocr,clip,EMBED_UNIT,U27,QWEN4_35B_UNIT,DEEPSEEK_V41_UNIT];
+        function config(boot, states){
+          const units = Object.fromEntries(names.map(u=>[u,{...UNITS.units[u],enabled:u===boot?'enabled':'disabled'}]));
+          feed({config: CONFIG, units:{units}, lifecycle: life(states)});
+        }
+        const actions = steps => steps.filter(x=>x.name==='unit').map(x=>x.params.verb+' '+x.params.unit);
+        config(null,{[ocr]:eng('ready'),[clip]:eng('ready'),[EMBED_UNIT]:eng('ready')});
+        const steps=laneJourneySteps('mistral-5-nano',{nano_window:'128k',nano_budget:'compact',nano_boot:'keep'});
+        const load=actions(steps),desc=steps.find(x=>x.params.unit===clip)?.desc;
+        config(null,{[nano]:eng('ready',{target:'mistral-5-nano'})});
+        const turn=actions(besideJourneySteps(ocr)),reverse=roomWarns(clip,'clipstral',besideJourneySteps(clip));
+        config(nano,{[nano]:eng('stopped')});
+        const after=[ocr,clip].map(x=>[actions(besideJourneySteps(x)),roomWarns(x,'',besideJourneySteps(x))]);
+        const bootNotes=[QWEN4_35B_UNIT,DEEPSEEK_V41_UNIT].map(x=>{
+          config(x,{[nano]:eng('ready',{target:'mistral-5-nano'})});
+          return roomWarns(EMBED_UNIT,'embeddings',besideJourneySteps(EMBED_UNIT)).join(' ');
+        });
+        report({load,desc,turn,reverse,after,bootNotes,nano,clip,ocr});
+        """)
+        nano, clip, ocr = r["nano"], r["clip"], r["ocr"]
+        self.assertEqual(r["load"], ["stop " + ocr, "stop " + clip, "start " + nano])
+        self.assertIn("Clipstral", r["desc"])
+        self.assertEqual(r["turn"], ["stop " + nano, "start " + ocr])
+        self.assertIn("Stop Nano", " ".join(r["reverse"]))
+        self.assertEqual(r["after"], [[["start " + ocr], []], [["start " + clip], []]])
+        for msg in r["bootNotes"]:
+            self.assertIn("boot lane", msg)
+
     def test_nano_load_respects_opencode_opt_out(self):
         r = run(self, r"""
         const unit = MISTRAL_5_NANO_UNIT, target = 'mistral-5-nano';

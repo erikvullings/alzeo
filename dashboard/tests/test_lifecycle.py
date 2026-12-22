@@ -234,6 +234,25 @@ class DeriveState(unittest.TestCase):
 
 
 class BlockedReasons(unittest.TestCase):
+    def test_nano_ocr_and_clipstral_must_take_turns_but_can_stop(self):
+        nano = lc.MISTRAL_5_NANO_UNIT
+        for other in ("qwen38-ocr.service", "qwen38-clipstral.service"):
+            for target, conflict in ((nano, other), (other, nano)):
+                for verb in ("start", "restart"):
+                    params = {"unit": target, "verb": verb}
+                    for state in (*lc.BUSY_STATES, "stopping", "unknown"):
+                        with self.subTest(target=target, state=state, verb=verb):
+                            message, = lc.blocked_reasons("unit", params, {conflict: state})
+                            self.assertIn(conflict, message)
+                            self.assertIn("Stop", message)
+                            if target != "qwen38-clipstral.service" and state != "orphan":
+                                self.assertIn("Load", message)
+                    for state in ("failed", "stopped"):
+                        self.assertEqual(lc.blocked_reasons("unit", params, {conflict: state}), [])
+                self.assertEqual(lc.blocked_reasons("unit", {"unit": target, "verb": "stop"}, {conflict: "ready"}), [])
+        self.assertEqual(lc.blocked_reasons("unit", {"unit": nano, "verb": "start"},
+                                            {"qwen38-embed.service": "ready", "qwen38-speech.service": "ready"}), [])
+
     def test_two_engines_never_run_at_once(self):
         states = {"qwen38-flash.service": "ready",
                   "qwen38-sglang.service": "stopped"}
