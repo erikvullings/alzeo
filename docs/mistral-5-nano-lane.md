@@ -242,7 +242,10 @@ uses the [managed limits](clients.md) when available.
 
 The lane runs [Alzeo GB10 Engine](https://github.com/hasso5703/alzeo/pkgs/container/nano-gb10).
 It changes speculative decoding and uses custom GPU kernels for the Nano model, including
-the expert output projection. The cockpit identifies the package by its digest. The API’s
+the expert output projection. The installer pins the package by digest. For a running Nano service,
+the cockpit checks that the container uses the local image ID and that its full build
+label matches the package digest and runtime recipe. This checks local consistency.
+It cannot attest to the contents of an image built outside Alzeo. The API’s
 `/version` endpoint reports the underlying vLLM build, which the stock engine also uses.
 
 The [runtime recipe](../images/nano-gb10/Dockerfile) combines the Alzeo binaries with the NVIDIA

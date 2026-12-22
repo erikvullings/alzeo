@@ -6,6 +6,7 @@ the Kolibri unit names; the image the flash launcher or the 27B unit runs, with 
 the draft that lane keeps beside it, whole and set for its window), which can start as installed
 (built, and switched to: the checkpoint it serves whole, its chat template, the 27B's window),
 and runs the preparation of the target a Load loads as a job of its own, with no sudo."""
+import hashlib
 import importlib.util
 import json
 import os
@@ -14,6 +15,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 HERE = Path(__file__).resolve()
 DASH = HERE.parents[1]
@@ -175,6 +177,50 @@ class Prepare(unittest.TestCase):
             path.write_text(wrong)
             self.assertIsNone(self.cp.unit_target(unit)["model"])
             self.assertIs(self.cp.lane_startable(lane), False)
+
+    def test_nano_verifies_the_live_image_and_only_offers_rebuild_for_its_recipe(self):
+        cp = self.cp
+        container = "qwen38-mistral-5-nano"
+        recipe = cp.en.ENGINES[container + ".service"]
+        tag = recipe["unit_image"]
+        build = hashlib.sha256((recipe["pin"] + "\n").encode() + (REPO / "images/nano-gb10/Dockerfile").read_bytes()).hexdigest()
+        self.assertEqual(tag, container + ":" + build[:24])
+        current = "sha256:" + "1" * 64
+        other = "sha256:" + "2" * 64
+        live_id, label, name = current, build, tag
+
+        def docker(args, **kw):
+            if args[:2] == ["docker", "ps"] and "-a" not in args:
+                return f"{container}|{name}|Up"
+            if args[:3] == ["docker", "container", "inspect"]:
+                return live_id
+            if args[:3] == ["docker", "image", "inspect"]:
+                if "io.alzeo.nano.build" in args[-2]:
+                    return f"{current}|{label}"
+                return f'{current}|["{name}"]|[]'
+            return ""
+
+        with mock.patch.object(cp, "run", docker), mock.patch.object(cp, "kept_for", return_value=""):
+            def verified():
+                return cp.collect_containers()["containers"][container]["nano_verified"]
+
+            def rebuild():
+                return cp.image_plan(current, registry_check=False)["obtainable"]
+
+            self.assertTrue(verified())
+            self.assertTrue(rebuild())
+            live_id = other
+            self.assertFalse(verified())
+            live_id = current
+            label = build[:24] + "0" * 40
+            self.assertFalse(verified())
+            self.assertFalse(rebuild())
+            label = build
+            name = container + ":" + "f" * 24
+            self.assertFalse(verified())
+            self.assertFalse(rebuild())
+            name = "qwen38-pinned:mistral-5-nano-0123456789ab"
+            self.assertFalse(rebuild())
 
     def test_the_mistral_5_nano_lane_is_prepared_by_the_tag_its_unit_names(self):
         # its engine is built on the box, so its unit names a tag and no digest: the digest of a published image

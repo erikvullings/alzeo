@@ -929,6 +929,26 @@ def collect_units():
     return {"node_id": "local", "units": out}
 
 
+def nano_recipe_image_id(tag: str) -> str | None:
+    """Match the full local recipe label as well as the abbreviated build tag."""
+    entry = en.ENGINES[MISTRAL_5_NANO_UNIT]
+    if tag != entry["unit_image"]:
+        return None
+    try:
+        recipe = (REPO_DIR / "images/nano-gb10/Dockerfile").read_bytes()
+    except OSError:
+        return None
+    expected = hashlib.sha256((entry["pin"] + "\n").encode() + recipe).hexdigest()
+    if not tag.endswith(":" + expected[:24]):
+        return None
+    fmt = '{{.Id}}|{{index .Config.Labels "io.alzeo.nano.build"}}'
+    info = run(["docker", "image", "inspect", "--format", fmt, tag], timeout=4).strip()
+    image_id, _, label = info.partition("|")
+    if label == expected and re.fullmatch("sha256:[0-9a-f]{64}", image_id):
+        return image_id
+    return None
+
+
 @guard
 def collect_containers():
     # docker stats errors out wholesale if ANY named container is absent, so
@@ -948,6 +968,10 @@ def collect_containers():
         name, image, status = (line.split("|") + ["", ""])[:3]
         if name in CONTAINERS:
             rows.setdefault(name, {}).update(image=image, status=status)
+            if name == "qwen38-mistral-5-nano":
+                built = nano_recipe_image_id(image)
+                running = run(["docker", "container", "inspect", "--format", "{{.Image}}", name], timeout=4).strip()
+                rows[name]["nano_verified"] = bool(built and running == built)
     return {"node_id": "local", "containers": rows}
 
 
@@ -8976,6 +9000,7 @@ def image_plan(image: str, registry_check: bool = True) -> dict:
     except ValueError:
         pass
     built = [n for n in tags if n.startswith(IMAGE_BUILT_HERE)]
+    built.extend(n for n in tags if n.startswith("qwen38-mistral-5-nano:") and nano_recipe_image_id(n) == full)
     if built:
         out["registry"].append({"name": built[0], "served": True, "how": "built here by its lane's preparation"})
     elif registry_check:

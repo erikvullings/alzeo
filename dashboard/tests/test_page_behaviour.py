@@ -3440,10 +3440,13 @@ class TheNewLaneOpensBothViews(unittest.TestCase):
           distribution:'Alzeo GB10 Engine', unit_image:'nano:tag', reports:'same'};
         F.engineTable = {[u]:e};
         F.liveEngine = {unit:u, version:'same'};
+        F.containers={'qwen38-mistral-5-nano':{image:'nano:tag',nano_verified:true}};
         const values = [null, false, true].map(pin=>{
           e.pinned=pin;
           return [engineLabel(u),engineBadge(u)?.textContent || null];
         });
+        F.containers['qwen38-mistral-5-nano'].nano_verified=false;
+        values.push([engineLabel(u),engineBadge(u)?.textContent || null]);
         F.liveEngine.version='different';
         values.push([engineLabel(u),engineBadge(u)?.textContent || null]);
         F.liveEngine.version='same';
@@ -3458,7 +3461,7 @@ class TheNewLaneOpensBothViews(unittest.TestCase):
         """)
         self.assertEqual(r, [["vLLM, build unverified", None], ["vLLM, another image", None],
                              ["Alzeo GB10 Engine abcdef12 · vLLM b12x", "Alzeo GB10 Engine"],
-                             ["vLLM different", None], ["vLLM, another image", None],
+                             ["vLLM, build unverified", None], ["vLLM different", None], ["vLLM, another image", None],
                              ["On install · Alzeo GB10 Engine abcdef12 · vLLM b12x", "Alzeo GB10 Engine"]])
 
     def test_phone_keeps_the_engine_build_separate_from_runtime_figures(self):

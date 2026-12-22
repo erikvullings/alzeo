@@ -536,8 +536,11 @@ function engineLabel(unit){
   if (live && e.reports && live !== e.reports) return `${e.engine} ${live}`;
   // Two different images can share the same upstream build, including Nano's binary overlay.
   // a lane its installer set on an image of the operator's: not the pin's version (pinned, read in its unit)
-  const running = F.containers?.[unit.replace(/\.service$/, '')]?.image;
+  const container = F.containers?.[unit.replace(/\.service$/, '')];
+  const running = container?.image;
   if (e.pinned === false || (e.distribution && running && running !== e.unit_image)) return `${e.engine}, another image`;
+  if (unit === MISTRAL_5_NANO_UNIT && (F.liveEngine?.unit === unit || running || F.units?.[unit]?.active === 'active')
+      && container?.nano_verified !== true) return `${e.engine}, build unverified`;
   if (e.distribution && e.pinned !== true && !recipeOnly(unit)) return `${e.engine}, build unverified`;
   return e.label;
 }
