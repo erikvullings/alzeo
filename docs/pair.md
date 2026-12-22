@@ -73,6 +73,12 @@ its engine's next start, which the box says once its engine restarted. A request
 serve carries the entry's checkpoint, and the other box refuses it if it serves another one now (a switch since its
 list was read): the entry then serves it itself.
 
+**Mistral 5 Nano** shares work only when both engines report the same context
+window as well as the same checkpoint. Two 256K engines can share a request
+even with different memory budgets. A 128K engine and a 1M engine each keep
+their own requests. The receiving proxy checks the expected window again
+before generation in case a reload changed it.
+
 - **A conversation stays on its box.** An agent (Claude Code, opencode, Hermes, pi) sends its whole
   conversation again at each turn, and the box that served the turn before holds all of it in its prefix cache
   but the new turn. Sent to the other box, all of it would be computed again: 100,000 tokens take tens of

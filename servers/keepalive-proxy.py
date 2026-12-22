@@ -6480,8 +6480,9 @@ class _PeerHTTPS(urllib.request.HTTPSHandler):
 # was sent shared requests until its list was read again, minutes later for a box left idle (found in review,
 # 2026-11-04). Set by the entry alone: a client's is dropped with its credentials.
 PAIR_CKPT = "X-Alzeo-Pair-Checkpoint"
+PAIR_WINDOW = "X-Alzeo-Pair-Window"
 PAIR_DROP_OUT = frozenset({"authorization", "x-api-key", "proxy-authorization", "cookie", PAIR_HOP.lower(),
-                           PAIR_CKPT.lower()})
+                           PAIR_CKPT.lower(), PAIR_WINDOW.lower()})
 PAIR_DROP_IN = frozenset({"x-accel-buffering", "set-cookie", "x-alzeo-pair-ended"})
 
 
@@ -7784,7 +7785,7 @@ class H(BaseHTTPRequestHandler):
         # b12291), so a client that left, and the memory floor's stop, left it generating to its end. Nothing here
         # reads it, and SGLang and vLLM ignore it.
         h = {k: v for k, v in self.headers.items() if k.lower() not in HOP and k.lower() != PAIR_HOP.lower()
-             and k.lower() not in ("x-conversation-id", "x-api-key")   # its key goes on as Authorization (presented_key)
+             and k.lower() not in ("x-conversation-id", "x-api-key", PAIR_WINDOW.lower())   # its key goes on as Authorization (presented_key)
              and not (k.lower().startswith("x-override-") and (k.lower() != "x-override-rid" or not_its_own))
              and not (not_its_own and k.lower() == "x-request-id")}
         auth = _upstream_auth(self)
@@ -9702,6 +9703,17 @@ class H(BaseHTTPRequestHandler):
             # a request the other box sent on is this box's to serve: sent back, two boxes would hand it to each other.
             # Unless that box serves the model too and from another checkpoint than this one now: it
             # is told so, reads this box's list again and serves it itself
+            # A Nano reload can change the window while retaining the same weights.
+            # served_models() above follows engine restarts independently of the
+            # entry's cached peer listing. Refuse before touching generation.
+            window = self.headers.get(PAIR_WINDOW)
+            if name == "mistral-5-nano" and window is not None and (
+                    not _SERVED["window"] or window != str(_SERVED["window"])):
+                me = (conf or {}).get("name") or "this box"
+                self._pair_refuse(409, "model_not_served", f"this box ({me}) serves {name} with a different "
+                                  f"context window now", {me: list(local)})
+                self._done("409 pair another context window here")
+                return True
             want = (self.headers.get(PAIR_CKPT) or "").strip().lower()
             if want and want != unit_revision():
                 me = (conf or {}).get("name") or "this box"
@@ -9798,6 +9810,11 @@ class H(BaseHTTPRequestHandler):
             if name in (row.get("models") or ()) and row.get("running") is not None \
                     and _PAIR_COOL.get(p["name"], 0) <= now:
                 # this box's checkpoint (unit_texts' reading, kept 10 s), read once a box is a candidate
+                if name == "mistral-5-nano":
+                    limits = [m.get("max_model_len") for m in row.get("rows") or [] if m.get("id") == name]
+                    if (len(limits) != 1 or type(limits[0]) is not int or limits[0] <= 0
+                            or limits[0] != _SERVED["window"]):
+                        continue
                 mine = mine or unit_revision()
                 if mine is None or row.get("revision") != mine:
                     # another checkpoint under the same name, or one not said: each box keeps its own
@@ -10220,6 +10237,8 @@ class H(BaseHTTPRequestHandler):
              if k.lower() not in HOP and k.lower() not in PAIR_DROP_OUT and not k.lower().startswith("x-override-")}
         if checkpoint:
             h[PAIR_CKPT] = checkpoint
+            if name == "mistral-5-nano" and local and name in local:
+                h[PAIR_WINDOW] = str(_SERVED["window"])
         req = urllib.request.Request(peer["proxy"] + self.path, data=body, headers=h, method=self.command)
         log(f"{self._peer} -> pair {peer['name']} for {name}")
         done, left = threading.Event(), threading.Event()
@@ -10325,7 +10344,7 @@ class H(BaseHTTPRequestHandler):
                     # another model, or the same one from another checkpoint, which it still serves: its row
                     # keeps the name then; dropped, peer_may_serve said no box served it (the 6th review of v1.43.0)
                     if refusal_serves(data, name):
-                        log(f"{self._peer} pair: {peer['name']} serves {name} from another checkpoint now; the lists "
+                        log(f"{self._peer} pair: {peer['name']} serves {name} with a different checkpoint or window; the lists "
                             f"are read again")
                         return "moved checkpoint"
                     log(f"{self._peer} pair: {peer['name']} serves another model now; the lists are read again")
