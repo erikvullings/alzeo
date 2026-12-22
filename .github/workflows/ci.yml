@@ -1662,6 +1662,7 @@ jobs:
                  tests/test_proxy_override_headers.py tests/test_proxy_floor_stop.py \
                  tests/test_proxy_embeddings.py tests/test_proxy_ocr.py tests/test_proxy_tensorfold.py \
                  tests/test_proxy_qwen4_placeholder.py tests/test_deepseek_lane.py \
+                 tests/test_proxy_mistral_nano_effort.py \
                  tests/test_proxy_tool_targets.py tests/test_tools.py tests/test_oc_fit_limits.py \
                  tests/test_oc_merge_limits.py tests/test_patch_kv.py"
           echo $files | tr ' ' '\n' | xargs -P 4 -n 1 sh -c \

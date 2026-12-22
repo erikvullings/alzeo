@@ -47,6 +47,15 @@ class NanoEffort(unittest.TestCase):
             self.assertEqual(self.convert({"output_config": dict(conf, effort="xhigh")}, path),
                              {"output_config": dict(conf, effort="max")})
 
+    def test_messages_ignore_effort_in_content_and_non_object_output_config(self):
+        for route in ("/v1/messages?beta=true", "/v1/messages/count_tokens"):
+            message = {"role": "user", "content": "effort"}
+            for extra in ({}, {"output_config": None}, {"output_config": ["effort"]},
+                          {"output_config": {"effort": 42}}, {"output_config": {"effort": "future"}}):
+                with self.subTest(route=route, extra=extra):
+                    payload = {"model": NAME, "messages": [message], **extra}
+                    self.assertEqual(self.convert(payload, route), payload)
+
     def test_idempotent_and_preserves_input(self):
         opts = {"enable_thinking": False, "reasoning_effort": "max"}
         msg = [{"role": "user", "content": "é • 2"}]
