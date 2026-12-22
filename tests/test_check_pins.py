@@ -81,6 +81,7 @@ OCR_LFS = {f"{pin(OCR, 'OCR_MODEL')}:{name}": sha
 # the two TensorFold lanes' LFS files, pinned by their sha256 in their installers' arrays, which the pointer names: by
 # owner/name:file, the two checkpoints' shards having the same names
 NANO = (REPO / "lanes/install-mistral-5-nano.sh").read_text()
+NANO_RUNTIME = ("nano-cuda", "nano-image", "nano-upstream-source", "nano-upstream-wheel")
 NANO_FILES = {name: sha for sha, name in (line.split() for line in (REPO / "lanes/mistral-5-nano.sha256").read_text().splitlines())}
 NANO_LFS = {f"{pin(NANO, 'MISTRAL_5_NANO_REPO')}:{name}": sha for name, sha in NANO_FILES.items()
             if name.endswith(".safetensors") or name == "tekken.json"}
@@ -218,6 +219,36 @@ class PinsBase(unittest.TestCase):
 
     def calls(self):
         return [json.loads(line) for line in self.log.read_text().splitlines()]
+
+
+class NanoRuntimeDownloads(PinsBase):
+    def test_the_two_archive_urls_come_from_the_recipe_and_use_head(self):
+        recipe = (REPO / "images/nano-gb10/Dockerfile").read_text()
+        downloads = re.findall(r'^(?:source|wheel) = "(https://[^"]+)"$', recipe, re.M)
+        self.assertEqual(len(downloads), 2)
+        rc, out = self.run_pins({}, "unused", "nano-upstream")
+        self.assertEqual(rc, 0, out)
+        self.assertIn("2 pins checked", out)
+        calls = self.calls()
+        self.assertCountEqual([c["url"] for c in calls], downloads)
+        for c in calls:
+            self.assertIn("--head", c["argv"])
+            self.assertIn("--proto", c["argv"])
+            self.assertNotIn("unused", str(c))
+
+    def test_missing_and_unreachable_archives_have_distinct_outcomes(self):
+        for host, code, result in (("wheels.vllm.ai", 404, "Some pins do not resolve"),
+                                   ("codeload.github.com", 503, "1 of 2 pins could not be asked about")):
+            with self.subTest(host=host):
+                rc, out = self.run_pins({host: [code, ""]}, None, "nano-upstream")
+                self.assertEqual(rc, 1, out)
+                self.assertIn(result, out)
+
+    def test_a_filter_typo_must_not_look_like_a_successful_check(self):
+        rc, out = self.run_pins({}, None, "nano-no-such-pin")
+        self.assertEqual(rc, 1, out)
+        self.assertNotIn("all resolve", out)
+        self.assertIn("No pins matched", out)
 
 
 class TheCheckPins(PinsBase):
@@ -538,7 +569,9 @@ class ThePinsOutsideThePinBlock(PinsBase):
         digest = pin(NANO, "MISTRAL_5_NANO_IMAGE").split("@", 1)[1]
         self.assertIn("https://ghcr.io/v2/hasso5703/nano-gb10/manifests/" + digest, urls)
         self.assertTrue(any("docker.io/v2/nvidia/cuda/manifests/sha256:" in url for url in urls))
-        self.assertIn("10 pins checked, all resolve", out)
+        for label in NANO_RUNTIME:
+            self.assertRegex(self.line(out, label), OK, out)
+        self.assertIn(f"{len(NANO_FILES) + len(NANO_RUNTIME)} pins checked, all resolve", out)
         rc, out = self.run_pins({"bodies": {"tekken.json": f"oid sha256:{'0' * 64}\n"}}, None, "nano-model:tekken")
         self.assertEqual(rc, 1, out)
         self.assertIn("its sha256 there is " + "0" * 64, out)
@@ -552,7 +585,8 @@ class ThePinsOutsideThePinBlock(PinsBase):
         self.assertEqual(rc, 0, out)
         if image.endswith("@sha256:unpublished"):
             self.assertIn("not published yet", self.line(out, "tensorfold-image"))
-            self.assertIn("0 pins checked, all resolve", out)
+            self.assertIn("No published pins to check.", out)
+            self.assertNotIn("all resolve", out)
         else:
             self.assertRegex(self.line(out, "tensorfold-image"), OK, out)
 
@@ -825,7 +859,8 @@ class TheEndpointsThatDoNotAnswer(PinsBase):
         for label in self.GITHUB:
             self.assertIn("HTTP 504 from the GitHub API, so not checked", self.line(out, label), out)
             self.assertNotIn("no such", self.line(out, label), out)
-        self.assertIn(f"{len(self.GITHUB)} of {208 + len(NANO_FILES) + 2} pins could not be asked about", out)
+        total = 208 + len(NANO_FILES) + len(NANO_RUNTIME)
+        self.assertIn(f"{len(self.GITHUB)} of {total} pins could not be asked about", out)
         self.assertIn("run it again before re-pinning anything", out)
         self.assertNotIn("A removed upstream revision", out)
 

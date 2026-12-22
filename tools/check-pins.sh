@@ -10,6 +10,7 @@
 #   ./tools/check-pins.sh          # every pin
 #   ./tools/check-pins.sh flash    # only the pins whose name matches
 #
+# An unmatched filter exits 1. A known unpublished placeholder is listed separately.
 # Exit 0 when every checked pin resolves, 1 otherwise: a pin that could not be
 # asked about (no answer, no registry token) has not resolved. CI does not run this
 # (a green build must not depend on Hugging Face being up); run it before a
@@ -31,6 +32,7 @@ FAIL=0
 FAILED=0
 UNASKED=0
 CHECKED=0
+SKIPPED=0
 
 # A failure is one of two kinds. A pin asked about and answered "gone" (a 404, a digest that
 # changed) is dead. A pin that could not be asked about (no answer, a 5xx, a rate limit, no
@@ -132,6 +134,25 @@ MISTRAL_5_NANO_REPO=$(nano_pin REPO)
 MISTRAL_5_NANO_REV=$(nano_pin REV)
 MISTRAL_5_NANO_IMAGE=$(nano_pin IMAGE)
 MISTRAL_5_NANO_CUDA=$(awk '$1 == "FROM" && $2 ~ /^nvidia\/cuda:/ {print $2}' "$REPO_DIR/images/nano-gb10/Dockerfile")
+check_nano_archive() {
+  # The Docker build verifies the downloaded files. Here check availability
+  # without fetching the 208 MiB wheel or sending credentials to either host.
+  local label="nano-upstream-$1" url code
+  [[ $label == *"$FILTER"* ]] || return 0
+  CHECKED=$((CHECKED + 1))
+  url=$(sed -nE "s|^${1} = \"(https://[^\"]+)\"$|\\1|p" "$REPO_DIR/images/nano-gb10/Dockerfile")
+  if [[ $url != "$2"* || $url == *[[:space:]]* ]]; then
+    printf '  FAIL  %-14s (check the URL in images/nano-gb10/Dockerfile)\n' "$label"
+    failed
+    return
+  fi
+  code=$(curl -q -s --head --proto '=https' -L --max-redirs 5 -m 25 -o /dev/null -w '%{http_code}' "$url") || code=000
+  case "$code" in
+    200) printf '  '"${C_OK-}"'ok'"${C_OFF-}"'    %-14s %s\n' "$label" "$url" ;;
+    404|410) printf '  '"${C_FAIL-}"'FAIL'"${C_OFF-}"'  %-14s %s (HTTP %s)\n' "$label" "$url" "$code"; failed ;;
+    *) printf '  '"${C_FAIL-}"'FAIL'"${C_OFF-}"'  %-14s %s (%s, so not checked)\n' "$label" "$url" "$(said "$code")"; unasked ;;
+  esac
+}
 tf_lfs(){  # $1 the installer, $2 the array: its LFS pins, PATH=SHA256:SIZE, one a line
   sed -n "/^$2=(/,/^)/p" "$REPO_DIR/lanes/$1" | grep -oE '"[^"=]+=[0-9a-f]{64}:[0-9]+"' | tr -d '"'
 }
@@ -617,6 +638,8 @@ while read -r nsha nfile; do
   case "$nfile" in *.safetensors|tekken.json) ;; *) nsha="" ;; esac
   check_model "nano-model:$nfile" "$MISTRAL_5_NANO_REPO" "$MISTRAL_5_NANO_REV" "$nfile" "$nsha"
 done < "$REPO_DIR/lanes/mistral-5-nano.sha256"
+check_nano_archive source https://codeload.github.com/mistral/Mistral5-NemoChonk-Preview/tar.gz/
+check_nano_archive wheel https://wheels.vllm.ai/
 echo "Cyber-Frost 35B FP8 lane"
 check_model  cyber-frost     "$CYBER_FROST_35B_REPO" "$CYBER_FROST_35B_REV"
 check_model  cyber-frost-draft "$CYBER_FROST_35B_DRAFT_REPO" "$CYBER_FROST_35B_DRAFT_REV"
@@ -690,6 +713,7 @@ check_image qwen4-35b-image "$QWEN4_35B_IMAGE"
 if [[ "$TENSORFOLD_IMAGE" =~ @sha256:[0-9a-f]{64}$ ]]; then
   check_image tensorfold-image "$TENSORFOLD_IMAGE"
 elif [[ tensorfold-image == *"$FILTER"* ]]; then
+  SKIPPED=$((SKIPPED + 1))
   printf '  --    %-14s %s (not published yet: no digest pinned in lanes/tensorfold-lane.sh, nothing to ask)\n' tensorfold-image "$TENSORFOLD_IMAGE"
 fi
 check_image nano-cuda "$MISTRAL_5_NANO_CUDA"
@@ -697,7 +721,12 @@ check_image nano-image "$MISTRAL_5_NANO_IMAGE"
 check_image transcribe-image "$TRANSCRIBE_IMAGE"
 
 echo
-if [ "$FAIL" -eq 0 ]; then
+if [ "$CHECKED" -eq 0 ] && [ "$SKIPPED" -gt 0 ]; then
+  printf 'No published pins to check.\n'
+elif [ "$CHECKED" -eq 0 ]; then
+  printf 'No pins matched. Check the filter.\n'
+  exit 1
+elif [ "$FAIL" -eq 0 ]; then
   printf ''"${C_OK-}"'%s pins checked, all resolve.'"${C_OFF-}"'\n' "$CHECKED"
 elif [ "$UNASKED" -eq "$FAILED" ]; then
   printf ''"${C_FAIL-}"'%s of %s pins could not be asked about.'"${C_OFF-}"' That says nothing about the pins\n' "$UNASKED" "$CHECKED"
