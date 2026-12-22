@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Warm the common part of two isolated first turns. No history. Projects require explicit opt-in."""
+"""Warm the common prefixes of isolated first turns. No history. Projects require explicit opt-in."""
 
 import argparse
 import hashlib
@@ -18,6 +18,16 @@ from pathlib import Path
 MODEL = "mistral-5-nano"
 ROOT = Path(__file__).resolve().parent
 LIMIT = 32768
+WARM_ERRORS = (
+    OSError,
+    ValueError,
+    RuntimeError,
+    KeyError,
+    TypeError,
+    StopIteration,
+    subprocess.SubprocessError,
+    http.client.HTTPException,
+)
 
 
 def executable(client):
@@ -319,12 +329,30 @@ class Local:
         ):
             return False
 
-    def warm(self, client, pair):
-        ids = common(
-            *(self.request("/tokenize", template(client, x))["tokens"] for x in pair)
-        )
+    def warm(self, client, pair, *, boundary=None):
+        def tokens(capture):
+            return self.request("/tokenize", template(client, capture))["tokens"]
+
+        first, second = map(tokens, pair)
+        ids = common(first, second)
         if not ids:
             return 0
+        # The recurrent cache can miss the whole prefix if a project branches
+        # before the saved state. Keep both positions, shortest first.
+        if client == "opencode" and boundary:
+            try:
+                earlier = common(first, tokens(boundary))
+                if 0 < len(earlier) < len(ids):
+                    self.fill(earlier)
+                    print(
+                        f"Nano opencode early prefix {len(earlier)} tokens",
+                        flush=True,
+                    )
+            except WARM_ERRORS:
+                print("Nano opencode early prefix unavailable.", flush=True)
+        return self.fill(ids)
+
+    def fill(self, ids):
         data = {
             "model": MODEL,
             "prompt": ids,
@@ -384,27 +412,29 @@ def main(port, project=None, *, include_home_path=False, client=None):
         )
         return 1
     samples = {}
-    failures = (
-        OSError,
-        ValueError,
-        RuntimeError,
-        KeyError,
-        TypeError,
-        StopIteration,
-        subprocess.SubprocessError,
-        http.client.HTTPException,
-    )
     for app in clients:
         try:
             scope = project_input(app, project, include_home_path=include_home_path)
             pair = capture_pair(app, scope, parallel=manual, window=local.window)
             if all(pair):
                 samples[app] = pair
-        except failures:
+        except WARM_ERRORS:
             print("Nano isolated capture unavailable for", app, flush=True)
     if not samples:
         print("Nano warmup skipped. Isolated local clients unavailable.", flush=True)
         return int(manual)
+    boundary = None
+    if not manual and "opencode" in samples:
+        # A third empty namespace reveals where optional instructions begin.
+        # This literal goes to the isolated client only. No project is read.
+        scope = json.dumps({
+            "directory": "/work/second",
+            "text": "Isolated warmup marker for a new folder.",
+        }).encode()
+        try:
+            boundary = collect("opencode", "second", scope=scope, window=local.window)
+        except WARM_ERRORS:
+            print("Nano optional OpenCode capture unavailable.", flush=True)
     if not manual:
         while not local.ready():
             if time.monotonic() - started >= 3500:
@@ -415,13 +445,16 @@ def main(port, project=None, *, include_home_path=False, client=None):
     for app, pair in samples.items():
         try:
             before = time.monotonic()
-            count = local.warm(app, pair)
+            if app == "opencode" and boundary:
+                count = local.warm(app, pair, boundary=boundary)
+            else:
+                count = local.warm(app, pair)
             warmed |= count > 0
             print(
                 f"Nano {app} common prefix {count} tokens in {time.monotonic() - before:.2f} s",
                 flush=True,
             )
-        except failures:
+        except WARM_ERRORS:
             print("Nano warmup unavailable for", app, flush=True)
     return int(manual and not warmed)
 

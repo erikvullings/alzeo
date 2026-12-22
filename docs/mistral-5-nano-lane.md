@@ -93,10 +93,15 @@ can use part of the output budget before the visible reply.
 ## First turn and cache
 
 The first startup compiles GPU kernels. Keep the lane's build cache between starts.
-While the service starts, the optional warmup makes two clean first turns per available client
-inside an isolated local environment, tokenizes them and warms their common prefix with a short
-generation. It uses no chat history or project files. If the client or Bubblewrap is unavailable,
-that client is skipped. With `./install.sh --no-opencode`, Nano skips OpenCode even if
+While the service starts, the optional warmup captures two clean first turns per available
+client in separate local sandboxes. It tokenizes them and warms their common prefix with a
+short generation. For OpenCode, a third sandbox creates a disposable `AGENTS.md` containing
+one fixed sentence. If the shared prefix ends earlier with that file, Nano warms the shorter
+prefix first. That lets projects with their own instructions reuse more of the cache.
+
+Automatic warmup reads no chat history or files from your projects. If the extra capture
+fails, the two clean sessions still work. Missing clients or Bubblewrap skip the corresponding
+warmup. With `./install.sh --no-opencode`, Nano skips OpenCode even if
 you have your own copy installed. It also skips the OpenCode project instructions.
 Use `./install.sh --with-opencode` to opt back in. An explicit `--recommended` reset can also
 re-enable OpenCode. Include `--no-opencode` in that command to keep it off.

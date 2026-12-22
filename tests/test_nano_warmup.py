@@ -103,6 +103,51 @@ class Prefix(unittest.TestCase):
         self.assertNotIn("orange", str(body))
         self.assertNotIn("violet", str(body))
 
+    def test_opencode_can_warm_two_prefix_lengths_without_sending_the_difference(self):
+        pair = [request("orange"), request("violet")]
+        server = warm.Local(30040, "local")
+        for extra, expected in (
+            ({"tokens": [1, 2, 9]}, [[1, 2], [1, 2, 3]]),
+            ({"tokens": [1, 2, 3, 5]}, [[1, 2, 3]]),
+            ({"tokens": [1, 2, 3, 7, 5]}, [[1, 2, 3]]),
+            ({"tokens": [9, 2]}, [[1, 2, 3]]),
+            ({"tokens": []}, [[1, 2, 3]]),
+            (ValueError("rejected"), [[1, 2, 3]]),
+        ):
+            results = [
+                {"tokens": [1, 2, 3, 7, 9]},
+                {"tokens": [1, 2, 3, 8, 9]},
+                extra,
+                *({"usage": {"prompt_tokens": len(ids)}} for ids in expected),
+            ]
+            with (
+                self.subTest(extra=extra),
+                patch.object(server, "request", side_effect=results) as call,
+                patch("sys.stdout", io.StringIO()),
+            ):
+                self.assertEqual(server.warm("opencode", pair, boundary=request("other")), 3)
+                bodies = [c.args[1] for c in call.call_args_list if c.args[0] == "/v1/completions"]
+                self.assertEqual([body["prompt"] for body in bodies], expected)
+                self.assertNotIn("other", str(bodies))
+
+    def test_clean_prefix_survives_a_failed_optional_fill(self):
+        server = warm.Local(30040, "local")
+        answers = [
+            {"tokens": [1, 2, 3, 7]},
+            {"tokens": [1, 2, 3, 8]},
+            {"tokens": [1, 2, 9]},
+            TimeoutError(),
+            {"usage": {"prompt_tokens": 3}},
+        ]
+        with (
+            patch.object(server, "request", side_effect=answers) as call,
+            patch("sys.stdout", io.StringIO()),
+        ):
+            self.assertEqual(
+                server.warm("opencode", [request("one"), request("two")], boundary=request("other")), 3
+            )
+            self.assertEqual(call.call_args.args[1]["prompt"], [1, 2, 3])
+
     def test_never_warm_identical_captures_or_out_of_range_ids(self):
         self.assertEqual(warm.common([1, 2], [1, 2]), [])
         self.assertEqual(warm.common([True, 1], [1, 2]), [])
@@ -176,7 +221,9 @@ class Prefix(unittest.TestCase):
 
     def test_automatic_warmup_keeps_waiting_and_skips_a_missing_client(self):
         def fake(client, variant, *, scope, window):
-            self.assertIsNone(scope)
+            if scope is not None:
+                self.assertEqual(client, "opencode")
+                return None
             return request(variant) if client == "opencode" else None
 
         with (
@@ -193,6 +240,38 @@ class Prefix(unittest.TestCase):
             local.return_value.warm.assert_called_once_with(
                 "opencode", (request("first"), request("second"))
             )
+
+    def test_extra_capture_uses_only_throwaway_instructions(self):
+        for failure in (False, True):
+            seen = []
+
+            def collect(client, variant, *, scope, window, failure=failure, seen=seen):
+                if client != "opencode":
+                    return None
+                if scope is None:
+                    return request(variant)
+                seen.append(json.loads(scope))
+                if failure:
+                    raise TimeoutError
+                return request("other")
+
+            with (
+                self.subTest(failure=failure),
+                tempfile.TemporaryDirectory() as home,
+                patch.object(warm, "Local") as local,
+                patch.object(warm, "ROOT", Path(home)),
+                patch.object(warm, "collect", side_effect=collect),
+                patch.object(sys, "stdout", io.StringIO()),
+            ):
+                (Path(home) / "api-key").write_text("only-a-test")
+                (Path(home) / "AGENTS.md").write_text("never copy this")
+                local.return_value.warm.return_value = 1400
+                self.assertEqual(warm.main(30000), 0)
+                self.assertEqual(seen, [{"directory": "/work/second", "text": "Isolated warmup marker for a new folder."}])
+                kwargs = {} if failure else {"boundary": request("other")}
+                local.return_value.warm.assert_called_once_with(
+                    "opencode", (request("first"), request("second")), **kwargs
+                )
 
     def test_default_captures_have_no_host_state(self):
         fake = subprocess.CompletedProcess([], 0, b'{"ok":1}')
