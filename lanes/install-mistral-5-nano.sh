@@ -142,7 +142,7 @@ render_unit(){
   if (( ! ${#settings[@]} )); then settings=(--installed "$INSTALLED"); fi
   values="$(python3 -IB "$HERE/clients/oc-mistral-5-nano.py" "${settings[@]}")" || die "cannot resolve Nano settings"
   read -r MISTRAL_5_NANO_MAXLEN MISTRAL_5_NANO_GMU <<< "$values"
-  sed -e "s|__USER__|$(id -un)|g" -e "s|__GROUP__|$(id -gn)|g" \
+  sed -e "s|__USER__|$(id -un)|g" -e "s|__GROUP__|$(id -gn "$(id -un)")|g" \
       -e "s|__HOME__|$HOME|g" -e "s|__HF_CACHE__|$HF_CACHE|g" \
       -e "s|__IMAGE__|$LOCAL_IMAGE|g" -e "s|__BUILD__|$build_id|g" -e "s|__REV__|$MODEL_REV|g" \
       -e "s|__GMU__|$MISTRAL_5_NANO_GMU|g" -e "s|__SEQS__|$MISTRAL_5_NANO_SEQS|g" \
