@@ -1281,6 +1281,36 @@ the index. Keep `*.keys.jsonl` for local scoring. Tool Eval Bench supplies its o
 
 ## Check the arithmetic
 
+### Verify the release on a laptop
+
+Use the Alzeo checkout at the release tag. The following commands download
+the numeric evidence from GitHub and run the checks locally. Allow a few
+minutes for the paired intervals. The verifier needs NumPy and Python 3.12.
+The download step uses the GitHub CLI. You can also download the files
+from [the release page](https://github.com/hasso5703/alzeo/releases/tag/v1.70.0).
+
+```bash
+gh release download v1.70.0 --repo hasso5703/alzeo --dir nano-results \
+  --pattern nano-SHA256SUMS --pattern 'nano-*.json' --pattern 'nano-*.jsonl'
+python3 -I bench/verify-nano.py nano-results
+```
+
+Add `--verbose` for latency, warmup and memory tables. The command checks
+the manifest pinned in this checkout, all 15 files, the loader counts,
+per-task scores, tool scenario points and warnings. It recomputes the speed,
+service, memory and statistical reports. It checks the hashes of the separate
+L2, W2 and concurrent-batch diagnostics. A matching hash says which record
+you have. Repeating inference and scoring the original text require the
+model and datasets.
+
+The first studies missed two KL bounds and the IFEval rule. The command
+prints those misses even when the follow-ups pass. Exit 0 means the records
+match and the follow-up criteria hold, 1 means a statistical rule failed and
+2 indicates an input, dependency or consistency error. For the initial study
+alone, the command below still returns 1.
+
+### Inspect the initial study
+
 [The offline verifier](../bench/check-nano.py) reads numeric summaries only. It does not need
 a GPU, model access or a network connection. Use Python 3.12 and NumPy 2.5.5 to match our run.
 With the digest from the results and a local copy of the evidence file, run
