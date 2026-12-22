@@ -144,8 +144,13 @@ def main():
     parser.add_argument("instructions", type=Path)
     parser.add_argument("--sha256", required=True)
     args = parser.parse_args()
-    initial = BASE["load"](args.initial, INITIAL)
-    report = verify(initial, load(args.instructions, args.sha256, initial))
+    try:
+        initial = BASE["load"](args.initial, INITIAL)
+        report = verify(initial, load(args.instructions, args.sha256, initial))
+    except ImportError as exc:
+        parser.error(str(exc))
+    except (OSError, ValueError, TypeError, KeyError, IndexError, OverflowError) as exc:
+        parser.error(f"Cannot verify evidence ({type(exc).__name__})")
     print(json.dumps(report, indent=2, allow_nan=False))
     return 0 if report["follow_up_passed"] else 1
 

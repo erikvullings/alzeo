@@ -9,11 +9,11 @@ CHECK = runpy.run_path(str(Path(__file__).resolve().parents[1] / "bench/check-na
 
 
 def wave(elapsed, first):
-    rows = [dict(start_ns=0, end_ns=elapsed, prompt=32, cached=0, tokens=10,
-                 payload_ms=first + i, decode=first + i) for i in range(32)]
-    return dict(rows=rows, running_peak=32, elapsed_ns=elapsed, output_tokens=320,
-                mean_decode=first + 15.5, aggregate=round(320e9 / elapsed, 2),
-                all_in_flight_s=elapsed / 1e9, launch_span_ms=0)
+    rows = [{"start_ns": 0, "end_ns": elapsed, "prompt": 32, "cached": 0, "tokens": 10,
+                 "payload_ms": first + i, "decode": first + i} for i in range(32)]
+    return {"rows": rows, "running_peak": 32, "elapsed_ns": elapsed, "output_tokens": 320,
+                "mean_decode": first + 15.5, "aggregate": round(320e9 / elapsed, 2),
+                "all_in_flight_s": elapsed / 1e9, "launch_span_ms": 0}
 
 
 class TestNanoService(unittest.TestCase):
@@ -23,9 +23,9 @@ class TestNanoService(unittest.TestCase):
             measurements[scene] = {}
             for mode in ("short", "clean", "both"):
                 ttft = 1000 if mode == "clean" else 1050 if scene == "web" else 920
-                measurements[scene][mode] = [dict(queries=queries, prefix=1392 if mode == "short" else 1427,
-                                                  hits=1344, warm_ms=2500 if mode == "both" else 1000,
-                                                  ttft=ttft, worst_gap=65, end_ms=1600, output=28)
+                measurements[scene][mode] = [{"queries": queries, "prefix": 1392 if mode == "short" else 1427,
+                                                  "hits": 1344, "warm_ms": 2500 if mode == "both" else 1000,
+                                                  "ttft": ttft, "worst_gap": 65, "end_ms": 1600, "output": 28}
                                               for _ in range(6)]
         check = CHECK["warmup"]
         medians, choice = check(measurements)
@@ -67,7 +67,7 @@ class TestNanoService(unittest.TestCase):
                     {"elapsed_ns": 10}, {"launch_span_ms": 1}, {"aggregate": 330}):
             with self.subTest(bad=bad), self.assertRaises(ValueError):
                 CHECK["wave_stats"](wave(1_000_000_000, 1) | bad)
-        for bad in ({"cached": 1}, {"end_ns": 1}, {"start_ns": 1_000_000_000}, {"payload_ms": 0}):
+        for bad in ({"cached": 1}, {"cached": None}, {"cached": False}, {"end_ns": 1}, {"start_ns": 1_000_000_000}, {"payload_ms": 0}):
             case = wave(1_000_000_000, 1)
             case["rows"][0].update(bad)
             with self.subTest(bad=bad), self.assertRaises(ValueError):
@@ -78,11 +78,40 @@ class TestNanoService(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "overlap"):
             CHECK["wave_stats"](case)
 
+    def test_scored_completion_requires_room_before_the_cap(self):
+        recall = [
+            {"n": n, "cache": 0, "gen": 100, "complete": True, "exact_answer": False, "visible_exact": True}
+            for n in (31744, 130048, 523264, 1047552)
+        ] + [{"n": 1048448, "gen": 128, "cache": 0}]
+        rows = [
+            {"n": 196660, "cache": 196608, "own": True, "exact_answer": False, "gen": 70, "ttft": 5,
+             "visible_exact": True, "foreign": 0} for _ in range(32)
+        ]
+        stats = {"requests": 32, "peak_running": 32, "prefix": 196608, "preemptions": 0, "cached": 196608*32,
+                 "min_cached": 196608, "warm": 32, "receipt": 32, "strict": 0, "visible_exact": 32,
+                 "visible_unknown": 0, "foreign": 0, "generated": 70*32, "ttft_p50": 5, "ttft_max": 5}
+        archive = {"recall": recall, "fanout": {"requests": rows, "stats": stats}}
+        self.assertEqual(CHECK["archive"](archive)["final_recall"], 4)
+        for gen, complete in ((100, False), (1024, True), (1024, False), (1025, False)):
+            recall[0].update(gen=gen, complete=complete)
+            with self.subTest(gen=gen, complete=complete), self.assertRaises(ValueError):
+                CHECK["archive"](archive)
+        recall[0].update(gen=1024, complete=False, visible_exact=False)
+        self.assertEqual(CHECK["archive"](archive)["final_recall"], 3)
+        for gen in (512, 513, 0):
+            rows[1].update(gen=gen)
+            stats.update(generated=70*31+gen)
+            with self.subTest(gen=gen), self.assertRaises(ValueError):
+                CHECK["archive"](archive)
+        rows[1].update(gen=512, visible_exact=False)
+        stats.update(generated=70*31+512, visible_exact=31)
+        self.assertEqual(CHECK["archive"](archive)["final_shared"], 31)
+
     def test_turn_recalculates_all_medians(self):
         def generate():
             first = {}
             for series, (apps, modes, n) in CHECK["CLIENTS"].items():
-                row = dict(hits=0, queries=32, prefix=0, ttft=16, output=64, end_ms=250, warm_ms=0, worst_gap=3)
+                row = {"hits": 0, "queries": 32, "prefix": 0, "ttft": 16, "output": 64, "end_ms": 250, "warm_ms": 0, "worst_gap": 3}
                 first[series] = {app: {m: {"samples": [row.copy() for i in range(n)], "medians": row.copy()}
                                       for m in modes} for app in apps}
             return first

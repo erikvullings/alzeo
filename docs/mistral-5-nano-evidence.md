@@ -131,9 +131,13 @@ vllm serve /model --served-model-name mistral-5-nano \
 ```
 
 Here `/model` points to the pinned snapshot. Use a private, isolated machine for this
-unauthenticated benchmark. The example uses loopback. We used Docker bridge networking
-with the port published only on host loopback, a 110 GiB container limit and no additional
-container swap. The [Alzeo lane](../systemd/qwen38-mistral-5-nano.service.template)
+unauthenticated benchmark. Run the example directly on the host or in a container
+with host networking. Our Docker bridge run used `--host 0.0.0.0 --port 8000`
+**inside the container** and `-p 127.0.0.1:30040:8000` on the Docker command
+line, with a 110 GiB memory limit and no additional container swap. Keep other
+containers off that network. In both setups check the model name with
+`curl --fail --noproxy '*' http://127.0.0.1:30040/v1/models` on the same host.
+The [Alzeo lane](../systemd/qwen38-mistral-5-nano.service.template)
 uses authentication. For the speed comparison we used isolated servers with the same
 network path and no authentication on both sides. A fresh server first had to pass ten
 functional checks including vision and tools. We then measured throughput at increasing
@@ -286,10 +290,11 @@ It includes all reported starts. The original clients ran on the same host as a 
 
 Speed passes record whole-batch output rates before rounding durations to 0.1 seconds. Use the recorded rates to reproduce medians. Recalculating rates from rounded times will give small differences. The separate first-token trials require zero cached tokens and every generated token ID. Prompt lengths and request counts are reported for those trials.
 
-Download `nano-performance.json` from the release. From the repository root, run
+Save the [release files](#verify-the-release-on-a-laptop) in `nano-results`.
+Run all the individual checks from the repository root.
 
 ```bash
-python3 -I bench/check-nano-speed.py nano-performance.json
+python3 -I bench/check-nano-speed.py nano-results/nano-performance.json
 ```
 
 [The checker](../bench/check-nano-speed.py) verifies the file digest, workload fingerprint,
@@ -321,7 +326,10 @@ the entire visible reply after the final reasoning boundary with the requested
 string, allowing only outer whitespace and a terminal marker. Ambiguous or
 incomplete evidence is unknown. A response at the output limit always fails.
 The fifth request forces 128 more tokens, reaching 1,048,576 in total. Both services
-also returned HTTP 400 for a full window plus one requested token.
+also returned HTTP 400 for a full window plus one requested token. We checked
+those two HTTP responses separately. The archive report covers the five
+in-window requests. The [twelve-profile report](#choosing-a-memory-profile)
+includes the refusal status for each Alzeo setting.
 
 ### 32 questions about the same archive
 
@@ -458,7 +466,7 @@ and archive counts from the two numeric files. This checks stored flags and
 timestamps. It cannot independently rescore text from a count.
 
 ```bash
-python3 -I bench/check-nano-service.py /path/to/downloaded/files
+python3 -I bench/check-nano-service.py nano-results --warmup
 ```
 
 `nano-first.json` SHA-256 `94f8397a4b13f489cf7c96c72c05ad6d9c03e54a1a738ec58faa24cb30c8584f`.
@@ -883,7 +891,7 @@ The [target verifier](../bench/check-nano-target.py) recomputes the ten decision
 restart. The following command exits with status 1 because both KL bounds failed.
 
 ```bash
-python3 -I bench/check-nano-target.py nano-target-v1.json \
+python3 -I bench/check-nano-target.py nano-results/nano-target-v1.json \
   --sha256 492a886493127260298c138f3b9544af9cf77d514b4d2650dcd89d93c297907b
 ```
 
@@ -991,9 +999,9 @@ Expect exit status 1 because the initial study failed. The JSON report gives sep
 decisions under `initial`, `independent` and `combined`.
 
 ```bash
-python3 -I bench/check-nano-target.py nano-target-v1.json \
+python3 -I bench/check-nano-target.py nano-results/nano-target-v1.json \
   --sha256 492a886493127260298c138f3b9544af9cf77d514b4d2650dcd89d93c297907b \
-  --replication nano-target-replication.json \
+  --replication nano-results/nano-target-replication.json \
   --replication-sha256 146399a7dff333bf9521f1bd7e84f8832a5f4ed77cb5570d3b703bf17ef4bef0
 ```
 
@@ -1205,7 +1213,9 @@ pairs of integers, stock then Alzeo. In order they are the strict pass flag,
 cutoff flag, completion token count, reasoning token count and empty answer flag.
 
 ```bash
-python3 -I bench/check-nano-instructions.py nano-evidence.json nano-instructions.json --sha256 "$INSTRUCTIONS_SHA256"
+python3 -I bench/check-nano-instructions.py \
+  nano-results/nano-evidence.json nano-results/nano-instructions.json \
+  --sha256 4237ce3fce75a6296a0d4f0d4a1dc1af8c22bbff67b1f4fbacbe1ae95263506c
 ```
 
 **The follow-up passed all five required comparisons and the cutoff check.**
@@ -1276,11 +1286,13 @@ a GPU, model access or a network connection. Use Python 3.12 and NumPy 2.5.5 to 
 With the digest from the results and a local copy of the evidence file, run
 
 ```bash
-python3 -I bench/check-nano.py nano-evidence.json --sha256 "$EVIDENCE_SHA256"
+python3 -I bench/check-nano.py nano-results/nano-evidence.json \
+  --sha256 a4bdc73c43f5d2c69c7034eee66065f8fd795e553e1d3d063d19fa2013947168
 ```
 
 The verifier reports each observed difference, its two-sided 95% interval, one-sided bounds
-and the 18 statistical decisions. An exit code of 1 means at least one check failed.
+and the 18 statistical decisions. Both capability checks use exit code 1 for
+a missed statistical rule and 2 for an input or dependency error.
 The digest checks file integrity. To check inputs or inference itself, repeat those experiments.
 
 - `target` has lists for `all` and `ragged`. Each row contains a stratum ID and four arrays,

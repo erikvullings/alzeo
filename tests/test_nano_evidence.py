@@ -37,6 +37,17 @@ class TestNanoEvidence(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "digest"):
                 CHECK["load"](path, sha)
 
+    def test_truncated_answers_cannot_score(self):
+        for task in ("gsm", "humaneval", "ifeval"):
+            for engine in (1, 2):
+                data = example()
+                row = data["tasks"][task][0]
+                row[engine + 2] = 1
+                with self.subTest(task=task, engine=engine), self.assertRaisesRegex(ValueError, "Truncated"):
+                    CHECK["validate"](data)
+                row[engine] = 0
+                CHECK["validate"](data)
+
     def test_invalid_or_incomplete_pairs(self):
         for change in (
             lambda d: d["tasks"].pop("vision"),

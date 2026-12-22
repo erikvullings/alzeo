@@ -60,7 +60,8 @@ def wave_stats(wave):
     for row in rows:
         ms = (row["end_ns"] - row["start_ns"]) / 1e6
         require(0 < row["payload_ms"] <= ms and 1 < row["tokens"] <= 512, "Bad response")
-        require(row["prompt"] > 0 and not row["cached"] and row["decode"] > 0, "Bad decode or reused prefix")
+        require(type(row["cached"]) is int and row["cached"] == 0, "Missing cache count or reused prefix")
+        require(row["prompt"] > 0 and row["decode"] > 0, "Bad decode or prompt")
     first = min(r["start_ns"] for r in rows)
     last = max(r["end_ns"] for r in rows)
     span = max(r["start_ns"] for r in rows)
@@ -68,9 +69,9 @@ def wave_stats(wave):
     require(first == 0 and overlap > 0, "Requests did not overlap")
     output = sum(r["tokens"] for r in rows)
     total = output * 1e9 / last
-    expected = dict(all_in_flight_s=round(overlap / 1e9, 6), launch_span_ms=round(span / 1e6, 3),
-                    elapsed_ns=last, output_tokens=output, aggregate=round(total, 2),
-                    mean_decode=round(mean(r["decode"] for r in rows), 2))
+    expected = {"all_in_flight_s": round(overlap / 1e9, 6), "launch_span_ms": round(span / 1e6, 3),
+                    "elapsed_ns": last, "output_tokens": output, "aggregate": round(total, 2),
+                    "mean_decode": round(mean(r["decode"] for r in rows), 2)}
     require(all(wave[key] == value for key, value in expected.items()), "Inconsistent wave summary")
     return total
 
@@ -92,25 +93,41 @@ def simultaneous(waves):
     }
 
 
+def scored(row, cap, recall=False):
+    require(type(row["gen"]) is int and 0 < row["gen"] <= cap, "Unexpected answer length")
+    finished = row["gen"] < cap
+    if recall:
+        require(row["complete"] is finished, "Inconsistent completion flag")
+    require(type(row["exact_answer"]) is bool, "Invalid raw score")
+    require(row["visible_exact"] is None or type(row["visible_exact"]) is bool, "Invalid visible score")
+    require(finished or not (row["exact_answer"] or row["visible_exact"]), "Answer at cap counted as correct")
+
+
 def archive(data):
     cases = data["recall"]
     require(len(cases) == 5, "Incomplete archive")
     for row, n in zip(cases, (31744, 130048, 523264, 1047552, 1048448), strict=True):
         require(row["n"] == n and 0 <= row["cache"] < n, "Unexpected input or cache size")
+    for row in cases[:-1]:
+        scored(row, 1024, recall=True)
     require(cases[-1]["gen"] == 128, "Did not reach the 1M limit")
     group = data["fanout"]
     rows, stats = group["requests"], group["stats"]
     require(len(rows) == stats["requests"] == stats["peak_running"] == 32, "Incomplete shared-prefix trial")
     require(stats["prefix"] == 196608 and stats["preemptions"] == 0, "Changed shared-prefix trial")
-    counts = dict(cached=sum(r["cache"] for r in rows), min_cached=min(r["cache"] for r in rows),
-                  warm=sum(r["cache"] >= 192512 for r in rows), receipt=sum(r["own"] for r in rows),
-                  strict=sum(r["exact_answer"] for r in rows), visible_exact=sum(r["visible_exact"] for r in rows),
-                  foreign=sum(bool(r["foreign"]) for r in rows), generated=sum(r["gen"] for r in rows),
-                  ttft_p50=median(r["ttft"] for r in rows), ttft_max=max(r["ttft"] for r in rows))
+    for row in rows:
+        scored(row, 512)
+        require(0 <= row["cache"] < row["n"], "Invalid shared cache count")
+    counts = {"cached": sum(r["cache"] for r in rows), "min_cached": min(r["cache"] for r in rows),
+                  "warm": sum(r["cache"] >= 192512 for r in rows), "receipt": sum(r["own"] for r in rows),
+                  "strict": sum(r["exact_answer"] for r in rows), "visible_exact": sum(r["visible_exact"] is True for r in rows),
+                  "visible_unknown": sum(r["visible_exact"] is None for r in rows),
+                  "foreign": sum(bool(r["foreign"]) for r in rows), "generated": sum(r["gen"] for r in rows),
+                  "ttft_p50": median(r["ttft"] for r in rows), "ttft_max": max(r["ttft"] for r in rows)}
     require(all(stats[k] == v for k, v in counts.items()), "Inconsistent shared-prefix summary")
-    return dict(raw_recall=sum(r["complete"] and r["exact_answer"] for r in cases[:-1]),
-                final_recall=sum(r["visible_exact"] for r in cases[:-1]),
-                raw_shared=counts["strict"], final_shared=counts["visible_exact"], foreign=counts["foreign"])
+    return {"raw_recall": sum(r["complete"] and r["exact_answer"] for r in cases[:-1]),
+                "final_recall": sum(r["complete"] and r["visible_exact"] is True for r in cases[:-1]),
+                "raw_shared": counts["strict"], "final_shared": counts["visible_exact"], "foreign": counts["foreign"]}
 
 
 def warmup(data):

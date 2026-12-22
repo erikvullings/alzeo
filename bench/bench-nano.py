@@ -355,7 +355,7 @@ def burst(client, packets):
         before = time.perf_counter_ns()
         row = client.request("/v1/chat/completions", raw)
         after = time.perf_counter_ns()
-        require(row["cached"] == 0, "A prompt hit the cache. Use a fresh server")
+        require(type(row["cached"]) is int and row["cached"] == 0, "Expected zero cache hits. Use a fresh server")
         return {"task": name, "seed": seed, "start_ns": before, "end_ns": after, **row}
 
     active, baseline = occupancy(client)

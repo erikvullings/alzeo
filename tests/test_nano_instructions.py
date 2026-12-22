@@ -1,6 +1,9 @@
 """Exercise the follow-up independently of GPUs, benchmarks and model weights."""
 
 import runpy
+import subprocess
+import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -19,6 +22,22 @@ def record():
 class TestInstructionStudy(unittest.TestCase):
     def setUp(self):
         self.initial = [[0, 2, 2, 0, 0] for _ in range(541)]
+
+    def test_bad_input_does_not_count_as_failed_statistics(self):
+        script = Path(__file__).resolve().parents[1] / "bench" / "check-nano-instructions.py"
+        with tempfile.TemporaryDirectory() as work:
+            for filename in ("absent.json", "wrong.json"):
+                with self.subTest(filename=filename):
+                    bad = Path(work) / filename
+                    if filename == "wrong.json":
+                        bad.write_text("{}")
+                    result = subprocess.run(
+                        [sys.executable, "-IBS", str(script), str(bad), str(bad), "--sha256", "0" * 64],
+                        capture_output=True, text=True, timeout=15, cwd=work, check=False,
+                    )
+                    self.assertEqual(result.returncode, 2, result.stderr)
+                    self.assertNotIn("Traceback", result.stderr)
+                    self.assertIn("Cannot verify", result.stderr)
 
     def test_exact_cap_is_inclusive_for_naturally_finished_answers(self):
         data = record()

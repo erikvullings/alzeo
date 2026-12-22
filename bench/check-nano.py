@@ -68,6 +68,8 @@ def validate(data):
             possible = (0, 1, 2) if name == "tool" else (0, 2)
             check(all(type(x) is int and x in possible for x in (stock, alzeo)), "Bad score")
             check(all(type(x) is int and x in (0, 1) for x in (cut_stock, cut_alzeo)), "Bad truncation flag")
+            if name in ("gsm", "humaneval", "ifeval"):
+                check(not (stock and cut_stock or alzeo and cut_alzeo), "Truncated answer counted as a pass")
 
 
 def load(path, sha256):
