@@ -23,7 +23,7 @@ LIMIT = 32768
 def executable(client):
     home = Path.home()
     for candidate in (
-        home / ".opencode/bin" / client,
+        home / ".opencode/bin" / client if client == "opencode" else None,
         home / ".local/bin" / client,
         shutil.which(client),
     ):
@@ -364,6 +364,13 @@ def main(port, project=None, *, include_home_path=False, client=None):
     started = time.monotonic()
     manual = project is not None or client is not None
     clients = (client,) if client else ("opencode", "claude")
+    # Read the installer's choice on each load, before looking up an executable
+    # or opening AGENTS.md. A separate OpenCode install can still be on PATH.
+    if "opencode" in clients and os.path.lexists(ROOT / "opencode.off"):
+        print("Nano skips OpenCode (./install.sh --no-opencode).", flush=True)
+        if client == "opencode":
+            return 1
+        clients = ("claude",)
     try:
         key = (ROOT / "api-key").read_text().partition("\n")[0].strip()
         local = Local(port, key)

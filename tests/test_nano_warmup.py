@@ -31,6 +31,54 @@ def request(text):
 
 
 class Prefix(unittest.TestCase):
+    def test_opt_out_skips_opencode_before_project_access_or_capture(self):
+        with tempfile.TemporaryDirectory() as home:
+            cfg = Path(home)
+            off = cfg / "opencode.off"
+            off.touch()
+            (cfg / "api-key").write_text("fixture\n")
+            with (
+                patch.object(warm, "ROOT", cfg),
+                patch.object(warm, "Local") as local,
+                patch.object(warm, "project_input", return_value=None) as project,
+                patch.object(warm, "collect", return_value=None) as capture,
+                patch.object(sys, "stdout", io.StringIO()) as output,
+            ):
+                self.assertEqual(warm.main(30000, cfg, client="opencode"), 1)
+                self.assertIn("--no-opencode", output.getvalue())
+                local.assert_not_called()
+                project.assert_not_called()
+                capture.assert_not_called()
+                for path in (None, cfg):
+                    project.reset_mock()
+                    capture.reset_mock()
+                    self.assertEqual(warm.main(30000, path), int(path is not None))
+                    project.assert_called_once_with(
+                        "claude", path, include_home_path=False
+                    )
+                    self.assertEqual(
+                        {c.args[0] for c in capture.call_args_list}, {"claude"}
+                    )
+                off.unlink()
+                capture.reset_mock()
+                self.assertEqual(warm.main(30000), 0)
+                self.assertEqual(
+                    {c.args[0] for c in capture.call_args_list}, {"claude", "opencode"}
+                )
+
+    def test_claude_discovery_does_not_inspect_the_opencode_installation(self):
+        with tempfile.TemporaryDirectory() as home:
+            root = Path(home)
+            other = root / ".opencode/bin/claude"
+            other.parent.mkdir(parents=True)
+            other.write_bytes(b"\x7fELF")
+            other.chmod(0o700)
+            with (
+                patch.object(Path, "home", return_value=root),
+                patch.dict(os.environ, PATH=""),
+            ):
+                self.assertIsNone(warm.executable("claude"))
+
     def test_only_shared_tokens_are_sent_to_the_generator(self):
         pair = [request("orange"), request("violet")]
         server = warm.Local(30040, "local")
@@ -186,7 +234,9 @@ class Prefix(unittest.TestCase):
         script = SRC.with_name("nano-prefix.py")
         with (
             patch.object(sys, "argv", [str(script), "opencode", "first"]),
-            patch.dict(os.environ, {"HOME": "/home/first", "ALZ_NANO_WINDOW": str(window)}),
+            patch.dict(
+                os.environ, {"HOME": "/home/first", "ALZ_NANO_WINDOW": str(window)}
+            ),
             patch("socket.if_nameindex", return_value=[(1, "lo")]),
             patch.object(Path, "cwd", return_value=Path("/work")),
             patch.object(Path, "mkdir"),

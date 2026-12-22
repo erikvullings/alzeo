@@ -50,7 +50,9 @@ The first startup compiles GPU kernels. Keep the lane's build cache between star
 While the service starts, the optional warmup makes two clean first turns per available client
 inside an isolated local environment, tokenizes them and warms their common prefix with a short
 generation. It uses no chat history or project files. If the client or Bubblewrap is unavailable,
-that client is skipped. Read the recorded prefix sizes with
+that client is skipped. With `./install.sh --no-opencode`, Nano skips OpenCode even if
+you have your own copy installed. It also skips the OpenCode project instructions.
+Use `./install.sh --with-opencode` to opt back in. Read the recorded prefix sizes with
 `journalctl -u qwen38-mistral-5-nano -g 'Nano .*prefix|Nano .*warmup|Nano .*capture'`.
 A different client version, tool list, path or template can shorten the actual cache hit.
 
