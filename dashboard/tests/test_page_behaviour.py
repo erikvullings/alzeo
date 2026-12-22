@@ -3237,6 +3237,47 @@ class TheNewLaneOpensBothViews(unittest.TestCase):
         self.assertEqual(r["verbs"], ["switch", "restart"])
         self.assertEqual(r["cmd"], ["bash", "switch-model.sh", "mistral-5-nano", "--nano-load", "128k", "compact"])
 
+    def test_nano_load_shows_each_memory_target_and_only_a_matching_live_pool(self):
+        r = run(self, r"""
+        const unit = MISTRAL_5_NANO_UNIT, target = 'mistral-5-nano';
+        const nano = {window:'1m', budget:'dedicated', windows:{
+          '1m':{tokens:1048576, memory:{compact:0.66, shared:0.74, dedicated:0.82},compaction:1019808},
+          '128k':{tokens:131072, memory:{compact:0.615, shared:0.74, dedicated:0.82},compaction:119808}}};
+        const info = {version:'vLLM',context_length:1048576,mem_fraction_static:0.82,max_total_num_tokens:4960518};
+        feed({config: CONFIG, units: UNITS, lifecycle: life({[unit]: eng('ready',{target,elapsed:104,nano})}),
+              engine_info: {served_target:target, info}});
+        F.machine = {mem:{MemTotal:127535268*1024}};
+        const read = () => ({text:txt('sh-nano-oc'), choices:Array.from($('sh-nano-budget').options,o=>o.textContent),
+                             memory:txt('sh-nano-memory')});
+        lastAges.engine_info=1;
+        const data = pickNano(target,{}), selected = read();
+        SHEET = {target};
+        $('sh-nano-window').value='128k'; $('sh-nano-budget').value='compact';
+        $('sh-nano').onchange();
+        const changed = read();
+        SHEET=null;
+        lastAges.engine_info=121;
+        pickNano(target,{});
+        const stale = read();
+        lastAges.engine_info=1;
+        F.liveEngine.share=0.74;
+        pickNano(target,{});
+        const other = read();
+        feed({engine_info: {served_target:target, info:{...info,max_total_num_tokens:0}}});
+        lastAges.engine_info=1;
+        F.machine = {};
+        pickNano(target,{});
+        report({data,selected,changed,stale,other,missing:read()});
+        """)
+        self.assertEqual(r["data"], {"nano_window": "1m", "nano_budget": "dedicated", "nano_boot": "keep"})
+        self.assertEqual(r["selected"]["choices"], ["Compact · 80.3 GiB", "Balanced · 90.0 GiB", "Maximum · 99.7 GiB"])
+        self.assertIn("4,960,518", r["selected"]["text"])
+        self.assertIn("74.8 GiB", r["changed"]["choices"][0])
+        self.assertIn("119,808", r["changed"]["text"])
+        for case in ("changed", "stale", "other", "missing"):
+            self.assertNotIn("4,960,518", r[case]["text"], case)
+        self.assertEqual(r["missing"]["choices"], ["Compact · 66.0%", "Balanced · 74.0%", "Maximum · 82.0%"])
+
     def test_nano_load_respects_opencode_opt_out(self):
         r = run(self, r"""
         const unit = MISTRAL_5_NANO_UNIT, target = 'mistral-5-nano';

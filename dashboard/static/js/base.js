@@ -1672,15 +1672,26 @@ function pickNano(target, opts){
   boot.checked = false; show('sh-nano-boot-row', !atBoot);
   const read = () => {
     const k = windowPick.value, b = budget.value, info = cfg.windows[k], share = info.memory[b];
-    const total = ((F.machine || {}).mem || {}).MemTotal;
-    const aim = total ? fmtGiB(share * total) + ' target · ' + fmtGiB((1 - share) * total) + ' outside the budget, including the OS.'
-      : (100 * share).toFixed(1) + '% of unified memory targeted.';
+    const total = F.machine?.mem?.MemTotal;
+    for (const option of budget.options){
+      const fraction = info.memory[option.value];
+      if (!fraction) continue;
+      const size = total ? fmtGiB(fraction * total) : (100 * fraction).toFixed(1) + '%';
+      setText(option, nanoBudgetLabel[option.value] + ' · ' + size);
+    }
+    const aim = total ? fmtGiB((1 - share) * total) + ' outside the target, including the OS.'
+      : 'The target includes model weights and cache.';
     const purpose = {compact: 'Leaves room for other apps.', shared: 'Extra cache for parallel work.', dedicated: 'Largest shared cache for a dedicated box.'};
     setText('sh-nano-memory', purpose[b] + ' ' + aim);
     const client = F.ocEnabled === false ? 'OpenCode integration is off.'
       : 'OpenCode 2 normally compacts near ' + fmtN(info.compaction) + '.';
-    setText('sh-nano-oc', fmtN(info.tokens) + ' tokens including the answer. ' + client
-      + ' The KV pool is shared across requests.');
+    // A previous boot can have the same model name and a different KV pool.
+    const live = F.liveEngine;
+    const matching = live?.unit === MISTRAL_5_NANO_UNIT && live.window === info.tokens && live.share === share
+      && live.pool > 0 && servedTarget(live.unit) === target && textReady() && !updateOwed(live.unit);
+    const pool = matching ? 'Current shared KV pool · ' + fmtN(live.pool) + ' tokens.'
+      : 'The KV pool is shared across requests.';
+    setText('sh-nano-oc', fmtN(info.tokens) + ' tokens including the answer. ' + client + ' ' + pool);
     return {nano_window:k, nano_budget:b, nano_boot:!atBoot && boot.checked ? 'select' : 'keep'};
   };
   panel.onchange = () => {
