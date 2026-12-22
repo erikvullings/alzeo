@@ -193,8 +193,9 @@ EFFORT_FIELD = {"kolibri": ({"off": "none", "minimal": "low", "xhigh": "high"}, 
                 # only when asked (the engine's defaults, its ds4-server-rs.rs): pi sends its levels as they are, its
                 # off as none, the model's own name for it, and starts at high
                 "deepseek-v41": ({"off": "none"}, "high"),
-                # Nano always reasons. Its tokenizer accepts low, high and max.
-                "mistral-5-nano": ({"off": "low", "minimal": "low", "medium": "high", "xhigh": "max"}, "high")}
+                # Pi 1.2.0 only offers max if named explicitly. HELD_LEVELS hides
+                # aliases so the picker and requests use Nano's three native levels.
+                "mistral-5-nano": ({"max": "max"}, "high")}
 # The lanes whose template reasons on every request and reads no level and no switch: the one level a client may show
 # is the one the model holds, and no field is sent, since the template reads none. The Liquid AI LFM2.5 24B-A2B lane's
 # chat_template.jinja (at the pinned revision, read 2026-11-16) ends every generation prompt with "<think>", and the
