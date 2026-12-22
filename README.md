@@ -8,6 +8,20 @@ One command turns a DGX Spark into a private AI server.
 
 <p align="center"><a href="CONTRIBUTING.md"><img src="https://img.shields.io/badge/pull%20requests-welcome-brightgreen?style=for-the-badge" alt="Pull requests welcome"></a></p>
 
+<a id="alzeo-gb10-engine-quality-first"></a>
+
+## Alzeo GB10 Engine: quality first
+
+[Mistral 5 Nano](docs/mistral-5-nano-lane.md) runs on one 128 GB Spark at **60.68 tok/s** for one stream, twice
+Mistral's preview engine (29.49 tok/s), with up to **1M tokens per request** and **32 requests** at once. One click in
+the cockpit loads it.
+
+- **Zero extra quantization.** The model that writes every answer keeps Mistral's original weights and precision.
+- **Built for GB10 and for this model.** Our own CUDA kernels on top of Mistral's vLLM fork, and deeper speculative
+  decoding that the full model verifies.
+- **Measured, not claimed.** Both engines ran with the GPU capped at 2,000 MHz, and every speed number comes with
+  quality checks against Mistral's engine: [the evidence](docs/mistral-5-nano-evidence.md).
+
 <p align="center">
   <picture>
     <source media="(prefers-reduced-motion: reduce)" srcset="docs/img/tour-still.webp">
