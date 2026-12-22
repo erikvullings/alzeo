@@ -185,6 +185,14 @@ Otherwise **Details** takes you to **Lanes**.
 with that window and memory target. **Current shared KV pool** shows the
 live value when Nano is ready and the selected settings match.
 
+The following client limits assume the default global `PROMPT_CEILING_TOKENS=0`.
+An explicit global limit also applies to Nano, including API-only installations.
+OpenCode 1 and 2, pi/omp and claude-local size history for the selected window.
+The proxy can reject a prompt before compaction if that window exceeds the
+site limit. The picker and switch command warn about this. At a site limit of
+250,000 choose **128K**. Below 131,072 no full Nano window fits.
+`FLASH_PROMPT_CEILING_TOKENS` has no effect on Nano.
+
 The service shares one cache across up to 32 running requests. Selecting 1M lets one
 request reach that size. Several long requests can compete for space or wait in the queue.
 Changing the memory setting keeps the per-request window you chose. Finish active work

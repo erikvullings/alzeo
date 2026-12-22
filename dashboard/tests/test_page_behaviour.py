@@ -3485,6 +3485,31 @@ class TheNewLaneOpensBothViews(unittest.TestCase):
         for msg in r["bootNotes"]:
             self.assertIn("boot lane", msg)
 
+    def test_nano_load_distinguishes_the_site_ceiling_from_the_flash_limit(self):
+        r = run(self, r"""
+        const unit = MISTRAL_5_NANO_UNIT, target='mistral-5-nano';
+        const nano={window:'1m',budget:'dedicated',windows:{
+          '1m':{tokens:1048576,memory:{dedicated:0.82},compaction:1019808,compaction_v1:939000},
+          '128k':{tokens:131072,memory:{dedicated:0.82},compaction:119808,compaction_v1:54000}}};
+        feed({config: CONFIG,units: UNITS,lifecycle: life({[unit]:eng('stopped',{nano,target}),
+              [UFLASH]:eng('ready',{target:'flash'})}),engine_info:{served_target:'flash',prompt_ceiling_tokens:123456}});
+        const read = (cap,major,sz) => {
+          F.ocEnabled = !!major; F.ocMajor=major; nano.window=sz;
+          feed({api:{global_prompt_ceiling:cap}});
+          pickNano(target,{});
+          return txt('sh-nano-oc');
+        };
+        report(['1','2',null].map(v=>[read(250000,v,'1m'),read(250000,v,'128k'),read(0,v,'1m')]));
+        """)
+        for blocked, smaller, default in r:
+            self.assertIn("250,000", blocked)
+            self.assertIn("128K", blocked)
+            self.assertIn("claude-local", blocked)
+            self.assertNotIn("normally compacts", blocked)
+            self.assertNotIn("250,000", smaller + default)
+            self.assertNotIn("123,456", blocked + smaller + default)
+        self.assertIn("1,019,808", r[1][2])
+
     def test_nano_load_respects_opencode_opt_out(self):
         r = run(self, r"""
         const unit = MISTRAL_5_NANO_UNIT, target = 'mistral-5-nano';

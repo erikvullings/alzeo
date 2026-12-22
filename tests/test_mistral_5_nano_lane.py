@@ -126,6 +126,27 @@ exit 1''')
                 self.assertNotIn("docker run", log)
                 self.assertNotIn("docker pull", log)
 
+    def test_nano_client_selection_reports_a_global_prompt_limit_even_without_opencode(self):
+        self.fake("systemctl", '''case "$*" in
+  *"show"*"qwen38-keepalive.service"*"Environment"*)
+    echo "Environment=QWEN38_UPSTREAM_API_KEY=test-only FLASH_PROMPT_CEILING_TOKENS=32000 PROMPT_CEILING_TOKENS=$GLOBAL" ;;
+  *) exit 1 ;;
+esac''')
+        for disabled in (True, False):
+            with self.subTest(disabled=disabled):
+                off = self.config / "opencode.off"
+                if disabled:
+                    off.touch()
+                else:
+                    off.unlink()
+                for cap, warn in ((0, False), (250000, True), (1048576, False)):
+                    self.env["GLOBAL"] = str(cap)
+                    self.invoke("switch-model.sh", NAME, "--clients")
+                    self.assertEqual("PROMPT_CEILING_TOKENS=" in self.output, warn, self.output)
+                    if warn:
+                        for item in ("250000", "128K", "OpenCode", "pi", "claude-local"):
+                            self.assertIn(item, self.output)
+
     def test_nano_endpoint_must_reach_the_installed_proxy(self):
         for addr in ("127.0.0.1", "0.0.0.0"):
             self.env["ENGINE_BIND"] = addr

@@ -1750,7 +1750,12 @@ function pickNano(target, opts){
     setText('sh-nano-memory', purpose[b] + ' ' + aim);
     const major = F.ocEnabled && (F.ocMajor || F.agent?.major_choice);
     const threshold = major === '1' ? info.compaction_v1 : info.compaction;
-    const client = F.ocEnabled === false ? 'OpenCode integration is off.'
+    const cap = F.globalPromptCeiling;
+    const fits = Object.values(cfg.windows).filter(o => o.tokens <= cap).sort((a,b) => b.tokens - a.tokens)[0];
+    const client = cap > 0 && cap < info.tokens
+      ? 'The proxy limits prompts to ' + fmtN(cap) + ' tokens. OpenCode, pi/omp and claude-local can exceed this before compaction. '
+        + (fits ? 'Choose ' + (fits.tokens / 1024) + 'K or smaller.' : 'No Nano window fits this limit.')
+      : F.ocEnabled === false ? 'OpenCode integration is off.'
       : major && threshold ? 'OpenCode ' + major + ' normally compacts near ' + fmtN(threshold) + '.'
       : 'Compaction depends on the OpenCode version and settings.';
     // A previous boot can have the same model name and a different KV pool.
@@ -2586,6 +2591,7 @@ on('pending', d => { F.pending = d || {}; });
 on('pending_targets', d => { F.pendingTargets = d || {}; });
 // how this very page's connection came in: the address of the box it arrived at, the one it came from (cockpit.py, here)
 on('here', d => { F.here = d; });
+on('api', d => { F.globalPromptCeiling = d.global_prompt_ceiling || 0; });
 on('agent', d => { F.agent = d; });
 on('containers', d => { F.containers = d.containers || {}; });
 on('job', renderJob);

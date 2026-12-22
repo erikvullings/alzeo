@@ -3,6 +3,7 @@
 
 Usage: oc-mistral-5-nano.py BASE_URL KEY_PATH INPUT OUTPUT LABEL
        oc-mistral-5-nano.py --limits INPUT OUTPUT
+       oc-mistral-5-nano.py --check-ceiling UNIT    (keepalive environment on stdin)
 """
 
 import importlib.util
@@ -152,6 +153,19 @@ def main():
         key = window_key(sys.argv[2])
         _, ctx, out, _ = WINDOWS[key]
         print(ctx, out, "local,", key.upper())
+        return
+    if len(sys.argv) == 3 and sys.argv[1] == "--check-ceiling":
+        # Never pass the unit environment through argv or echo it. A Flash
+        # limit belongs to the old lane, even when it still serves.
+        cap = _module("oc_fit_limits", "oc-fit-limits.py").ceiling_from_env(sys.stdin.read(), MODEL)
+        if cap > 0:
+            tokens, _ = service_values(*installed(sys.argv[2]))
+            if cap < tokens:
+                fits = [k.upper() for k, row in WINDOWS.items() if row[0] <= cap]
+                action = f"Choose {fits[-1]} or smaller." if fits else "No Nano window fits this ceiling."
+                print(f"Warning: PROMPT_CEILING_TOKENS={cap} limits requests through this proxy. "
+                      f"OpenCode, pi/omp and claude-local can exceed it before compaction. {action}",
+                      file=sys.stderr)
         return
     if len(sys.argv) == 3 and sys.argv[1] == "--installed":
         print(*service_values(*installed(sys.argv[2])))

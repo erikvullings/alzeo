@@ -2697,6 +2697,9 @@ if [ "$CHOICE" = "mistral-5-nano" ]; then
       echo "Start now with sudo systemctl start $MISTRAL_5_NANO_UNIT_NAME"
     fi
   fi
+  systemctl show qwen38-keepalive.service -p Environment 2>/dev/null \
+    | python3 -IB "$REPO_DIR/clients/oc-mistral-5-nano.py" --check-ceiling "$MISTRAL_5_NANO_UNIT" \
+    || echo "Could not check the global proxy prompt ceiling. Check PROMPT_CEILING_TOKENS before using long sessions." >&2
   if [ "$NANO_BOOT_ONLY" -eq 1 ]; then exit 0; fi
   if [ -f "$CONFIG_DIR/opencode.off" ]; then
     echo "OpenCode integration is off on this box. The default stays unchanged."

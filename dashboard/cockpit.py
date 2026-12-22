@@ -5761,11 +5761,11 @@ def engine_table() -> dict:
 
 def proxy_unit_env() -> tuple[str, dict, bool]:
     """The proxy's unit as systemd runs it: what it shows, which holds its keys and is for this process alone, the three names
-    the cockpit reads of its environment (the interface, the certificate, the file of client keys), and whether a file it
+    the cockpit reads for connection settings plus the global prompt limit, and whether a file it
     takes its environment from could not be read."""
     show = run(["systemctl", "show", "qwen38-keepalive.service", "-p", "ExecStart", "-p", "Environment",
                 "-p", "EnvironmentFiles"], timeout=5) or ""
-    names = r"(?<![A-Za-z0-9_])(PROXY_BIND|QWEN38_TLS_CERT|QWEN38_CLIENT_KEYS_FILE)="
+    names = r"(?<![A-Za-z0-9_])(PROXY_BIND|QWEN38_TLS_CERT|QWEN38_CLIENT_KEYS_FILE|PROMPT_CEILING_TOKENS)="
     env = dict(re.findall(names + r"(\S*)", show))
     # and the files the unit reads its environment from, which systemctl show does not unfold: the docs put the
     # proxy's secrets there, a certificate or client keys among them (review of v1.45.1). The three names only; a file
@@ -5808,13 +5808,13 @@ def proxy_bearer() -> str:
 
 def collect_api() -> dict:
     """Where a client sends its requests: the keepalive proxy's port, the interface it listens on, whether it speaks
-    TLS and whether it takes keys of its own, read from its unit as systemd runs it (2026-10-18: the address
-    to give a client, plain and in sight, for whoever reads nothing else). Only these four are taken from the unit,
-    whose environment holds keys: nothing else of it leaves this function. The host is the page's to add, the address
+    TLS and whether it takes keys of its own, read from its unit as systemd runs it. Only these connection settings
+    and a numeric site limit leave this function. The environment also holds keys. The host is the page's to add, the address
     the browser reached the cockpit by, the one that works from there. The transcribe lane's own unit is read the
     same way, for its bind and port alone: it serves no text, so while it serves the proxy's address says nothing
     of it, and no key leaves its unit either."""
     show, env, unread = proxy_unit_env()
+    limit = env.get("PROMPT_CEILING_TOKENS", "")
     port = re.search(r"keepalive-proxy\.py (\d+)", show)
     # the box's addresses another machine can reach it by, the tailnet's first: the page opened on the box itself
     # (127.0.0.1) has no other to offer (captures of 2026-11-09). Container bridges are no one's way in
@@ -5828,6 +5828,7 @@ def collect_api() -> dict:
             "bind": env.get("PROXY_BIND") or "0.0.0.0", "tls": bool(env.get("QWEN38_TLS_CERT")),
             "client_keys": bool(env.get("QWEN38_CLIENT_KEYS_FILE")), "key_file": str(CONFIG_DIR / "api-key"),
             "env_unread": unread, "addresses": addrs,
+            "global_prompt_ceiling": int(limit) if re.fullmatch(r"[0-9]{1,15}", limit) else 0,
             "transcribe": {"installed": TRANSCRIBE_UNIT_PATH.exists(), "base": transcribe_base(), "port": transcribe_port()}}
 
 
