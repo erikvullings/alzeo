@@ -50,6 +50,17 @@ def run(test, body, at="http://localhost:30090", **opts):
 
 
 class ItFramesItsOwnRelay(unittest.TestCase):
+    def test_an_explicit_opt_out_uses_no_relay_and_explains_how_to_enable_it(self):
+        r = run(self, """
+          feed({agent:{enabled:false,opted_out:true,relay:{listening:false,port:0,listeners:[]}}});
+          await settle();
+          report({asked,line:$('ag-line').textContent,help:$('ag-msg').textContent,restart:$('ag-restart').hidden});
+        """)
+        self.assertEqual(r["asked"], [])
+        self.assertTrue(r["restart"])
+        self.assertIn("disabled", r["line"])
+        self.assertIn("--with-opencode", r["help"])
+
     def test_by_localhost_on_the_box(self):
         r = run(self, r"""
         NET['http://localhost:30091'] = {relay: 'mine'};

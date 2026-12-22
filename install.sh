@@ -801,8 +801,9 @@ without a terminal.
                         ./lanes/run.sh runs a 128 GB box's memory settings
   --no-opencode         skip the opencode integration (no generated config, no
                         oc launcher, and switch-model.sh leaves your opencode
-                        default model alone). Remembered by later runs, each of
-                        which says so.
+                        default model alone). This also stops the managed Agent
+                        and disables its startup. Finish active turns first.
+                        Remembered by later runs.
   --with-opencode       re-enable it after a --no-opencode
   --opencode 2|1        which OpenCode this box serves: 2 is the default (the pinned
                         OPENCODE2_VERSION), 1 goes back to the pinned 1.x
@@ -3461,15 +3462,57 @@ if [ -n "$SECONDARY" ]; then
 elif [ "$OPENCODE" -eq 0 ]; then
   step "7/10 opencode integration: off"
   mkdir -p "$CONFIG_DIR"
-  [ -f "$OC_OFF_MARK" ] || printf 'disabled with ./install.sh --no-opencode on %s\n' "$(date -u +%Y-%m-%dT%H:%MZ)" > "$OC_OFF_MARK"
+  # A marker alone would leave the Web service running with a deleted
+  # config. Only stop a service with our exact owner, paths and no overrides.
+  oc_web=/etc/systemd/system/opencode-web.service
+  oc_dash=/etc/systemd/system/qwen38-dashboard.service
+  oc_defer="$CONFIG_DIR/.agent-relay-stop"
+  oc_keep=0
+  if [ -f "$oc_web" ] && grep -Fxq "Environment=OPENCODE_CONFIG=$CONFIG_DIR/opencode.json" "$oc_web"; then
+    oc_keep=1
+    if [ "$NO_SERVICE" -eq 1 ]; then
+      echo "No systemd changes requested. Keeping the Web configuration until the next service install."
+    elif [ ! -L "$oc_web" ] && grep -Fxq "User=$(id -un)" "$oc_web" \
+      && grep -Fxq "EnvironmentFile=$CONFIG_DIR/opencode-web.env" "$oc_web" \
+      && grep -q '^Description=opencode web server for the Spark Cockpit Agent tab ' "$oc_web"; then
+      oc_status="$(systemctl show -p FragmentPath -p DropInPaths -p ActiveState -p UnitFileState opencode-web.service)" \
+        || die "Could not check the Agent. Its configuration was kept."
+      if grep -Fxq "FragmentPath=$oc_web" <<< "$oc_status" && grep -Fxq 'DropInPaths=' <<< "$oc_status"; then
+        if ! grep -Eq '^ActiveState=(inactive|failed)$' <<< "$oc_status" \
+          || ! grep -Fxq 'UnitFileState=disabled' <<< "$oc_status"; then
+          echo "Stopping the managed OpenCode Web server and disabling it at boot. Active turns end. Saved sessions stay on disk."
+          sudo systemctl disable --now opencode-web.service || die "Could not stop the Agent. Its configuration was kept."
+        fi
+        oc_keep=0
+      fi
+    fi
+    if [ "$oc_keep" -eq 1 ] && [ "$NO_SERVICE" -eq 0 ]; then
+      echo "The Web unit has custom settings. Its state and configuration are unchanged."
+    fi
+  fi
+  if [ ! -f "$OC_OFF_MARK" ]; then
+    if [ -f "$oc_dash" ] && grep -Fq "$REPO_DIR/dashboard/cockpit.py" "$oc_dash"; then
+      touch "$oc_defer"
+    fi
+    printf 'disabled with ./install.sh --no-opencode on %s\n' "$(date -u +%Y-%m-%dT%H:%MZ)" > "$OC_OFF_MARK"
+  fi
+  if [ -f "$oc_defer" ] && [ "$NO_SERVICE" -eq 0 ]; then
+    if [ -f "$oc_dash" ] && grep -Fq "$REPO_DIR/dashboard/cockpit.py" "$oc_dash" \
+      && systemctl is-active --quiet qwen38-dashboard.service; then
+      if cockpit_job_runs >/dev/null; then die "Finish the cockpit job and repeat the install to turn off the Agent relay."; fi
+      sudo systemctl try-restart qwen38-dashboard.service || die "Could not turn off the Agent relay. Retry this install."
+    fi
+    rm -f "$oc_defer"
+  fi
   if grep -q 'dgx-spark-qwen38' "$HOME/.local/bin/oc" 2>/dev/null; then
     rm -f "$HOME/.local/bin/oc"; echo "removed this repo's oc launcher"
   fi
-  rm -f "$CONFIG_DIR/opencode.json"
-  echo "no generated config, no launcher; switch-model.sh leaves your opencode default model alone."
-  echo "Your own ~/.config/opencode/opencode.json is never touched either way. Re-enable: ./install.sh --with-opencode"
+  if [ "$oc_keep" -eq 0 ]; then rm -f "$CONFIG_DIR/opencode.json"; fi
+  echo "OpenCode integration is off. Your own configuration and selected model stay unchanged."
+  echo "Re-enable with ./install.sh --with-opencode"
 else
 rm -f "$OC_OFF_MARK"
+rm -f "$CONFIG_DIR/.agent-relay-stop"
 step "7/10 opencode provider config + oc launcher"
 # What opencode-web reads, as it stands before this step writes any of it: the server is
 # restarted at the end of the step only when one of them changed (see there). A file that

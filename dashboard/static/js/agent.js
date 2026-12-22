@@ -189,6 +189,14 @@ function setAgentMax(on, persist = true){
 }
 function agentRender(d){
   if (!d.enabled){
+    if (d.opted_out){
+      cap('ag-cap', 'off', '');
+      setText('ag-line', 'OpenCode integration is disabled on this box.');
+      ['ag-open', 'ag-reload', 'ag-max', 'ag-restart'].forEach(id => show(id, false));
+      agentMessage('To enable OpenCode and the Agent view, run this from your Alzeo folder.', './install.sh --with-opencode');
+      badge('agent', '', '');
+      return;
+    }
     cap('ag-cap', 'not installed', '');
     setText('ag-line', 'One install on the box adds opencode here, behind this login.');
     ['ag-open', 'ag-reload', 'ag-max', 'ag-restart'].forEach(id => show(id, false));

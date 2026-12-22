@@ -110,7 +110,7 @@ ENGINE_PORT, PROXY_PORT = (urllib.parse.urlsplit(base).port or (443 if base.star
 # (dashboard/agent_relay.py). Port 0 = no relay, no tab content. The bind is
 # "tailscale" (the tailnet address, resolved when the interface is up) or an address;
 # the relay answers on the box's own loopback whatever it is.
-AGENT_PORT = int(os.environ.get("COCKPIT_AGENT_PORT", "0") or 0)
+AGENT_PORT = 0 if (CONFIG_DIR / "opencode.off").exists() else int(os.environ.get("COCKPIT_AGENT_PORT", "0") or 0)
 AGENT_BIND = os.environ.get("COCKPIT_AGENT_BIND", "tailscale")
 AGENT_UPSTREAM = os.environ.get("COCKPIT_AGENT_UPSTREAM", "http://127.0.0.1:4096")
 AGENT_UNIT = "opencode-web.service"
@@ -3601,6 +3601,11 @@ def _ocm_module():
 
 @guard
 def collect_agent():
+    if (CONFIG_DIR / "opencode.off").exists():
+        # A retained relay preference is not permission to probe a local server.
+        return {"node_id": "local", "enabled": False, "opted_out": True,
+                "relay": {"listening": False, "port": 0, "listeners": []},
+                "server": None, "unit": None, "unit_installed": False}
     out = {"node_id": "local", "enabled": AGENT_PORT > 0, "relay": relay_state(),
            # for the commands the view gives to whoever cannot reach the relay from where they are
            "cockpit": {"bind": BIND, "port": PORT, "user": BOX_USER, "host": socket.gethostname()},
@@ -9596,6 +9601,8 @@ def start_action(name: str, params: dict, origin: str = "ui") -> tuple[int, dict
     if extra and name != "switch":
         return 400, {"error": "invalid Nano settings"}
     clean.update(extra)
+    if name == "unit" and clean["unit"] == AGENT_UNIT and (CONFIG_DIR / "opencode.off").exists():
+        return 409, {"error": "OpenCode integration is off. Re-enable with ./install.sh --with-opencode."}
     if name == "unit" and clean["verb"] in ("enable", "disable") and clean["unit"] not in ENABLE_UNITS:
         return 400, {"error": "invalid verb"}
     # lifecycle gates: the server refuses what the UI also disables

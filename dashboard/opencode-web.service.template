@@ -2,6 +2,7 @@
 Description=opencode web server for the Spark Cockpit Agent tab (loopback :__OPENCODE_PORT__)
 Documentation=https://github.com/hasso5703/dgx-spark-qwen38
 After=network.target
+ConditionPathExists=!__HOME__/.config/qwen38/opencode.off
 
 [Service]
 Type=simple

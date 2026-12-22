@@ -51,6 +51,24 @@ class TheConfigAsOpencodeReadsIt(unittest.TestCase):
         out = self.cp.collect_opencode()
         return out.get("data", out)["real"]
 
+    def test_an_opted_out_agent_is_not_probed_or_started_even_with_a_saved_port(self):
+        marker = self.tmp / "cfg/opencode.off"
+        marker.touch()
+        self.addCleanup(marker.unlink)
+        with patch.object(self.cp, "AGENT_PORT", 30666), patch.object(self.cp, "run") as probe, \
+                patch.object(self.cp, "agent_config") as settings:
+            result = self.cp.collect_agent()
+            data = result.get("data", result)
+            self.assertFalse(data["enabled"])
+            self.assertTrue(data["opted_out"])
+            self.assertFalse(data["relay"]["listening"])
+            probe.assert_not_called()
+            settings.assert_not_called()
+            for verb in ("start", "restart", "stop"):
+                code, msg = self.cp.start_action("unit", {"unit": "opencode-web.service", "verb": verb})
+                self.assertEqual(code, 409)
+                self.assertIn("--with-opencode", msg["error"])
+
     def test_off_does_not_read_an_independent_client_or_run_the_fitter(self):
         marker = self.tmp / "cfg/opencode.off"
         marker.touch()
