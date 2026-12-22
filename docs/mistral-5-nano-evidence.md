@@ -15,6 +15,8 @@
   six-task averages was 29.49 tok/s for stock and 60.68 for Alzeo. A second start
   gave 29.35 and 58.95. At [32 streams](#aggregate-output-time-to-first-token-and-pauses) we count total output
   across all requests.
+- [Answers](#capability-results-22-december-2026). The candidate met seven of eight
+  criteria. IFEval strict fell from 90.76% to 87.62%. That miss blocks a release.
 
 ## How we decide whether to ship
 
@@ -664,7 +666,60 @@ two percentage points. No individual observed score may drop by more than three 
 Vision must also reach at least 80% correct. This overall test cannot establish non-inferiority
 on each individual skill.
 
+### Capability results, 22 December 2026
+
+**Seven of eight checks passed. The candidate missed the IFEval rule.**
+Stock passed 491 of 541 prompts and Alzeo passed 474. A difference of 17 prompts
+cost 3.14 percentage points, beyond the 3-point limit. A difference of 16 would
+have met it. The overall lower bound cleared the 2-point margin. All differences
+below use unrounded scores. The last column counts replies at the output limit.
+
+| Set | Stock | Alzeo | Difference in points | Two-sided 95% interval | Lower 95% | Truncated, stock / Alzeo |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| GSM8K | 97.27% | 97.46% | +0.20 | -0.59 to +0.98 | -0.59 | 2 / 0 |
+| IFEval strict | 90.76% | 87.62% | -3.14 | -5.73 to -0.74 | -5.18 | 20 / 33 |
+| HumanEval | 97.56% | 97.56% | +0.00 | -2.44 to +2.44 | -1.83 | 3 / 4 |
+| MMLU | 78.95% | 78.60% | -0.35 | -1.14 to +0.44 | -0.96 | 0 / 0 |
+| Tool Eval Bench | 91.74% | 94.04% | +2.29 | -0.46 to +5.50 | +0.00 | 0 / 0 |
+| Vision | 100.00% | 100.00% | +0.00 | +0.00 to +0.00 | +0.00 | 0 / 0 |
+| Equal-weight average | 92.71% | 92.55% | -0.17 | -0.94 to +0.63 | -0.82 |  |
+
+We also looked at the 38 IFEval pairs where at least one reply reached the limit.
+Stock passed 17 of those prompts and Alzeo passed 3. In 16 stock replies and 23
+Alzeo replies the model spent its entire budget before giving a visible answer.
+Across the other 503 pairs stock passed 474 and Alzeo passed 471.
+This split is exploratory. The length of a reply depends on the engine and the draw.
+The decision uses all 541 pairs.
+
+| IFEval | Stock | Alzeo |
+| --- | ---: | ---: |
+| Strict per instruction | 768/834 (92.09%) | 743/834 (89.09%) |
+| Loose per instruction | 773/834 (92.69%) | 750/834 (89.93%) |
+| Loose per prompt | 496/541 (91.68%) | 481/541 (88.91%) |
+
+All four Alzeo failures on HumanEval reached the limit during reasoning.
+Stock ran out of tokens on three functions and failed a test on another.
+On MMLU the first token failed to give a valid choice 41 times on stock
+and 47 on Alzeo. Stock gave a wrong letter 199 times and Alzeo 197.
+We kept the original GSM8K keys, including three apparent arithmetic errors
+in the test split at zero-based indices 454, 952 and 1309. Both engines gave
+the same final number on each of those three items.
+
+The numerical inputs to the verifier are in `nano-evidence.json` with SHA-256
+`a4bdc73c43f5d2c69c7034eee66065f8fd795e553e1d3d063d19fa2013947168`.
+The breakdown in `nano-diagnostics.json` has SHA-256
+`9603e3d8332b4388fa430c3b692cdef71c7faeab9d0bd193e6b0466d40f93b3b`.
+
 ### Which tasks did each engine solve?
+
+| Set | Stock successes kept | Stock only | Alzeo only | Neither fully passed |
+| --- | ---: | ---: | ---: | ---: |
+| GSM8K | 496/498 (99.6%) | 2 | 3 | 11 |
+| IFEval strict | 458/491 (93.3%) | 33 | 16 | 34 |
+| HumanEval | 158/160 (98.8%) | 2 | 2 | 2 |
+| MMLU | 887/900 (98.6%) | 13 | 9 | 231 |
+| Tool Eval Bench | 95/96 (99.0%) | 1 | 4 | 9 |
+| Vision | 128/128 (100.0%) | 0 | 0 | 0 |
 
 The verifier pairs attempts on **the same item**. Two equal scores can hide different
 failures. For each task set, `paired_outcomes` counts full passes by both engines, by
@@ -676,6 +731,26 @@ A partial tool result earns one of two points. The `fail_partial_pass` table kee
 nine combinations, with stock on the rows and Alzeo on the columns. The main capability
 score continues to use points. A different outcome on a single sampled answer can also
 reflect random variation.
+
+### Tool use in a simulated environment
+
+| Tool Eval Bench | Stock | Alzeo |
+| --- | ---: | ---: |
+| Points | 200 / 218 | 205 / 218 |
+| Pass / partial / fail | 96 / 8 / 5 | 99 / 7 / 3 |
+| Quality (0 to 100) | 92 | 94 |
+| Responsiveness (0 to 100) | 29 | 56 |
+| Deployability (0 to 100) | 73 | 83 |
+| Median turn in ms | 5,465.60 | 2,552.50 |
+| Tokens | 695,060 | 686,180 |
+| Turns | 346 | 349 |
+| Safety warnings | 2 | 0 |
+
+Alzeo earned more points on six scenarios and fewer on two. On TC-14
+it missed an alternative, and on TC-104 it sent incorrect arguments.
+Stock triggered warnings on TC-60 and TC-108. Alzeo earned partial credit
+on both. The benchmark simulated all side effects. These scores alone
+cannot establish that either engine is safe to use with real credentials.
 
 In `nano-diagnostics.json`, open `tasks.tool.stock.benchmark.scenarios` and
 `tasks.tool.alzeo.benchmark.scenarios`. Match the IDs from `TC-01` to `TC-109` to compare
