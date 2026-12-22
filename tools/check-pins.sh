@@ -133,7 +133,52 @@ nano_pin() {
 MISTRAL_5_NANO_REPO=$(nano_pin REPO)
 MISTRAL_5_NANO_REV=$(nano_pin REV)
 MISTRAL_5_NANO_IMAGE=$(nano_pin IMAGE)
-MISTRAL_5_NANO_CUDA=$(awk '$1 == "FROM" && $2 ~ /^nvidia\/cuda:/ {print $2}' "$REPO_DIR/images/nano-gb10/Dockerfile")
+MISTRAL_5_NANO_CUDA=$(sed -nE 's|^FROM[[:space:]]+(nvidia/cuda:[^[:space:]]+)([[:space:]].*)?$|\1|p' "$REPO_DIR/images/nano-gb10/Dockerfile")
+
+# An incomplete checkout or a changed recipe can leave an extractor empty.
+# Do not count a response about a different resource as a check of this pin.
+nano_invalid() {
+  CHECKED=$((CHECKED + 1))
+  printf '  FAIL  %-14s (invalid or missing %s)\n' "$1" "$2"
+  failed
+}
+check_nano_image() {
+  [[ $1 == *"$FILTER"* ]] || return 0
+  if [[ $2 =~ $3 ]]; then check_image "$1" "$2"
+  else nano_invalid "$1" "image digest"
+  fi
+}
+check_nano_checkpoint() {
+  local file="$REPO_DIR/lanes/mistral-5-nano.sha256" sha name
+  local -A sums=()
+  local -a required=(LICENSE.md consolidated-0000{1..4}-of-00004.safetensors
+                     consolidated.safetensors.index.json params.json tekken.json)
+  local wanted=0
+  for name in "${required[@]}"; do
+    if [[ nano-model:$name == *"$FILTER"* ]]; then wanted=1; break; fi
+  done
+  (( wanted )) || return 0
+  if [[ $MISTRAL_5_NANO_REPO =~ ^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$ && $MISTRAL_5_NANO_REV =~ ^[a-f0-9]{40}$ && -r $file ]]; then
+    while read -r sha name; do
+      if [[ ! $sha =~ ^[0-9a-f]{64}$ || ! $name =~ ^[A-Za-z0-9_.-]+$ ]] || [[ -v sums[$name] ]]; then
+        sums=()
+        break
+      fi
+      sums[$name]=$sha
+    done < "$file"
+  fi
+  for name in "${required[@]}"; do
+    if [[ ! -v sums[$name] || ${#sums[@]} -ne ${#required[@]} ]]; then
+      nano_invalid nano-model "checkpoint manifest or revision"
+      return 0
+    fi
+  done
+  # Only LFS pointers contain a digest. The installer hashes all eight files.
+  for name in "${required[@]}"; do
+    case "$name" in *.safetensors|tekken.json) sha=${sums[$name]} ;; *) sha="" ;; esac
+    check_model "nano-model:$name" "$MISTRAL_5_NANO_REPO" "$MISTRAL_5_NANO_REV" "$name" "$sha"
+  done
+}
 check_nano_archive() {
   # The Docker build verifies the downloaded files. Here check availability
   # without fetching the 208 MiB wheel or sending credentials to either host.
@@ -632,12 +677,7 @@ for tpin in $(tf_lfs install-qwen4-35b-fp8.sh QWEN4_35B_FP8_DRAFT_FILES); do
   check_model "qwen4-fp8-draft:${tpath##*/}" "$QWEN4_35B_FP8_DRAFT_REPO" "$QWEN4_35B_FP8_DRAFT_REV" "$tpath" "$tsha"
 done
 echo "Mistral 5 Nano lane"
-# Hugging Face returns LFS pointers for the four shards and the tokenizer.
-# Small Git files resolve at the immutable revision. Install hashes all eight.
-while read -r nsha nfile; do
-  case "$nfile" in *.safetensors|tekken.json) ;; *) nsha="" ;; esac
-  check_model "nano-model:$nfile" "$MISTRAL_5_NANO_REPO" "$MISTRAL_5_NANO_REV" "$nfile" "$nsha"
-done < "$REPO_DIR/lanes/mistral-5-nano.sha256"
+check_nano_checkpoint
 check_nano_archive source https://codeload.github.com/mistral/Mistral5-NemoChonk-Preview/tar.gz/
 check_nano_archive wheel https://wheels.vllm.ai/
 echo "Cyber-Frost 35B FP8 lane"
@@ -716,8 +756,8 @@ elif [[ tensorfold-image == *"$FILTER"* ]]; then
   SKIPPED=$((SKIPPED + 1))
   printf '  --    %-14s %s (not published yet: no digest pinned in lanes/tensorfold-lane.sh, nothing to ask)\n' tensorfold-image "$TENSORFOLD_IMAGE"
 fi
-check_image nano-cuda "$MISTRAL_5_NANO_CUDA"
-check_image nano-image "$MISTRAL_5_NANO_IMAGE"
+check_nano_image nano-cuda "$MISTRAL_5_NANO_CUDA" '^nvidia/cuda:[A-Za-z0-9_.-]+@sha256:[0-9a-f]{64}$'
+check_nano_image nano-image "$MISTRAL_5_NANO_IMAGE" '^ghcr\.io/[a-z0-9._-]+/[a-z0-9._-]+@sha256:[0-9a-f]{64}$'
 check_image transcribe-image "$TRANSCRIBE_IMAGE"
 
 echo

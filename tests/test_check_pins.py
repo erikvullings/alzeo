@@ -213,7 +213,7 @@ class PinsBase(unittest.TestCase):
                    FAKE_LOG=str(self.log), FAKE_OC_SHA=OC_SHA, FAKE_OC_SHA2=OC2_SHA)
         if token is not None:
             env["HF_TOKEN"] = token
-        r = subprocess.run(["bash", str(SCRIPT), *args], env=env, capture_output=True, text=True,
+        r = subprocess.run(["bash", str(getattr(self, "script", SCRIPT)), *args], env=env, capture_output=True, text=True,
                            timeout=60)
         return r.returncode, r.stdout + r.stderr
 
@@ -222,6 +222,44 @@ class PinsBase(unittest.TestCase):
 
 
 class NanoRuntimeDownloads(PinsBase):
+    def test_incomplete_nano_sources_cannot_report_success(self):
+        # Exercise the actual parser against broken source files, even if a
+        # registry stub would accept an empty or mutable image reference.
+        root = self.t / "fixture"
+        self.script = root / "tools/check-pins.sh"
+        self.script.parent.mkdir(parents=True)
+        shutil.copyfile(SCRIPT, self.script)
+        shutil.copyfile(REPO / "install.sh", root / "install.sh")
+        for group in ("lanes", "images"):
+            shutil.copytree(REPO / group, root / group, ignore=shutil.ignore_patterns("__pycache__"))
+        recipe = root / "images/nano-gb10/Dockerfile"
+        installer = root / "lanes/install-mistral-5-nano.sh"
+        manifest = root / "lanes/mistral-5-nano.sha256"
+        image = pin(NANO, "MISTRAL_5_NANO_IMAGE")
+        cuda = re.search(r"^FROM (nvidia/cuda:\S+)", recipe.read_text(), re.M).group(1)
+        original = manifest.read_text()
+        for source, change, label in (
+                (recipe, recipe.read_text().replace(cuda, "scratch"), "nano-cuda"),
+                (recipe, recipe.read_text().replace(cuda, cuda.split("@")[0]), "nano-cuda"),
+                (installer, NANO.replace(image, ""), "nano-image"),
+                (installer, NANO.replace(image, image.split("@")[0] + ":latest"), "nano-image"),
+                (installer, NANO.replace(pin(NANO, "MISTRAL_5_NANO_REV"), "main"), "nano-model"),
+                (manifest, "", "nano-model"), (manifest, original.split("\n", 1)[1], "model:tekken"),
+                (manifest, original.replace("params.json", "tekken.json"), "nano-model"),
+                (manifest, original.replace(NANO_FILES["tekken.json"], "invalid"), "nano-model")):
+            with self.subTest(source=source.name, label=label):
+                self.log.unlink(missing_ok=True)
+                previous = source.read_text()
+                try:
+                    source.write_text(change)
+                    rc, out = self.run_pins({}, None, label)
+                finally:
+                    source.write_text(previous)
+                self.assertEqual(rc, 1, out)
+                self.assertIn("invalid or missing", out)
+                self.assertNotIn("all resolve", out)
+                self.assertFalse(self.log.exists(), "must reject locally before any request")
+
     def test_the_two_archive_urls_come_from_the_recipe_and_use_head(self):
         recipe = (REPO / "images/nano-gb10/Dockerfile").read_text()
         downloads = re.findall(r'^(?:source|wheel) = "(https://[^"]+)"$', recipe, re.M)
