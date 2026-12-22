@@ -139,7 +139,7 @@ Flash 1214 lane (beta) takes the box alone (about 4 GiB left at its lowest): thi
 the box boots it, and its Load stops this lane first.
 
 [Mistral 5 Nano](mistral-5-nano-lane.md) also takes turns with OvisOCR3. It left as little as
-[14.43 GiB available](mistral-5-nano-evidence.md#power-and-available-memory) during testing.
+[12.66 GiB available](mistral-5-nano-evidence.md#can-32-separate-histories-stay-in-cache) with 32 long histories on Maximum.
 OCR requires 16 GiB. If both services are enabled at boot, Nano starts first and OCR waits
 for a manual start after Nano stops. The cockpit shows the stop step before you confirm.
 

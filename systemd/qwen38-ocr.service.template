@@ -34,7 +34,7 @@ ExecStartPre=/bin/bash __HOME__/.config/qwen38/engine-preflight.sh qwen38-ocr.se
 # booted is no longer on its way: the cockpit's Load of this lane stops it first when the two do not fit, and
 # its Load stops this lane first in turn. What a lane that stops hands back gets 30 s to come. A start of systemd's own,
 # after a death, asks for what it holds plus 3 GiB (OCR_AGAIN_GIB).
-# Check Nano even on a restart. Its 14.43 GiB observed low is less than the 16 GiB OCR startup budget.
+# Check Nano even on a restart. Its 12.66 GiB observed low is less than the 16 GiB OCR startup budget.
 # Then the two halves, each in the background of this shell, which waits for the first to end: the front (ocr-server.py) and
 # the engine (SGLang, in the image named below, by its digest). When either ends, the other is stopped and the unit fails, and
 # systemd starts both again; a stop of the unit stops both.
@@ -75,7 +75,7 @@ ExecStart=/bin/bash -c 'for t in {0..30}; do lacks=""; \
   inactive) [ "$u" != qwen38-flash ] && systemctl -q is-enabled "$u.service" 2>/dev/null \
   && [ "$(systemctl show -p ActiveEnterTimestampMonotonic --value "$u.service" 2>/dev/null)" = 0 ] || continue ;; \
   *) continue ;; esac; \
-  case "$u" in qwen38-mistral-5-nano) why="leaves as little as 14.4 GiB available" ;; \
+  case "$u" in qwen38-mistral-5-nano) why="leaves as little as 12.7 GiB available" ;; \
   qwen38-deepseek-v41) why="takes the box alone, about 4 GiB left at its lowest" ;; *) why="leaves the box 6.9 to 13.5 GiB at its lowest" ;; esac; \
   echo "preflight: qwen38-ocr.service lacks room: $u.service $why, and this lane holds __OCR_HOLDS_GIB__: load another lane, or load this one from the cockpit, which stops that lane first" >&2; sleep 1; exit 78; done; \
   for t in {0..10}; do while read -r k v _; do [ "$k" = MemAvailable: ] && break; done < /proc/meminfo; \

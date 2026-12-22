@@ -1607,10 +1607,10 @@ function updateOwed(unit){
 // fixed (its unit's head).
 const BESIDE_ROOM_GIB = {[EMBED_UNIT]: 9, [CLIPSTRAL_UNIT]: 12, [OCR_UNIT]: 16},
       BESIDE_HOLDS_GIB = {[EMBED_UNIT]: 1, [CLIPSTRAL_UNIT]: 5, [OCR_UNIT]: 13};
-// Nano dropped to 14.43 GiB available. Only the GPU OCR lane needs a separate turn.
+// Nano dropped to 12.66 GiB available. Only the GPU OCR lane needs a separate turn.
 const LEAVES_LITTLE_GIB = (unit, target, beside) => ({[UFLASH]: 6.9, [NEMOTRON_SUPER_UNIT]: 9.1})[unit] || (unit === KOLIBRI_UNIT && target === 'kolibri' ? 10.9 : 0)
   || (unit === QWEN4_35B_UNIT ? 13.5 : 0) || (unit === DEEPSEEK_V41_UNIT ? 4.3 : 0)
-  || (unit === MISTRAL_5_NANO_UNIT && beside === OCR_UNIT ? 14.4 : 0);
+  || (unit === MISTRAL_5_NANO_UNIT && beside === OCR_UNIT ? 12.7 : 0);
 const leavesLittle = (u, beside) => LEAVES_LITTLE_GIB(u, laneTarget(u), beside);
 // The lanes that take the box alone, each with why (the Qwen4 35B-A3B lane with all the context it can hold, the DeepSeek V4.1
 // Flash 1214 lane with its weights, 105.8 GiB on ds4-dfm-rs, which left 9.5 GiB once it served and 4.26 GiB at the
@@ -1693,6 +1693,16 @@ const nanoBudgetLabel = {compact: 'Compact', shared: 'Balanced', dedicated: 'Max
 // these measurements to size requests, choose settings or report live state.
 const NANO_GX10_POOLS = Object.freeze({
   '131072/0.615': 653060,
+  '131072/0.74': 2918076,
+  '131072/0.82': 4266738,
+  '262144/0.62': 690185,
+  '262144/0.74': 3165990,
+  '262144/0.82': 4703395,
+  '524288/0.635': 1003217,
+  '524288/0.74': 3249785,
+  '524288/0.82': 4990741,
+  '1048576/0.66': 1182903,
+  '1048576/0.74': 3026478,
   '1048576/0.82': 4779587,
 });
 

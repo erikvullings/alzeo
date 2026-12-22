@@ -3301,6 +3301,30 @@ class TheNewLaneOpensBothViews(unittest.TestCase):
             self.assertNotIn("Current shared KV pool", r[case]["text"], case)
         self.assertEqual(r["missing"]["choices"], ["Compact · 66.0%", "Balanced · 74.0%", "Maximum · 82.0%"])
 
+    def test_nano_load_references_match_the_individual_runs_in_the_report(self):
+        repo = pathlib.Path(__file__).resolve().parents[2]
+        doc = (repo / "docs/mistral-5-nano-evidence.md").read_text()
+        profile = doc.split("\n## Choosing a memory profile\n", 1)[1].split("\n### ", 1)[0]
+        windows = {"128K": 131072, "256K": 262144, "512K": 524288, "1M": 1048576}
+        settings = {"Compact", "Balanced", "Maximum"}
+        choices, pools = set(), {}
+        for line in profile.splitlines():
+            if not line.startswith("|"):
+                continue
+            row = [s.strip() for s in line.strip("|").split("|")]
+            if row[0] not in windows:
+                continue
+            size, budget, percent, pool = row[:4]
+            choices.add((size, budget))
+            # The report states the target to one tenth of a percentage point.
+            self.assertRegex(percent, r"^\d{2}\.\d%$")
+            fraction = int(percent[:-1].replace(".", "")) / 1000
+            key = f"{windows[size]}/{fraction}"
+            self.assertNotIn(key, pools)
+            pools[key] = int(pool.replace(",", ""))
+        self.assertEqual(choices, {(w, b) for w in windows for b in settings})
+        self.assertEqual(run(self, "report(NANO_GX10_POOLS);"), pools)
+
     def test_nano_load_counts_speech_alongside_embeddings_without_stopping_either(self):
         r = run(self, r"""
         const unit = MISTRAL_5_NANO_UNIT, target = 'mistral-5-nano';

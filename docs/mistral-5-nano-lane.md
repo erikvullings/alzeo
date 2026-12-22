@@ -13,8 +13,8 @@ the arm64 runtime and checks the checkpoint. Leave **Make Nano the model that st
 unchecked to keep the current boot selection. **Stop** ends active requests.
 
 Nano and [OvisOCR3](ocr-lane.md) take turns on the GPU. Nano left as little as
-[14.43 GiB available](mistral-5-nano-evidence.md#power-and-available-memory)
-during a test. OCR needs 16 GiB to start. The cockpit shows which lane it will stop
+[12.66 GiB available](mistral-5-nano-evidence.md#can-32-separate-histories-stay-in-cache)
+with 32 long histories on Maximum. OCR needs 16 GiB to start. The cockpit shows which lane it will stop
 before you confirm. Let any active requests finish first. For a terminal start,
 stop OCR with `sudo systemctl stop qwen38-ocr` if it is running.
 
@@ -53,7 +53,7 @@ journalctl -fu qwen38-mistral-5-nano
 
 Leave the log with Ctrl+C and wait for the model to answer through the proxy.
 `--nano-load` updates the managed defaults. Replace `1m dedicated` with your
-[preferred settings](#choosing-a-memory-profile) to keep them on an upgrade.
+[preferred settings](#context-and-memory) to keep them on an upgrade.
 `--fetch` alone checks the files. `--select` alone points clients at the installed model.
 Neither command applies a pending service update.
 Open a fresh [OpenCode or claude-local session](clients.md). OpenCode lists
@@ -174,6 +174,9 @@ request reach that size. Several long requests can compete for space or wait in 
 Changing the memory setting keeps the per-request window you chose. Finish active work
 before reloading the service. A reload clears the GPU cache.
 
+[Compare the twelve memory profiles](mistral-5-nano-evidence.md#choosing-a-memory-profile)
+and see [how much stays cached with 32 long histories](mistral-5-nano-evidence.md#can-32-separate-histories-stay-in-cache).
+
 From a terminal, prepare the lane as above, stop the running model and set both choices.
 This example preserves the boot selection and updates managed clients.
 
@@ -213,7 +216,8 @@ existing custom buffer and `auto: false`. Those settings can change these thresh
 When Nano is the managed default, `--clients` also adjusts how much recent history
 OpenCode keeps alongside the summary. For example, changing from 1M to 128K reduces
 that budget from 234,000 to 13,000 tokens. The 128K compaction threshold stays near
-119,808 tokens.
+119,808 tokens. See [two compactions in OpenCode Web](mistral-5-nano-evidence.md#two-compactions-in-opencode-web)
+with a subagent and file tools on the 128K Compact setting.
 
 **Still on OpenCode 1?** With the managed defaults, [OpenCode 1.19.6](https://github.com/anomalyco/opencode/blob/f4e363c8295fa90a03dddc451882fffe8fbce357/packages/opencode/src/session/overflow.ts#L6-L31)
 starts compaction near **54,000 / 153,000 / 415,000 / 939,000** tokens for

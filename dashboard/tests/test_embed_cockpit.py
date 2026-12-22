@@ -500,7 +500,7 @@ class ItsLoadStopsNothing(unittest.TestCase):
                            ("nemotron-super-lane.md", "| MemAvailable, lowest seen | 9.1 GiB "), ("kolibri-lane.md", "| MemAvailable, lowest seen | 10.9 GiB |"),
                            ("qwen4-35b-lane.md", "MemAvailable, lowest seen: 13.5 GiB"),
                            ("deepseek-v41-lane.md", "| lowest seen | 4.3 GiB "),
-                           ("mistral-5-nano-lane.md", "14.43 GiB available")):
+                           ("mistral-5-nano-lane.md", "12.66 GiB available")):
             self.assertIn(said, (REPO / "docs" / page).read_text(), page)
         # Exercise the actual policy, including the target and the other
         # service. Whitespace in the JS implementation is immaterial.
@@ -517,7 +517,7 @@ class ItsLoadStopsNothing(unittest.TestCase):
           LEAVES_LITTLE_GIB(MISTRAL_5_NANO_UNIT, 'mistral-5-nano', EMBED_UNIT)
         ]);
         """)
-        self.assertEqual(row, [6.9, 9.1, 10.9, 0, 13.5, 4.3, 14.4, 0, 0])
+        self.assertEqual(row, [6.9, 9.1, 10.9, 0, 13.5, 4.3, 12.7, 0, 0])
 
     def test_a_start_the_box_had_too_little_memory_for_says_that(self):
         """Its card and its bay read "cannot start: a file is missing", the word of another refusal (review of v1.60.0). And a lane

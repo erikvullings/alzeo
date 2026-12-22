@@ -505,6 +505,65 @@ additional file in the download directory. Use the option `--warmup`.
 
 `nano-warmup.json` SHA-256 `eddd642d8b3eccc338fe5449f2ce6614d052dbb2765c1a41b88d0744b6f6b601`
 
+## Choosing a memory profile
+
+One start per setting on the same GB10 with the Alzeo package. Each profile
+served the entire selected window twice through the local proxy. First and
+replay include 16 forced output tokens at temperature 0. Both use the same
+repeated inventory file. A fresh cache namespace keeps the first request
+cold. These are elapsed times to completion. The test checks capacity and
+reuse. For answer quality on longer inputs, see [the archive](#long-context-and-prefix-sharing).
+
+| Window | Setting | Target | Reported pool | Available GiB | First s | Replay s | Cached |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 128K | Compact | 61.5% | 653,060 | 37.37 | 49.98 | 0.49 | 131,008 |
+| 128K | Balanced | 74.0% | 2,918,076 | 25.63 | 50.88 | 0.51 | 131,008 |
+| 128K | Maximum | 82.0% | 4,266,738 | 16.33 | 50.85 | 0.54 | 131,008 |
+| 256K | Compact | 62.0% | 690,185 | 40.71 | 117.79 | 0.58 | 262,080 |
+| 256K | Balanced | 74.0% | 3,165,990 | 25.21 | 117.13 | 0.53 | 262,080 |
+| 256K | Maximum | 82.0% | 4,703,395 | 15.69 | 117.49 | 0.53 | 262,080 |
+| 512K | Compact | 63.5% | 1,003,217 | 38.55 | 307.76 | 0.65 | 524,224 |
+| 512K | Balanced | 74.0% | 3,249,785 | 23.40 | 307.64 | 0.76 | 524,224 |
+| 512K | Maximum | 82.0% | 4,990,741 | 14.90 | 307.53 | 0.59 | 524,224 |
+| 1M | Compact | 66.0% | 1,182,903 | 36.55 | 919.41 | 1.13 | 1,048,512 |
+| 1M | Balanced | 74.0% | 3,026,478 | 24.61 | 919.24 | 1.01 | 1,048,512 |
+| 1M | Maximum | 82.0% | 4,779,587 | 13.71 | 921.07 | 0.96 | 1,048,512 |
+
+Target is the fraction of unified memory requested by the engine. The
+reported KV pool is the runtime's nominal token capacity. Different numbers
+of active requests can change what actually fits. Available is the lowest
+Linux `MemAvailable` sampled during each run, including client work.
+The 128K Compact run also exercised a full browser session. Cached counts
+input tokens reused on the second request.
+
+Across the twelve starts, the engine answered the model probe after a median
+135.2 s and completed both isolated client warmups after 136.3 s
+from launch. These starts reuse compiled code. To keep all twelve settings
+comparable, we warmed one common prefix each for OpenCode and Claude.
+The [additional short OpenCode prefix](#first-turn-in-a-folder-with-instructions)
+in the release has a separate timing study above.
+
+Each profile rejected one token beyond the limit, served the next valid request and recorded no
+preemptions during the checks. The highest sampled thermal zone reached
+87.7 °C.
+
+### Two compactions in OpenCode Web
+
+With 128K Compact, the Agent tab in a clean browser reached 117,134
+measured input tokens in a single request. Over 29 requests including
+a fresh conversation, it completed two automatic summaries, resumed the
+file task, used a subagent and recovered the required markers. The new
+conversation did not carry over those markers. This is one controlled run
+with local test files. A summary can still omit details.
+
+`nano-profiles.json` SHA-256 `8ccdb6e85e6d140016f550117fc3587adbbe95e1c4216f0b1ae233011d072b16`.
+
+The table includes one completed start per setting. The first attempts at
+512K Compact and 1M Compact stopped before prefill. The proxy had estimated
+the size of an array of token IDs from its JSON bytes and rejected a valid
+prompt. After changing it to count the IDs, we repeated both settings with
+the same window, memory target and engine.
+
 ## Testing the shared cache
 
 ### Can 32 separate histories stay in cache?
@@ -546,6 +605,12 @@ once, as does the conditional `hold` wave. Within a history, only the output
 limit and forced stopping policy change.
 
 `nano-residency.json` SHA-256 `353bc46b5c50d9fd33e1a0888e549b4ce67bc2c20a6a009ac0c0aca4b6924c07`.
+
+All 32 requests were in flight together for 6.463 s during retrieval and
+13.653 s during forced generation, from the last start to the first finish.
+The server also reported a peak of 32 running requests in each wave.
+All 4,269 metrics probes across the eight fill groups and two replay waves
+succeeded. Overlap at the client includes time in the queue.
 
 ### What the separate histories test measures
 
@@ -589,6 +654,9 @@ In separate CPU runs the largest sampled drops in system memory available were
 5,783 MiB for Clipstral. These are whole-system observations.
 Clipstral did not meet our preflight memory margin for this test.
 We ran no concurrent test with Clipstral. OCR runs separately.
+
+[Recalculate the pool, reuse, compaction and CPU service checks](../bench/check-nano-memory.py)
+from `nano-profiles.json` and `nano-residency.json`.
 
 ## What the binary preserves
 
