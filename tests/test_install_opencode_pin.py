@@ -711,6 +711,46 @@ class TheRollbackSpeaks(unittest.TestCase):
         left = json.loads((home / ".config" / "opencode" / "opencode.json").read_text())
         return r.returncode, r.stdout + r.stderr, left
 
+    def test_roll_back_the_permissions_added_to_a_managed_jsonc(self):
+        text = INSTALL.read_text()
+        start = text.index('OC_USER_CFG="$HOME/.config/opencode/opencode.json"\n# A box with no opencode config')
+        merge = text[start:text.index("# A fresh install of v1.56.0", start)]
+        for sibling in (False, True):
+            with self.subTest(sibling=sibling), tempfile.TemporaryDirectory() as tmp:
+                folder = pathlib.Path(tmp) / ".config/opencode"
+                folder.mkdir(parents=True)
+                config = folder.with_name("qwen38")
+                config.mkdir()
+                source = json.dumps({"provider": {"qwen38": {}}})
+                (config / "opencode.json").write_text(source)
+                plain, commented = folder / "opencode.json", folder / "opencode.jsonc"
+                commented.write_text("// retain this\n" + source)
+
+                def install_block(block, major):
+                    head = ('set -euo pipefail\nOPENCODE=1\nOC_WAS_2=1\n'
+                            f'REPO_DIR="{REPO}"\nCONFIG_DIR="{config}"\nOC_SERVE_MAJOR={major}\n')
+                    r = subprocess.run(["bash", "-c", head + block], text=True, timeout=60, capture_output=True,
+                                       env={"HOME": tmp, "PATH": "/usr/bin:/bin"})
+                    self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+                    return r.stdout + r.stderr
+
+                install_block(merge, 2)
+                self.assertFalse(plain.exists())
+                before = json.loads(commented.read_text().split("\n", 1)[1])
+                self.assertTrue(before.pop("permissions"))
+                personal = '{"permissions":[{"action":"*","resource":"*","effect":"allow"}]}'
+                if sibling:
+                    plain.write_text(personal)
+                log = install_block(rollback(), 1)
+                self.assertTrue(commented.read_text().startswith("// retain this\n"))
+                self.assertEqual(json.loads(commented.read_text().split("\n", 1)[1]), before)
+                self.assertEqual(plain.exists(), sibling)
+                if sibling:
+                    self.assertEqual(plain.read_text(), personal)
+                    self.assertIn("NOTE", log)
+                else:
+                    self.assertNotIn("NOTE", log)
+
     def test_our_array_is_taken_out_in_silence(self):
         import importlib.util
         spec = importlib.util.spec_from_file_location("ocm", REPO / "clients/oc-merge-limits.py")

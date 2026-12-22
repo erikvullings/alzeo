@@ -3643,13 +3643,21 @@ fi
 # the array this repo wrote; a person's own table is left alone. Like the compaction rollback
 # below, the removal is guarded by OC_WAS_2: a host that never chose 2 (no marker at the start
 # of this run) is not even asked, so it gets no NOTE on every install (blind review 2026-11-20, D4).
-if [ "${OPENCODE:-1}" -eq 1 ] && [ "${OC_SERVE_MAJOR:-1}" != 2 ] && [ "${OC_WAS_2:-0}" -eq 1 ] && [ -f "$HOME/.config/opencode/opencode.json" ]; then
-  if ! OC_RM="$(python3 "$REPO_DIR/clients/oc-merge-limits.py" "$HOME/.config/opencode/opencode.json" --remove-permissions 2>&1)"; then
-    echo "NOTE: $OC_RM"
-    echo "      OpenCode 1.19 refuses to start while a config holds \"permissions\": that array holds rules this"
-    echo "      repo did not write, so it was left alone. Take it out of $HOME/.config/opencode/opencode.json by"
-    echo "      hand, or stay on OpenCode 2 with ./install.sh --opencode 2 (docs/opencode.md)."
-  fi
+if [ "${OPENCODE:-1}" -eq 1 ] && [ "${OC_SERVE_MAJOR:-1}" != 2 ] && [ "${OC_WAS_2:-0}" -eq 1 ]; then
+  # The v2 install may have updated a managed JSONC before a JSON sibling
+  # appeared. Check both independently, even when one has personal rules.
+  for OC_PERMS_CFG in "$HOME/.config/opencode/opencode.json" "$HOME/.config/opencode/opencode.jsonc"; do
+    [ -f "$OC_PERMS_CFG" ] || continue
+    if [[ $OC_PERMS_CFG == *.jsonc ]] && ! python3 "$REPO_DIR/clients/oc-merge-limits.py" "${OC_PERMS_CFG%c}" --managed-jsonc; then
+      continue
+    fi
+    if ! OC_RM="$(python3 "$REPO_DIR/clients/oc-merge-limits.py" "$OC_PERMS_CFG" --remove-permissions 2>&1)"; then
+      echo "NOTE: $OC_RM"
+      echo "      OpenCode 1.19 refuses to start while a config holds \"permissions\"."
+      echo "      Check the permissions in $OC_PERMS_CFG or stay on OpenCode 2"
+      echo "      with ./install.sh --opencode 2 (docs/opencode.md)."
+    fi
+  done
 fi
 # Going back to 1.x also takes the v2 compaction keys (keep, background) out of BOTH configs
 # the v2 wrote them in, the generated one and the user's global one: OpenCode 2's block is
