@@ -436,11 +436,15 @@ unit_needs(){  # $1 a unit or a launcher (a file: read more than once)
   [ -n "$repo" ] || repo="$({ grep -m1 -oE -- '--model-id [^ ]*/[^ ]*' "$1" || true; } | awk '{print $2}')"
   rev="$({ grep -m1 -oE -- '--revision [^ ]+' "$1" || true; } | head -1 | cut -d' ' -f2)"
   [ -n "$rev" ] || [ -z "$repo" ] || rev="$(unit_checkpoint_rev "$1" "$repo")"
-  # Nano exposes one repository to the container, without the rest of the HF cache.
+  # Nano binds eight resolved files. Recognize the earlier repository-only bind as well.
   if grep -qE 'qwen38-mistral-5-nano:[A-Za-z0-9._-]+' "$1"; then
+    local nano_unit
+    nano_unit="$(tr -s / < "$1")"
     if [[ "$rev" =~ ^[0-9a-f]{40}$ ]] &&
-       grep -Fq -- "--mount type=bind,source=$hf/hub/models--mistralai--NemoChonk-Nano-95B-A7B-Preview,target=/checkpoint,readonly" "$1" &&
-       grep -Fq -- " /checkpoint/snapshots/$rev --revision $rev" "$1"; then
+       { grep -Fq -- "--mount type=bind,source=$hf/hub/models--mistralai--NemoChonk-Nano-95B-A7B-Preview,target=/checkpoint,readonly" <<< "$nano_unit" ||
+         { grep -Fq -- "/nano-preflight.sh --mounts $hf $rev /checkpoint)" <<< "$nano_unit" &&
+           grep -Fq -- '"$${mounts[@]}"' <<< "$nano_unit"; }; } &&
+       grep -Fq -- " /checkpoint/snapshots/$rev --revision $rev" <<< "$nano_unit"; then
       repo="mistralai/NemoChonk-Nano-95B-A7B-Preview"
     else
       echo "unknown checkpoint mount for Mistral 5 Nano"
@@ -844,6 +848,11 @@ try:
         expected = {snap / f"consolidated-{i:05d}-of-00004.safetensors" for i in range(1, 5)}
         matching = set(files) == expected
         files.extend(snap / name for name in ("params.json", "tekken.json", "LICENSE.md"))
+        if snap.name == "8b1fcd46eae2d962c3ccdab0d1dc929990ac2a07" and matching:
+            sizes = (3010, 19998636842, 19978548978, 19998712196, 3314684526,
+                     5169469, 3908, 33528416)
+            all_files = sorted(files + [snap / "consolidated.safetensors.index.json"])
+            matching = tuple(f.stat().st_size for f in all_files) == sizes
         sys.exit(0 if matching and all(f.is_file() and f.stat().st_size for f in files) else 1)
     elif (snap / "model.safetensors.index.json").is_file():
         files = shards(snap / "model.safetensors.index.json")

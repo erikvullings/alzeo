@@ -369,11 +369,23 @@ vlane_fetch(){  # $1 the repo, $2 the revision, $3 optional: pin or fill, passed
   [ $# -gt 3 ] && extra=("${@:4}")
   mkdir -p "$HF_CACHE"
   [ -f "$HERE/lanes/hf-progress.py" ] && progress_args=(-v "$HERE/lanes/hf-progress.py:/opt/qwen38/hf-progress.py:ro")
-  if [ -n "${HF_TOKEN:-}" ]; then export HF_TOKEN; token_args=(-e HF_TOKEN); fi
-  docker run --rm --network host --user "$(ckpt_fetch_user)" --entrypoint python3 \
+  local net=host binds=(-v "$HF_CACHE":/hf) files pull=()
+  if [[ ${VLANE:-} == mistral-5-nano ]]; then pull=(--init --pull=never); fi
+  if [[ ${VLANE:-} == mistral-5-nano && ${WEIGHTS_NEED:-1} == 0 ]]; then
+    files="$(bash "$HERE/servers/nano-preflight.sh" --mounts "$HF_CACHE" "$2" "/hf/hub/models--${1//\//--}")" \
+      || die "Nano checkpoint links unavailable"
+    read -r -a binds <<< "$files"
+    [ "${#binds[@]}" -eq 8 ] || die "incomplete Nano checkpoint"
+    net=none
+    extra+=(--cached-only)
+  elif [ -n "${HF_TOKEN:-}" ]; then
+    export HF_TOKEN
+    token_args=(-e HF_TOKEN)
+  fi
+  docker run --rm "${pull[@]}" --network "$net" --user "$(ckpt_fetch_user)" --entrypoint python3 \
     -e HF_HOME=/hf -e HF_HUB_DOWNLOAD_TIMEOUT=30 -e HF_HUB_DISABLE_XET=1 -e HF_HUB_DISABLE_PROGRESS_BARS "${token_args[@]}" \
     -v "$HERE/lanes/ckpt-fetch.py:/opt/qwen38/ckpt-fetch.py:ro" "${progress_args[@]}" \
-    -v "$HF_CACHE":/hf "$LOCAL_IMAGE" /opt/qwen38/ckpt-fetch.py "$1" "$2" --offline-first "${refs_args[@]}" "${extra[@]}" \
+    "${binds[@]}" "$LOCAL_IMAGE" /opt/qwen38/ckpt-fetch.py "$1" "$2" --offline-first "${refs_args[@]}" "${extra[@]}" \
     || die "download of $1 failed. Causes: no internet, HuggingFace throttling an unauthenticated download (set HF_TOKEN=<your token>), a pinned revision removed upstream, or a permission error in $HF_CACHE. Re-running resumes."
 }
 

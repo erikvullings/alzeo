@@ -80,6 +80,11 @@ def nano_snapshot(root):
         shards = {f"consolidated-{i:05d}-of-00004.safetensors" for i in range(1, 5)}
         actual = set(json.loads(index.read_text())["weight_map"].values())
         files = shards | {"params.json", "tekken.json", "LICENSE.md"}
+        if root.name == "8b1fcd46eae2d962c3ccdab0d1dc929990ac2a07":
+            sizes = (3010, 19998636842, 19978548978, 19998712196, 3314684526,
+                     5169469, 3908, 33528416)
+            if [f.stat().st_size for f in sorted([root / n for n in files] + [index])] != list(sizes):
+                return False
         return actual == shards and all((root / name).is_file() and (root / name).stat().st_size for name in files)
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
         return False
@@ -241,7 +246,8 @@ def pinned(path, specs):
                 h.update(buf[:n])
         got = h.hexdigest()
         if got != want:
-            raise SystemExit(f"{rel}: sha256 {got}, the pin says {want}: refused, the file is not the one pinned")
+            raise SystemExit(f"{rel}: sha256 {got}, the pin says {want}: refused, the file is not the one pinned. "
+                             "Verify the blob or use a fresh cache. Do not remove shared blobs.")
         return rel, f, first
 
     if len(specs) <= 1:
@@ -291,6 +297,7 @@ def main():
     ap.add_argument("rev")
     ap.add_argument("--allow", default="", help="allow patterns, space separated (the whole repo when empty)")
     ap.add_argument("--offline-first", action="store_true")
+    ap.add_argument("--cached-only", action="store_true")
     ap.add_argument("--need-gb", type=gb, default=0)
     ap.add_argument("--free-gb", type=gb, default=0)
     ap.add_argument("--refs-main", choices=("pin", "fill"))
@@ -299,8 +306,10 @@ def main():
     a = ap.parse_args()
     kw = {"allow_patterns": a.allow.split()} if a.allow.split() else {}
     path = None
-    if a.offline_first:
+    if a.offline_first or a.cached_only:
         path = whole_here(a.repo, a.rev, kw)
+        if path is None and a.cached_only:
+            raise SystemExit("Invalid cached snapshot. Check the index and blobs or use a fresh cache.")
         if path is None:
             print("not complete in the cache, fetching the rest", flush=True)
     if path is None:

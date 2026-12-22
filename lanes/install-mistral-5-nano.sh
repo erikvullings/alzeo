@@ -75,6 +75,8 @@ WEIGHTS_GB="$MISTRAL_5_NANO_GB"
 VLANE_CACHE="${MISTRAL_5_NANO_HF_CACHE:-$(unit_hf_cache "$INSTALLED")}"
 [ -z "$VLANE_CACHE" ] || HF_CACHE="$VLANE_CACHE"
 vlane_engine_env "${MISTRAL_5_NANO_PORT:-}"
+HF_CACHE="$(tr -s / <<< "$HF_CACHE")"
+[[ $HF_CACHE == / ]] || HF_CACHE="${HF_CACHE%/}"
 
 if [ "$ACTION" = uninstall ]; then
   step "Removing the Mistral 5 Nano lane"
@@ -177,6 +179,14 @@ if [ "$MODE" = prepare ]; then
 fi
 
 step "Verifying $MODEL at $MODEL_REV"
+# A nonempty partial file with its final name can be a shared blob. The
+# Hub resumes .incomplete files but reuses finished names without checking.
+for i in "${!files[@]}"; do
+  item="$HF_CACHE/hub/models--${MODEL//\//--}/snapshots/$MODEL_REV/${files[i]}"
+  if [[ -f $item && $(stat -Lc %s -- "$item") != "${sizes[i]}" ]]; then
+    die "damaged Nano snapshot, unexpected length for ${files[i]}. Check the blob or set MISTRAL_5_NANO_HF_CACHE to a fresh cache. Do not remove a shared blob."
+  fi
+done
 vlane_fetch "$MODEL" "$MODEL_REV" "" --allow "${files[*]}" --need-gb "$WEIGHTS_GB" "${pins[@]}"
 if [ "$MODE" = fetch ]; then exit 0; fi
 install_service

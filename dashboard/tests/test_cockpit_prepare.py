@@ -159,7 +159,13 @@ class Prepare(unittest.TestCase):
             (snap / name).unlink()
             self.assertIs(self.cp.lane_startable(lane), False, name)
             (snap / name).write_bytes(data)
-        for wrong in (text.replace("source=", "source=/other"), text.replace("--revision f", "--revision 1")):
+        new = text.replace(f"--mount type=bind,source={src},target=/checkpoint,readonly",
+                           f'/nano-preflight.sh --mounts {cache} {pin} /checkpoint)" "$${{mounts[@]}}"')
+        path.write_text(new)
+        self.assertEqual(self.cp.unit_target(unit)["model"], model)
+        self.assertIs(self.cp.lane_startable(lane), True)
+        for wrong in (text.replace("source=", "source=/other"), text.replace("--revision f", "--revision 1"),
+                      new.replace("--mounts ", "--mounts /other"), new.replace("mounts[@]", "other[@]")):
             path.write_text(wrong)
             self.assertIsNone(self.cp.unit_target(unit)["model"])
             self.assertIs(self.cp.lane_startable(lane), False)

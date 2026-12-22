@@ -4150,13 +4150,16 @@ def unit_target(unit: str) -> dict:
         m = re.search(r"(\S+) --revision [0-9a-f]{40}", "\n".join(_real_unit_lines(text)))
         model = m.group(1) if m else None
         if unit == MISTRAL_5_NANO_UNIT:
-            clean = "\n".join(_real_unit_lines(text))
+            clean = re.sub(r"/+", "/", "\n".join(_real_unit_lines(text)))
             dirs = rg.cache_dirs([clean])
             repo = rg.PIN_MODELS["MISTRAL_5_NANO_REV"]
             mount = (f"--mount type=bind,source={dirs[0]}/hub/models--{repo.replace('/', '--')},"
                      "target=/checkpoint,readonly") if len(dirs) == 1 else None
             snap = re.search(r"\s/checkpoint/snapshots/([0-9a-f]{40}) --revision \1(?=\s|$)", clean)
-            model = repo if snap and mount and mount in clean else None
+            bound = (snap and len(dirs) == 1
+                     and f"/nano-preflight.sh --mounts {dirs[0]} {snap[1]} /checkpoint)" in clean
+                     and '"$${mounts[@]}"' in clean)
+            model = repo if snap and ((mount and mount in clean) or bound) else None
             return {"model": model, "target": TABLE_LANES[unit][1] if model else None, "nano": nano_settings(text)}
         return {"model": model, "target": TABLE_LANES[unit][1] if model else None}
     if unit in LLAMACPP_LANES:

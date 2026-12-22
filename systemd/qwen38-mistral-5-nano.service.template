@@ -21,6 +21,8 @@ ExecStartPre=-/usr/bin/docker rm -f qwen38-mistral-5-nano
 ExecStartPre=/bin/bash __HOME__/.config/qwen38/engine-preflight.sh qwen38-mistral-5-nano.service
 # Warmup uses the loopback interface. It ends with this unit and never holds the proxy at startup.
 ExecStart=/bin/bash -c '/bin/bash __HOME__/.config/qwen38/nano-preflight.sh __IMAGE__ __BUILD__ || exit 78; \
+  files="$$(/bin/bash __HOME__/.config/qwen38/nano-preflight.sh --mounts __HF_CACHE__ __REV__ /checkpoint)" || exit 78; \
+  read -r -a mounts <<< "$$files"; [ "$${#mounts[@]}" = 8 ] || exit 78; \
   /usr/bin/python3 -IB __HOME__/.config/qwen38/nano-warmup.py __PORT__ & \
   /usr/bin/docker run --pull=never --rm --name qwen38-mistral-5-nano --gpus all \
   --memory __MEMORY__g --memory-swap __MEMORY__g --shm-size 16g --network host --ipc=host \
@@ -33,7 +35,7 @@ ExecStart=/bin/bash -c '/bin/bash __HOME__/.config/qwen38/nano-preflight.sh __IM
   --mount type=bind,source=__HOME__/.config/qwen38/api-key,target=/out/api-key,readonly \
   -v __HOME__/.config/qwen38/vllm-auth:/opt/qwen38-auth:ro \
   -v __HOME__/.config/qwen38/mistral-5-nano-cache:/root/.cache \
-  --mount type=bind,source=__HF_CACHE__/hub/models--mistralai--NemoChonk-Nano-95B-A7B-Preview,target=/checkpoint,readonly \
+  "$${mounts[@]}" \
   __IMAGE__ /checkpoint/snapshots/__REV__ --revision __REV__ \
     --served-model-name mistral-5-nano --tokenizer-mode mistral --config-format mistral --load-format mistral \
     --reasoning-parser mistral --tool-call-parser mistral --enable-auto-tool-choice --enable-prompt-tokens-details \

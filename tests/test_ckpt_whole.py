@@ -146,6 +146,17 @@ class Lane:
                 p.write_text("{}" if name.endswith(".json") else "w")
             if name.endswith(".safetensors"):
                 self.weights.append(name)
+        if repo == "mistralai/NemoChonk-Nano-95B-A7B-Preview":
+            installer = (REPO / "lanes/install-mistral-5-nano.sh").read_text()
+            sizes = re.search(r"^sizes=\(([0-9 ]+)\)$", installer, re.M)[1].split()
+            manifest = (REPO / "lanes/mistral-5-nano.sha256").read_text().splitlines()
+            for row, size in zip(manifest, sizes, strict=True):
+                blob = self.snap / row.split()[1]
+                if blob.name.endswith(INDEX):
+                    blob.write_text(blob.read_text().ljust(int(size)))
+                else:
+                    with blob.open("r+b") as f:
+                        f.truncate(int(size))
         self.unit = pathlib.Path(d) / "unit.service"
         self.unit.write_text(unit_text(repo, lay["rev"], self.hf, variant))
         self.bin = pathlib.Path(d) / "bin"
@@ -278,6 +289,14 @@ class AWholeCheckpointIsReadWholeEverywhere(unittest.TestCase):
         for f in ("lanes.sh", "ckpt-fetch.py", "dashboard/registry.py"):
             self.assertEqual(json.loads(table.search((REPO / where(f)).read_text()).group(1)), want, f)
 
+    def test_nano_rejects_short_shards(self):
+        lane = Lane(self.box(), "mistralai/NemoChonk-Nano-95B-A7B-Preview")
+        part = lane.snap / lane.weights[0]
+        with part.open("r+b") as f:
+            f.truncate(part.stat().st_size - 1)
+        for who, said in lane.readings([]).items():
+            self.assertEqual(said, [False], who)
+
     def test_nano_needs_each_pinned_file_and_its_own_mount(self):
         lane = Lane(self.box(), "mistralai/NemoChonk-Nano-95B-A7B-Preview")
         names = [name.split()[1] for name in (REPO / "lanes/mistral-5-nano.sha256").read_text().splitlines()]
@@ -287,7 +306,17 @@ class AWholeCheckpointIsReadWholeEverywhere(unittest.TestCase):
             self.assertEqual(said, [True] + [False] * 8, who)
         cmd = ['bash', '-c', '. "$1/lanes/lanes.sh"\nunit_needs "$2"', 'x', str(REPO), str(lane.unit)]
         good = lane.unit.read_text()
-        for bad in (good.replace("source=", "source=/other"), good.replace("--revision ", "--revision 1")):
+        rev = lane.snap.name
+        mount = f"--mount type=bind,source={lane.snap.parent.parent},target=/checkpoint,readonly"
+        new = good.replace(mount, f'/nano-preflight.sh --mounts {lane.hf} {rev} /checkpoint)" "$${{mounts[@]}}"')
+        self.assertNotEqual(good, new)
+        for valid in (new, good.replace("/hf", "//hf"), new.replace("/hf", "//hf")):
+            lane.unit.write_text(valid)
+            result = subprocess.run(cmd, capture_output=True, text=True, timeout=30, check=True,
+                                    env={"PATH": f"{lane.bin}:/usr/bin:/bin", "HOME": str(lane.hf), "CONFIG_DIR": str(lane.hf)})
+            self.assertEqual(result.stdout.strip(), "", valid)
+        for bad in (good.replace("source=", "source=/other"), good.replace("--revision ", "--revision 1"),
+                    new.replace("--mounts ", "--mounts /other"), new.replace("mounts[@]", "other[@]")):
             lane.unit.write_text(bad)
             result = subprocess.run(cmd, capture_output=True, text=True, timeout=30, check=True,
                                     env={"PATH": f"{lane.bin}:/usr/bin:/bin", "HOME": str(lane.hf), "CONFIG_DIR": str(lane.hf)})

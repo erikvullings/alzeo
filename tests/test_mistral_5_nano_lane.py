@@ -145,7 +145,7 @@ echo ExecStart=qwen38-mistral-5-nano''')
     def test_refuse_an_active_ocr_lane_before_warmup_or_inference(self):
         unit = self.unit.read_text()
         start = unit.split("ExecStart=/bin/bash -c '", 1)[1]
-        head = start.split("/usr/bin/python3 -IB ", 1)[0].replace("\\\n", " ").replace("$$", "$")
+        head = start.split('files="$$(', 1)[0].replace("\\\n", " ").replace("$$", "$")
         self.assertIn("Before=qwen38-ocr.service", unit.split("[Service]")[0])
         self.assertIn("RestartPreventExitStatus=78", unit)
         self.assertIn("docker run --pull=never ", start)
@@ -205,7 +205,9 @@ esac''')
         self.assertIn("nano-warmup.py", unit)
         self.assertIn("--middleware vllm_engine_auth.RequireKey", unit)
         self.assertIn("--allowed-media-domains media.invalid", unit)
-        self.assertIn("target=/checkpoint,readonly", unit)
+        self.assertIn("nano-preflight.sh --mounts", unit)
+        self.assertIn('"$${mounts[@]}"', unit)
+        self.assertNotIn("target=/checkpoint,readonly", unit)
         self.assertIn("--max-model-len 1048576", unit)
         self.assertIn("--max-num-seqs 32", unit)
         self.assertIn("--override-generation-config.min_p=0.005", unit)
@@ -225,6 +227,15 @@ esac''')
                           ("nano-claude-local.py", "clients/claude-local.py"),
                           ("vllm-auth/vllm_engine_auth.py", "servers/vllm_engine_auth.py")):
             self.assertEqual((self.config / dest).read_bytes(), (REPO / src).read_bytes())
+
+    def test_nano_normalizes_the_mount_without_resolving_symlinks(self):
+        root = self.home / "pinned"
+        root.symlink_to(self.home)
+        self.env["MISTRAL_5_NANO_HF_CACHE"] = f"{self.home}//pinned///"
+        self.render()
+        text = self.unit.read_text()
+        self.assertIn(f"Environment=HF_HOME={root}\n", text)
+        self.assertIn(f"--mounts {root} ", text)
 
     def test_snapshot_estimate_and_offline_verification(self):
         cache = self.home / "pinned"
@@ -250,12 +261,58 @@ esac''')
         log = self.invoke(INSTALL, "--fetch")
         self.assertIn("checkpoint already cached", self.output)
         self.assertEqual(log.count("--sha256 "), 8)
+        # A Spark can share blobs between repositories, or use absolute file
+        # symlinks. The download check and inference must see the same files.
+        shared = cache / "hub/blobs/12/1234"
+        shared.parent.mkdir(parents=True)
+        (blobs / "params.json").rename(shared)
+        (blobs / "params.json").symlink_to("../../blobs/12/1234")
+        (snapshot / "params.json").unlink()
+        (snapshot / "params.json").symlink_to("../../blobs/params.json")
+        log = self.invoke(INSTALL, "--fetch")
+        self.assertIn("--network none", log)
+        self.assertIn("--pull=never", log)
+        self.assertIn("--cached-only", log)
+        self.assertIn("--init", log)
+        self.assertNotIn(f"{cache}:/hf", log)
+        self.assertEqual(log.count("--mount=type=bind"), 8)
+        out = subprocess.run(["bash", "servers/nano-preflight.sh", "--mounts", str(cache), revision, "/checkpoint"],
+                             env=self.env, cwd=self.repo, text=True, capture_output=True, check=True, timeout=5)
+        mounts = out.stdout.split()
+        self.assertEqual(len(mounts), 8)
+        for name in files:
+            source = (snapshot / name).resolve(strict=True)
+            self.assertIn(f"--mount=type=bind,source={source},target=/checkpoint/snapshots/{revision}/{name},readonly",
+                          mounts)
+            self.assertIn(f"--mount=type=bind,source={source},target=/hf/hub/{repo.name}/snapshots/{revision}/{name},readonly", log)
+        self.assertNotIn("unrelated", out.stdout)
+        with shared.open("r+b") as f:
+            f.truncate(3907)
+        out = subprocess.run(["bash", "servers/nano-preflight.sh", "--mounts", str(cache), revision, "/checkpoint"],
+                             env=self.env, cwd=self.repo, text=True, capture_output=True, timeout=5)
+        self.assertEqual(out.returncode, 78)
+        self.assertIn("params.json", out.stderr)
+        self.invoke(INSTALL, "--fetch", ok=False)
+        self.assertIn("params.json", self.output)
+        self.assertEqual(shared.stat().st_size, 3907)
+        with shared.open("r+b") as f:
+            f.truncate(3908)
+        # A valid-looking file outside the two blob roots must not be bound.
+        outside = self.home / "outside"
+        shared.rename(outside)
+        shared.symlink_to(outside)
+        log = self.invoke(INSTALL, "--fetch", ok=False)
+        self.assertNotIn("docker run", log)
+        shared.unlink()
+        outside.rename(shared)
         (blobs / "consolidated-00004-of-00004.safetensors").unlink()
         self.invoke(INSTALL, "--fetch")
         self.assertIn("checkpoint about 4 GB to download", self.output)
         (blobs / "consolidated-00002-of-00004.safetensors").write_bytes(b"partial")
-        self.invoke(INSTALL, "--fetch")
+        log = self.invoke(INSTALL, "--fetch", ok=False)
         self.assertIn("checkpoint about 24 GB to download", self.output)
+        self.assertIn("damaged Nano snapshot", self.output)
+        self.assertNotIn("docker run", log)
 
     def test_windows_and_memory_are_independent_and_survive_rendering(self):
         for key, tokens, compact in (("128k", 131072, "0.615"), ("256k", 262144, "0.62"),

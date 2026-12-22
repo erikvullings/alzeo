@@ -144,6 +144,12 @@ class OfflineFirst(unittest.TestCase):
         self.assertEqual(out.splitlines()[-1], str(b.snap), "the snapshot's path, last")
         self.assertNotIn("fetching", out)
 
+    def test_read_only_view_does_not_fall_back_to_download(self):
+        rc, _, err, calls = Box(SHARDS[:1], INDEX, online_files=SHARDS).run("--cached-only")
+        self.assertNotEqual(rc, 0)
+        self.assertEqual([c["local"] for c in calls], [True])
+        self.assertIn("fresh cache", err)
+
     def test_a_snapshot_missing_a_shard_is_fetched(self):
         rc, out, err, calls = Box(SHARDS[:1], INDEX, online_files=SHARDS).run("--offline-first")
         self.assertEqual(rc, 0, err)
@@ -288,6 +294,7 @@ os.fstat = mutate
         rc, out, err, _ = self.b.run("--offline-first", "--sha256", "model.safetensors=" + "0" * 64)
         self.assertNotEqual(rc, 0)
         self.assertIn(f"model.safetensors: sha256 {self.good}, the pin says {'0' * 64}: refused", err)
+        self.assertIn("fresh cache", err)
         self.assertNotIn(str(self.b.snap), out, "a refused file gives no snapshot to serve")
 
     def test_a_pin_on_a_file_the_revision_does_not_hold_is_refused(self):

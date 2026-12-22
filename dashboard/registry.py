@@ -199,6 +199,11 @@ def nano_snapshot(root):
         shards = {f"consolidated-{i:05d}-of-00004.safetensors" for i in range(1, 5)}
         actual = set(json.loads(index.read_text())["weight_map"].values())
         files = shards | {"params.json", "tekken.json", "LICENSE.md"}
+        if root.name == "8b1fcd46eae2d962c3ccdab0d1dc929990ac2a07":
+            sizes = (3010, 19998636842, 19978548978, 19998712196, 3314684526,
+                     5169469, 3908, 33528416)
+            if [f.stat().st_size for f in sorted([root / n for n in files] + [index])] != list(sizes):
+                return False
         return actual == shards and all((root / name).is_file() and (root / name).stat().st_size for name in files)
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
         return False
