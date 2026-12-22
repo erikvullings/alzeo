@@ -5,8 +5,8 @@
 Mistral 5 Nano takes text and images, calls tools and serves up to 32 requests at a time.
 Open **Now** or **Lanes**, choose **Mistral 5 Nano**, then pick a window per request and a
 memory budget for all requests together. Changing the budget lets you leave room for other
-applications without shortening every conversation. Reloading clears the prefix cache.
-[Load Nano](docs/mistral-5-nano-lane.md) · [Check the measurements](docs/mistral-5-nano-evidence.md)
+applications while keeping a long window per conversation. Reloading clears the prefix cache.
+[Load Nano](https://github.com/hasso5703/alzeo/blob/v1.70.0/docs/mistral-5-nano-lane.md) · [Check the measurements](https://github.com/hasso5703/alzeo/blob/v1.70.0/docs/mistral-5-nano-evidence.md)
 
 - A normal update on a 128 GB box adds the lane. The first Load builds the runtime and checks
   eight checkpoint files. Allow 99 GB for a fresh build and download. The cockpit accounts
@@ -22,15 +22,18 @@ applications without shortening every conversation. Reloading clears the prefix 
   changes ship as a pinned binary package. The model comes separately from Mistral AI,
   with the original MXFP4 weights. The cockpit identifies the package separately from the
   vLLM version reported by the API.
-- On the reference GB10, stock and Alzeo reached 29.49 and 60.68 tok/s on the six-task
-  single-stream test at temperature 1. Across 36 tasks with up to 32 running, the best
-  totals were 223.93 and 325.58 tok/s. The [offline checker](bench/check-nano-speed.py)
+- On one ASUS Ascent GX10 with a 2,000 MHz GPU ceiling, stock and Alzeo reached
+  29.49 and 60.68 tok/s at temperature 1 (median of three six-task averages,
+  one stream). A second start gave 29.35 and 58.95. Across 36 tasks with up to 32
+  running, the best median totals were 223.93 and 325.58 tok/s.
+  The [offline checker](https://github.com/hasso5703/alzeo/blob/v1.70.0/bench/check-nano-speed.py)
   recalculates the rankings, including a column for the selected package.
-- With [exactly 32 requests](docs/mistral-5-nano-evidence.md#exactly-32-requests-at-a-time)
+- With [exactly 32 requests](https://github.com/hasso5703/alzeo/blob/v1.70.0/docs/mistral-5-nano-evidence.md#exactly-32-requests-at-a-time)
   and no refills, the two selected engines delivered 254.31 and 325.49 tok/s in total.
+  Median decode per stream was 9.650 and 12.915 tok/s.
   The first content arrived after a median 8.27 seconds on stock and 5.12 on Alzeo.
   Both retrieved all five requested codes from 1,047,552 tokens of input.
-- The [first numerical study](docs/mistral-5-nano-evidence.md#initial-study-21-december-2026)
+- The [first numerical study](https://github.com/hasso5703/alzeo/blob/v1.70.0/docs/mistral-5-nano-evidence.md#initial-study-21-december-2026)
   missed both KL bounds. A follow-up passed all ten checks on fresh excerpts and all ten
   with the first study included. The measurements do not establish identical outputs.
 
