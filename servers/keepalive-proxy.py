@@ -3292,11 +3292,17 @@ def warmup_hold(est, pool):
     return pool is None and est > (PROMPT_CEILING_TOKENS or 262144)
 
 
+def _nano_completion(path):
+    return (path.partition("?")[0] == "/v1/completions" and _SERVED["engine"] == "vllm"
+            and "mistral-5-nano" in _SERVED["names"])
+
+
 def tokenize_count(body, path):
     """Exact prompt length from the engine's own count: /v1/messages/count_tokens for
     the Anthropic dialect (see _anthropic_for_count), /tokenize for the others (chat
     template applied to messages and tools; on llama.cpp, its own chat count route, or
     its /tokenize's content for a prompt), media priced from their headers on both.
+    Pre-tokenized Nano completions already carry the exact sequence of IDs.
     None when nothing exact is possible for THIS body (malformed, unknown shape,
     rejected by the engine with a 4xx): the caller then judges it by its size
     (NOCOUNT_CHARS_PER_TOKEN). Raises
@@ -3352,6 +3358,16 @@ def tokenize_count(body, path):
         return None
     if COUNT_BODY_MAX_BYTES > 0 and len(payload) > COUNT_BODY_MAX_BYTES:
         raise TooLongToCount(len(payload))
+    # Nano's completion renderer consumes a flat ID list verbatim. /tokenize
+    # accepts text only. Estimating from JSON bytes can overcount by 2x on
+    # Compact, even for an input that fits both the pool and the window.
+    prompt = j.get("prompt")
+    if (_nano_completion(path) and j.get("model") == "mistral-5-nano"
+            and isinstance(prompt, list) and prompt
+            and not any(k in j for k in ("messages", "suffix", "prompt_embeds", "truncate_prompt_tokens",
+                                         "image_data", "video_data", "audio_data", "mm_payload", "session_id"))
+            and all(type(token) is int and token >= 0 for token in prompt)):
+        return len(prompt)
     try:
         r = urllib.request.Request(UPSTREAM + route, data=payload,
                                    headers={"Authorization": f"Bearer {key}",
@@ -10987,7 +11003,9 @@ class H(BaseHTTPRequestHandler):
                     reason = (f"about ~{int(guess)} tokens by size (a shape the engine's tokenizer "
                               f"cannot count, so the size decides)") if guess > limit else None
                 elif count > limit:
-                    reason = f"{count} prompt tokens (counted by the engine)"
+                    reason = f"{count} prompt tokens"
+                    if not _nano_completion(self.path):
+                        reason += " (counted by the engine)"
                 else:
                     reason = None
                     log(f"{self._peer} oversize check: {count} tokens fit ({limit} usable of pool {pool})")

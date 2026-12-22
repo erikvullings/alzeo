@@ -1,10 +1,11 @@
-"""Translate only the reasoning switches supported by Nano's tokenizer."""
+"""Nano reasoning settings and exact prompt lengths at the proxy."""
 
 import json
 import os
 import sys
 import unittest
 from pathlib import Path
+from unittest.mock import Mock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from test_proxy_vllm_lane import _keep_env, load_proxy  # noqa: E402
@@ -30,6 +31,69 @@ class NanoEffort(unittest.TestCase):
         if level is None:
             self.assertIs(data, out)
         return json.loads(out)
+
+    def test_completion_ids_are_already_counted(self):
+        p = self.proxy
+        url = "/v1/completions?stream=true"
+        ids = [0, 9969, 30046, 1046]
+        data = json.dumps({"model": NAME, "prompt": ids, "add_special_tokens": False}).encode()
+        with patch.object(p, "_api_key", return_value="unused"), patch.object(p.urllib.request, "urlopen") as send:
+            self.assertEqual(p.tokenize_count(data, url), len(ids))
+            body = json.dumps({"model": NAME, "prompt": ids * 131068, "max_tokens": 16}).encode()
+            self.assertEqual(p.tokenize_count(body, "/v1/completions"), 524272)
+            with patch.object(p, "COUNT_BODY_MAX_BYTES", 12), self.assertRaises(p.TooLongToCount):
+                p.tokenize_count(data, url)
+            send.assert_not_called()
+
+    def test_completion_ids_still_enforce_the_pool_limit(self):
+        p = self.proxy
+        handler = Mock(path="/v1/completions", _pair_alt=None, _peer="test")
+        handler._floor_refused.return_value = False
+        # Stop exactly after the size guard. No generation leaves the test.
+        handler._stopped_now.return_value = True
+        pool = 20000
+        with patch.object(p, "pool_tokens", return_value=pool), patch.object(p, "floor_refusal", return_value=None), \
+                patch.object(p, "_api_key", return_value="unused"), patch.object(p, "log"), \
+                patch.object(p, "lane_ceiling", return_value=0), patch.object(p.urllib.request, "urlopen") as send:
+            limit = p.prompt_limit(pool)
+            for n in (limit, limit + 1):
+                body = json.dumps({"model": NAME, "prompt": [30046] * n}).encode()
+                self.assertGreater(p.nomination_estimate(len(body), pool), limit)
+                p.H._forward(handler, body, False)
+                if n == limit:
+                    handler._answer.assert_not_called()
+                    handler._stopped_now.assert_called_once()
+            send.assert_not_called()
+            handler._answer.assert_called_once()
+            code, _, data = handler._answer.call_args.args
+            error = json.loads(data)["error"]
+            self.assertEqual((code, error["code"]), (400, "context_length_exceeded"))
+            self.assertIn(f"{limit + 1} prompt tokens", error["message"])
+            self.assertNotIn("counted by the engine", error["message"])
+
+    def test_other_prompts_still_use_tokenizer(self):
+        p = self.proxy
+        url = "/v1/completions"
+        with patch.object(p, "_api_key", return_value="unused"), patch.object(p.urllib.request, "urlopen") as send:
+            send.return_value.read.return_value = b'{"count": 61}'
+
+            def upstream(path=url, **args):
+                doc = {"model": NAME, "prompt": [0, 1], **args}
+                self.assertEqual(p.tokenize_count(json.dumps(doc).encode(), path), 61)
+                send.assert_called_once()
+                send.reset_mock()
+
+            for value in ([], "", "text", [True], [-1], [1.5], [2, "text"], [[1], [2]]):
+                upstream(prompt=value)
+            for key in ("messages", "suffix", "image_data", "video_data", "audio_data",
+                        "prompt_embeds", "truncate_prompt_tokens", "mm_payload", "session_id"):
+                upstream(**{key: [] if key == "messages" else 1})
+            upstream(CHAT)
+            upstream(model="another-model")
+            p._SERVED.update(names=("another-model",))
+            upstream()
+            p._SERVED.update(names=(NAME,), engine="sglang")
+            upstream()
 
     def test_chat_and_counts(self):
         levels = {"none": "low", "minimal": "low", "low": "low", "medium": "high",
