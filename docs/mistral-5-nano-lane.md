@@ -223,7 +223,7 @@ Remote image downloads are restricted.
 
 The original Alzeo components in the binary package are MIT licensed. Third-party notices
 and terms travel with the package. Please credit Alzeo if you use it in your work.
-The weights have their own [Mistral 5 Ecosystem Open-Weight License](https://huggingface.co/mistralai/NemoChonk-Nano-95B-A7B-Preview/blob/main/LICENSE.md).
+The weights have their own [Mistral 5 Ecosystem Open-Weight License](https://huggingface.co/mistralai/NemoChonk-Nano-95B-A7B-Preview/blob/8b1fcd46eae2d962c3ccdab0d1dc929990ac2a07/LICENSE.md).
 Read sections 2 and 3 before offering a model service or deploying at an organization above the
 license's group revenue threshold.
 
