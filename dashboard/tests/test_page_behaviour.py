@@ -3279,6 +3279,30 @@ class TheNewLaneOpensBothViews(unittest.TestCase):
             self.assertNotIn("4,960,518", r[case]["text"], case)
         self.assertEqual(r["missing"]["choices"], ["Compact · 66.0%", "Balanced · 74.0%", "Maximum · 82.0%"])
 
+    def test_nano_load_counts_speech_alongside_embeddings_without_stopping_either(self):
+        r = run(self, r"""
+        const unit = MISTRAL_5_NANO_UNIT, target = 'mistral-5-nano';
+        const start = {name:'unit',params:{unit,verb:'start'}};
+        const stop = u => ({name:'unit',params:{unit:u,verb:'stop'}});
+        const warn = (...actions) => roomWarns(unit, target, actions).join(' ');
+        feed({config: CONFIG, units: UNITS, lifecycle: life({[EMBED_UNIT]:eng('ready'),[OCR_UNIT]:eng('ready')})});
+        F.speech = {installed:true,active:'active'};
+        const both = warn(stop(OCR_UNIT),start), speech = warn(stop(OCR_UNIT),stop(EMBED_UNIT),start);
+        const none = warn(stop(OCR_UNIT),stop(EMBED_UNIT),stop(SPEECH_UNIT),start);
+        const quiet = warn(stop(OCR_UNIT)), conflict = warn(start);
+        F.speech = {installed:true,active:'inactive'};
+        report({both,speech,none,quiet,conflict,idle:warn(stop(OCR_UNIT),stop(EMBED_UNIT),start),
+                embedding:LANE_NAME[EMBED_UNIT],ocr:LANE_NAME[OCR_UNIT]});
+        """)
+        self.assertIn(f'Stop {r["ocr"]} before starting Nano', r["conflict"])
+        self.assertIn("Speech", r["both"])
+        self.assertIn(r["embedding"], r["both"])
+        self.assertNotIn(r["ocr"], r["both"])
+        self.assertIn("Speech", r["speech"])
+        self.assertNotIn(r["embedding"], r["speech"])
+        self.assertIn("shared memory", r["speech"])
+        self.assertEqual((r["none"], r["idle"], r["quiet"]), ("", "", ""))
+
     def test_nano_load_respects_opencode_opt_out(self):
         r = run(self, r"""
         const unit = MISTRAL_5_NANO_UNIT, target = 'mistral-5-nano';

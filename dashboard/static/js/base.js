@@ -1560,7 +1560,7 @@ function laneJourneySteps(target, nano = null){
           : `${LANE_NAME[unit]} leaves the box as little as ${LEAVES_LITTLE_GIB(unit, target, b)} GiB, and this lane holds ${BESIDE_HOLDS_GIB[b]}: start it again once another lane serves.`});
   // the speech lane, on the CPU, is no lane of the units collector: a lane its launcher refuses to run beside stops it first,
   // as it stops the lanes beside every lane (found in review, 2026-12-17: it kept its host memory beside the DeepSeek lane)
-  if (at >= 0 && SPEECH_REFUSED.has(unit) && F.speech && F.speech.installed && ['active', 'activating', 'reloading'].includes(F.speech.active))
+  if (at >= 0 && SPEECH_REFUSED.has(unit) && speechRunning())
     steps.splice(at, 0, {name: 'unit', params: {verb: 'stop', unit: SPEECH_UNIT}, title: 'Stop Speech',
       desc: `${LANE_NAME[unit]} takes the box alone, ${ALONE.get(unit)}: the speech lane stops first, and a transcription or a `
         + 'sentence being made is lost. Start it again once another lane serves.'});
@@ -1611,6 +1611,7 @@ const ALONE = new Map([[QWEN4_35B_UNIT, 'its KV cache holding its whole window']
 // Of those, the lanes the speech lane's launcher refuses to start beside, or while one is the boot lane (its exit 78): the
 // DeepSeek lane's alone. Its Load stops the speech lane first, and the speech card says why it offers no Start.
 const SPEECH_REFUSED = new Set([DEEPSEEK_V41_UNIT]);
+const speechRunning = () => F.speech && F.speech.installed && ['active', 'activating', 'reloading'].includes(F.speech.active);
 const besideUp = u => { const e = engines()[u]; return !!e && !UNIT_DOWN.has(e.state); };
 // The lane the OvisOCR3 lane's Load stopped for want of room, as this browser remembers it: the two did not fit,
 // and that lane's Load stops the OCR lane first. A lane stopped because it leaves the box too little needs no
@@ -1654,8 +1655,18 @@ function roomWarns(unit, target, steps){
         + 'Stop the lane that serves first, or load one that leaves the box more.');
     return out;
   }
-  const up = [...BESIDE_UNITS].filter(u => besideUp(u) && !steps.some(s => s.name === 'unit' && s.params.unit === u && s.params.verb === 'stop'));
-  if (!up.length || !does(['start', 'restart'])) return [];
+  if (!does(['start', 'restart'])) return [];
+  const stopping = u => steps.some(s => s.name === 'unit' && s.params.unit === u && s.params.verb === 'stop');
+  const up = [...BESIDE_UNITS].filter(u => besideUp(u) && !stopping(u));
+  if (unit === MISTRAL_5_NANO_UNIT){
+    // Speech has its own collector. The OCR conflict has a separate Stop step.
+    if (up.includes(OCR_UNIT)) return [`Stop ${LANE_NAME[OCR_UNIT]} before starting Nano.`];
+    const cpu = up.map(u => LANE_NAME[u]);
+    if (speechRunning() && !stopping(SPEECH_UNIT)) cpu.push('Speech');
+    if (!cpu.length) return [];
+    return [`${cpu.join(' and ')} ${cpu.length > 1 ? 'stay' : 'stays'} active. To free more shared memory for Nano, stop ${cpu.length > 1 ? 'them' : 'it'} before loading.`];
+  }
+  if (!up.length) return [];
   const many = up.length > 1, little = LEAVES_LITTLE_GIB(unit, target);
   return [`${up.map(u => LANE_NAME[u]).join(' and ')} run${many ? '' : 's'} beside every lane and keep${many ? '' : 's'} ${many ? 'their' : 'its'} memory: a lane loaded now gets a smaller KV cache, or leaves the box less. `
     + (little ? `This one leaves the box as little as ${little} GiB by itself: stop ${many ? 'them' : 'it'} first.` : `Stop ${many ? 'them' : 'it'} first to give it everything.`)];

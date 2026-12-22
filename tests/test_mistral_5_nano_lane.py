@@ -90,6 +90,25 @@ class NanoBox(unittest.TestCase):
         self.assertNotIn("sudo ", log)
         self.assertNotIn("docker run", log)
 
+    def test_load_distinguishes_the_gpu_conflict_from_cpu_memory_advice(self):
+        self.fake("sudo", '''echo "sudo $*" >>"$LOG"
+[ "$*" = "systemctl daemon-reload" ]''')
+        self.fake("systemctl", '''echo "systemctl $*" >>"$LOG"
+case "$*" in
+  "is-active --quiet qwen38-"*) case "$3" in
+      qwen38-ocr.service|qwen38-speech.service|qwen38-embed.service|qwen38-clipstral.service) exit 0 ;;
+  esac ;;
+esac
+exit 1''')
+        (self.config / "opencode.off").touch()
+        log = self.invoke("switch-model.sh", "mistral-5-nano", "--nano-load", "1m", "dedicated")
+        self.assertIn("Stop OCR before starting Nano", self.output)
+        self.assertIn("sudo systemctl stop qwen38-ocr.service", self.output)
+        for service in ("speech", "embed", "clipstral"):
+            self.assertIn(f"qwen38-{service}.service runs on the CPU and uses shared memory", self.output)
+        self.assertNotIn("Stop the extra service first", self.output)
+        self.assertNotRegex(log, r"sudo systemctl (?:enable|disable|start|stop) ")
+
     def test_assemble_only_sends_the_recipe_on_stdin(self):
         self.env["IMAGE_PRESENT"] = "no"
         log = self.invoke(INSTALL, "--prepare")
