@@ -1435,7 +1435,7 @@ function besideJourneySteps(unit){
       desc: `It answers again in about ${READY_DEFAULT[unit]} s; ${BESIDE_WORK[unit]} then is cut, and the lane that serves is not touched.`});
   else if (!up){
     if (turn)
-      steps.push({name: 'unit', params: {verb: 'stop', unit: s[0]}, title: `Stop ${LANE_NAME[s[0]]}`, turn: !little,
+      steps.push({name: 'unit', params: {verb: 'stop', unit: s[0]}, title: `Stop ${LANE_NAME[s[0]]}`, turn: !little || F.units[s[0]]?.enabled !== 'enabled',
         desc: (little ? `${LANE_NAME[s[0]]} leaves the box as little as ${little} GiB`
                       : `The box has ${(Math.floor(avail / GIB * 10) / 10).toFixed(1)} GiB of memory available`)
           + `, and ${LANE_NAME[unit]} starts with ${room} GiB at least: ${LANE_NAME[s[0]]} stops first, the requests its clients `
@@ -1614,8 +1614,8 @@ const SPEECH_REFUSED = new Set([DEEPSEEK_V41_UNIT]);
 const speechRunning = () => F.speech && F.speech.installed && ['active', 'activating', 'reloading'].includes(F.speech.active);
 const besideUp = u => { const e = engines()[u]; return !!e && !UNIT_DOWN.has(e.state); };
 // The lane the OvisOCR3 lane's Load stopped for want of room, as this browser remembers it: the two did not fit,
-// and that lane's Load stops the OCR lane first. A lane stopped because it leaves the box too little needs no
-// memory: its own Load stops the OCR lane for that, or sizes itself by what is left (the flash lane). Another browser does not
+// and that lane's Load stops the OCR lane first. Remember a temporary lane even
+// if it always conflicts with OCR. Only a boot lane can fall back to the boot choice. Another browser does not
 // know it, and its Load of that lane warns that the OCR lane keeps its memory instead (roomWarns). Forgotten once that lane
 // serves again, and set anew at each start of the OCR lane.
 const OCR_TURN_KEY = 'cockpit.ocr.turn';
