@@ -6196,6 +6196,12 @@ except Exception as e:
     if [ "$PROVE_OCR" -eq 1 ]; then
       if "$REPO_DIR/lanes/install-ocr.sh"; then OCR_STATE=proved; else OCR_STATE=unproved; fi
     fi
+    # A Nano proof asks the engine for a reply. Check OCR before stopping
+    # the current generation lane, even when OCR was installed separately.
+    if [ "$PROVE_MISTRAL_5_NANO" -eq 1 ] && ! bash "$REPO_DIR/servers/nano-preflight.sh" --ocr-only; then
+      PROVE_MISTRAL_5_NANO=0
+      MISTRAL_5_NANO_STATE=unproved
+    fi
     if [ $((PROVE_SECOND + PROVE_IMAGE + PROVE_VIDEO + PROVE_KOLIBRI + PROVE_NEMOTRON + PROVE_NEMOTRON_SUPER + PROVE_FLASH_LOCAL + PROVE_ORNITH_122B + PROVE_FLASH_UNSLOTH + PROVE_IMAGE_H3 + PROVE_TRANSCRIBE + PROVE_LFM25 + PROVE_LFM3 + PROVE_INKLING + PROVE_QWEN4_35B + PROVE_QWEN4_35B_FP8 + PROVE_CYBER_FROST_35B + PROVE_DEEPSEEK_V41 + PROVE_MISTRAL_5_NANO)) -gt 0 ]; then
       step "Proving the new lanes serve: the ${LANE/27b/27B} lane stops meanwhile, then comes back"
       : > "$CONFIG_DIR/install-starts"

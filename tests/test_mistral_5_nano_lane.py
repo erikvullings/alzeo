@@ -127,25 +127,62 @@ exit 1''')
             self.invoke(INSTALL, "--stage", str(self.unit), ok=False)
             self.assertEqual(self.unit.read_bytes(), before)
 
+    def test_skip_nano_proof_before_stopping_generation_for_an_active_ocr(self):
+        text = (REPO / "install.sh").read_text()
+        start = text.index('    if [ "$PROVE_OCR" -eq 1 ]; then')
+        tail = text.index("    if [ $((PROVE_SECOND +", start)
+        self.assertIn('sudo systemctl stop "$UNIT_NAME"', text[tail:tail + 1200])
+        script = ('set -euo pipefail\nPROVE_OCR=0\nPROVE_MISTRAL_5_NANO=1\nMISTRAL_5_NANO_STATE=installed\n'
+                  + text[start:tail] + 'echo "$PROVE_MISTRAL_5_NANO $MISTRAL_5_NANO_STATE"')
+        self.fake("systemctl", '''echo LoadState=loaded
+echo "ActiveState=$STATE"
+echo ExecStart=qwen38-mistral-5-nano''')
+        for state, result in (("active", "0 unproved"), ("activating", "0 unproved"), ("inactive", "1 installed")):
+            got = subprocess.run(["bash", "-c", script], env=dict(self.env, REPO_DIR=str(self.repo), STATE=state),
+                                 text=True, capture_output=True, check=True, timeout=5)
+            self.assertEqual(got.stdout.strip(), result)
+
     def test_refuse_an_active_ocr_lane_before_warmup_or_inference(self):
         unit = self.unit.read_text()
         start = unit.split("ExecStart=/bin/bash -c '", 1)[1]
         head = start.split("/usr/bin/python3 -IB ", 1)[0].replace("\\\n", " ").replace("$$", "$")
-        self.assertIn("qwen38-ocr.service", head)
         self.assertIn("Before=qwen38-ocr.service", unit.split("[Service]")[0])
         self.assertIn("RestartPreventExitStatus=78", unit)
-        fake = ('sleep(){ :; }; systemctl(){ [ "$*" = "show -p ActiveState --value qwen38-ocr.service" ] '
-                '|| exit 1; echo "$FAKE_STATE"; }; ')
+        self.assertIn("docker run --pull=never ", start)
+        self.assertIn(self.build, head)
+        self.invoke(INSTALL, "--switch-stage")
+        check = self.config / "nano-preflight.sh"
+        self.assertEqual(check.read_bytes(), (REPO / "servers/nano-preflight.sh").read_bytes())
+        self.fake("systemctl", '''[ "$1" = show ] || exit 1
+printf 'LoadState=%s\\nActiveState=%s\\nExecStart=%s\\n' "$LOAD" "$STATE" "$EXEC"
+''')
+        self.fake("docker", '''case "$*" in
+  "image inspect "*io.alzeo.nano.build*" qwen38-mistral-5-nano:$SHORT") echo "$LABEL";;
+  *) exit 88 ;;
+esac''')
+        current = (REPO / "systemd/qwen38-ocr.service.template").read_text().split("ExecStart=", 1)[1]
+        current = current.replace("\\\n", " ").split("\n", 1)[0]  # systemctl show returns one line
+        self.assertIn("qwen38-mistral-5-nano", current)
+        older = current.replace("qwen38-mistral-5-nano", "other")
+        env = dict(self.env, LOAD="loaded", STATE="inactive", EXEC=current, SHORT=self.build[:24], LABEL=self.build)
+
+        def run(expected, **settings):
+            got = subprocess.run(["bash", "-c", head + "exit 0"], env={**env, **settings},
+                                 capture_output=True, text=True, check=False, timeout=5)
+            self.assertEqual(got.returncode, 78 if expected else 0, got.stderr)
+            if expected:
+                self.assertIn(expected, got.stderr)
+
         for state in ("active", "activating", "reloading", "deactivating", "", "failed", "inactive"):
-            allowed = state in ("failed", "inactive")
             with self.subTest(state=state):
-                got = subprocess.run(
-                    ["bash", "-c", fake + head + "exit 0"], env={**self.env, "FAKE_STATE": state},
-                    capture_output=True, text=True, check=False,
-                )
-                self.assertEqual(got.returncode, 0 if allowed else 78, got.stderr)
-                if not allowed:
-                    self.assertIn("qwen38-mistral-5-nano.service lacks room", got.stderr)
+                run("" if state in ("failed", "inactive") else UNIT + " lacks room", STATE=state)
+        run("install-ocr.sh --units-only", EXEC=older)
+        run("", LOAD="not-found", EXEC="")
+        run("", LOAD="masked", EXEC="")
+        run("prepare-lane.sh mistral-5-nano", LABEL="")
+        run("prepare-lane.sh mistral-5-nano", LABEL=self.build[:24] + "0" * 40)
+        self.fake("systemctl", "exit 1")
+        run("qwen38-ocr.service")
 
     def test_request_serialization_diagnostics_do_not_repeat_content(self):
         docker = self.unit.read_text().replace("\\\n", " ").split("/usr/bin/docker run ", 1)[1]

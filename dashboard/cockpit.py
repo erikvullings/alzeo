@@ -3743,7 +3743,7 @@ def stale_engines() -> dict:
             continue
         extra = [str(CONFIG_DIR / f) for f in VLLM_LANE_FILES] if unit in VLLM_UNITS else []
         if unit == MISTRAL_5_NANO_UNIT:
-            extra.extend(str(CONFIG_DIR / f) for f in ("nano-warmup.py", "nano-prefix.py", "nano-claude-local.py"))
+            extra.extend(str(CONFIG_DIR / f) for f in ("nano-preflight.sh", "nano-warmup.py", "nano-prefix.py", "nano-claude-local.py"))
         try:
             reason = _owed_reason(unit, ei.running(str(path), str(CONFIG_DIR), hf, [],
                                                    extra=extra, timeout=ENGINE_INPUTS_TIMEOUT_S))

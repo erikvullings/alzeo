@@ -20,11 +20,9 @@ RuntimeDirectoryMode=0700
 ExecStartPre=-/usr/bin/docker rm -f qwen38-mistral-5-nano
 ExecStartPre=/bin/bash __HOME__/.config/qwen38/engine-preflight.sh qwen38-mistral-5-nano.service
 # Warmup uses the loopback interface. It ends with this unit and never holds the proxy at startup.
-ExecStart=/bin/bash -c 'case "$$(systemctl show -p ActiveState --value qwen38-ocr.service 2>/dev/null)" in \
-  inactive|failed) ;; \
-  *) echo "preflight: qwen38-mistral-5-nano.service lacks room: stop qwen38-ocr.service before loading Nano" >&2; sleep 1; exit 78 ;; esac; \
+ExecStart=/bin/bash -c '/bin/bash __HOME__/.config/qwen38/nano-preflight.sh __IMAGE__ __BUILD__ || exit 78; \
   /usr/bin/python3 -IB __HOME__/.config/qwen38/nano-warmup.py __PORT__ & \
-  /usr/bin/docker run --rm --name qwen38-mistral-5-nano --gpus all \
+  /usr/bin/docker run --pull=never --rm --name qwen38-mistral-5-nano --gpus all \
   --memory __MEMORY__g --memory-swap __MEMORY__g --shm-size 16g --network host --ipc=host \
   --ulimit memlock=-1 --ulimit stack=67108864 \
   -e HF_HUB_OFFLINE=1 -e VLLM_NO_USAGE_STATS=1 -e DO_NOT_TRACK=1 \

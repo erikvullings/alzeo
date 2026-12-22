@@ -82,7 +82,7 @@ if [ "$ACTION" = uninstall ]; then
   vlane_uninstall_clients
   vlane_uninstall_runtime qwen38-mistral-5-nano "$MISTRAL_5_NANO_IMAGE" "$MODEL"
   pin_untag mistral-5-nano
-  rm -f "$CONFIG_DIR/nano-warmup.py" "$CONFIG_DIR/nano-prefix.py" "$CONFIG_DIR/nano-claude-local.py"
+  rm -f "$CONFIG_DIR/nano-preflight.sh" "$CONFIG_DIR/nano-warmup.py" "$CONFIG_DIR/nano-prefix.py" "$CONFIG_DIR/nano-claude-local.py"
   exit 0
 fi
 recipe="$HERE/images/nano-gb10/Dockerfile"
@@ -105,7 +105,7 @@ render_unit(){
   [[ $ENGINE_BIND =~ ^[0-9a-fA-F.:]+$ ]] || die "expected a numeric engine address"
   sed -e "s|__USER__|$(id -un)|g" -e "s|__GROUP__|$(id -gn)|g" \
       -e "s|__HOME__|$HOME|g" -e "s|__HF_CACHE__|$HF_CACHE|g" \
-      -e "s|__IMAGE__|$LOCAL_IMAGE|g" -e "s|__REV__|$MODEL_REV|g" \
+      -e "s|__IMAGE__|$LOCAL_IMAGE|g" -e "s|__BUILD__|$build_id|g" -e "s|__REV__|$MODEL_REV|g" \
       -e "s|__GMU__|$MISTRAL_5_NANO_GMU|g" -e "s|__SEQS__|$MISTRAL_5_NANO_SEQS|g" \
       -e "s|__MEMORY__|$MISTRAL_5_NANO_MEMORY|g" -e "s|__MAXLEN__|$MISTRAL_5_NANO_MAXLEN|g" \
       -e "s|__ENGINE_BIND__|$ENGINE_BIND|g" -e "s|__PORT__|$PORT|g" \
@@ -115,7 +115,7 @@ render_unit(){
 install_files(){
   vlane_service_files "$cache"
   local f
-  for f in nano-warmup.py nano-prefix.py; do
+  for f in nano-preflight.sh nano-warmup.py nano-prefix.py; do
     cmp -s "$HERE/servers/$f" "$CONFIG_DIR/$f" || install -m 644 "$HERE/servers/$f" "$CONFIG_DIR/$f"
   done
   cmp -s "$HERE/clients/claude-local.py" "$CONFIG_DIR/nano-claude-local.py" \
@@ -125,7 +125,7 @@ install_service(){
   install_files
   RENDER="$(mktemp)"; trap 'rm -f "$RENDER"' EXIT
   render_unit "$RENDER"
-  vlane_put_unit "$RENDER" "$warm" "$CONFIG_DIR/nano-prefix.py" "$CONFIG_DIR/nano-claude-local.py"
+  vlane_put_unit "$RENDER" "$CONFIG_DIR/nano-preflight.sh" "$warm" "$CONFIG_DIR/nano-prefix.py" "$CONFIG_DIR/nano-claude-local.py"
 }
 
 if [ "$MODE" = switch-stage ]; then
@@ -142,7 +142,7 @@ if [ "$MODE" = stage ]; then
 fi
 step "Checking Mistral 5 Nano on GB10"
 vlane_preflight lanes/engine-preflight.sh lanes/engine-secrets.sh servers/vllm_engine_auth.py \
-  servers/nano-warmup.py servers/nano-prefix.py clients/claude-local.py lanes/ckpt-fetch.py lanes/mistral-5-nano.sha256 images/nano-gb10/Dockerfile
+  servers/nano-preflight.sh servers/nano-warmup.py servers/nano-prefix.py clients/claude-local.py lanes/ckpt-fetch.py lanes/mistral-5-nano.sha256 images/nano-gb10/Dockerfile
 # Byte counts follow the pinned manifest. Do not count blobs belonging to another revision.
 sizes=(3010 19998636842 19978548978 19998712196 3314684526 5169469 3908 33528416)
 pins=(); files=(); expected=()
@@ -181,6 +181,7 @@ vlane_fetch "$MODEL" "$MODEL_REV" "" --allow "${files[*]}" --need-gb "$WEIGHTS_G
 if [ "$MODE" = fetch ]; then exit 0; fi
 install_service
 if [ "$SMOKE" = 0 ]; then exit 0; fi
+bash "$CONFIG_DIR/nano-preflight.sh" "$LOCAL_IMAGE" "$build_id" || die "Nano checks stopped before switching lanes"
 # Options consumed by vlane_prove.
 # shellcheck disable=SC2034
 {

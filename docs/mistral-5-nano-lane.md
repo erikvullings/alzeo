@@ -18,6 +18,12 @@ during a test. OCR needs 16 GiB to start. The cockpit shows which lane it will s
 before you confirm. Let any active requests finish first. For a terminal start,
 stop OCR with `sudo systemctl stop qwen38-ocr` if it is running.
 
+If you updated Nano separately and still have an older OCR service, refresh its
+startup checks with `./lanes/install-ocr.sh --units-only` before loading Nano.
+This leaves the OCR model and image alone. A box without OCR needs no extra step.
+Nano also checks the local engine build before warmup. If its image is missing,
+use **Load** in the cockpit or run `./lanes/prepare-lane.sh mistral-5-nano`.
+
 [Text embeddings](embed-lane.md) and [speech](speech-lane.md) can stay on the
 CPU. On the [1M Maximum test](mistral-5-nano-evidence.md#using-cpu-services-while-nano-reads-a-long-prompt)
 Nano kept 99.83% of its solo cache capacity with both services active.
