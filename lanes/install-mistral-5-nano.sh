@@ -99,6 +99,8 @@ HF_CACHE="$(tr -s / <<< "$HF_CACHE")"
 if [ "$ACTION" = uninstall ]; then
   step "Removing the Mistral 5 Nano lane"
   vlane_uninstall_unit
+  unit_pending_clear "$INSTALLED"
+  rm -f -- "$CONFIG_DIR/$UNIT.switch-stage" "$CONFIG_DIR/nano-client-on-start" "$CONFIG_DIR/.nano-web-restart"
   vlane_uninstall_clients
   vlane_uninstall_runtime qwen38-mistral-5-nano "$MISTRAL_5_NANO_IMAGE" "$MODEL"
   pin_untag mistral-5-nano
@@ -219,7 +221,30 @@ fi
 [[ $(docker image inspect --format '{{index .Config.Labels "io.alzeo.nano.build"}}' "$LOCAL_IMAGE") == "$build_id" ]] \
   || die "unexpected local Nano build, inspect $LOCAL_IMAGE before preparing the lane"
 if [ "$MODE" != fetch ]; then pin_tag mistral-5-nano "$MISTRAL_5_NANO_IMAGE"; fi
+# Only recognizable past builds of this lane. Keep every revision while a
+# move is pending, the unit still names an older build or Library has holds.
+nano_retire_builds(){
+  local old label using tags busy=0
+  [[ ! -e $pending && ! -e $CONFIG_DIR/library-keep && -r $INSTALLED ]] || return 0
+  grep -qFw -- "$LOCAL_IMAGE" "$INSTALLED" || return 0
+  tags="$(docker images --format '{{.Repository}}:{{.Tag}}' qwen38-mistral-5-nano 2>/dev/null)" || return 0
+  while read -r old; do
+    [[ $old =~ ^qwen38-mistral-5-nano:([0-9a-f]{24})$ && $old != "$LOCAL_IMAGE" ]] || continue
+    label="$(docker image inspect --format '{{index .Config.Labels "io.alzeo.nano.build"}}' "$old" 2>/dev/null)" || continue
+    [[ $label =~ ^[0-9a-f]{64}$ && $old == "qwen38-mistral-5-nano:${label:0:24}" ]] || continue
+    using="$(docker ps -aq --filter "ancestor=$old" 2>/dev/null)" || return 0
+    if [[ -n $using ]] || grep -qsFw -- "$old" "$LANES_UNIT_DIR"/qwen38-*.service "$CONFIG_DIR"/pending/qwen38-*.service; then
+      busy=1
+    elif docker rmi "$old" >/dev/null 2>&1; then
+      echo "Retired previous Nano build $old"
+    else
+      busy=1
+    fi
+  done <<< "$tags"
+  if (( ! busy )); then unpin_stale mistral-5-nano "$MISTRAL_5_NANO_IMAGE" || true; fi
+}
 if [ "$MODE" = prepare ]; then
+  nano_retire_builds
   step "Done: the Mistral 5 Nano lane has a local engine image."
   exit 0
 fi
@@ -236,7 +261,7 @@ done
 vlane_fetch "$MODEL" "$MODEL_REV" "" --allow "${files[*]}" --need-gb "$WEIGHTS_GB" "${pins[@]}"
 if [ "$MODE" = fetch ]; then exit 0; fi
 install_service
-if [ "$SMOKE" = 0 ]; then exit 0; fi
+if [ "$SMOKE" = 0 ]; then nano_retire_builds; exit 0; fi
 bash "$CONFIG_DIR/nano-preflight.sh" "$LOCAL_IMAGE" "$build_id" || die "Nano checks stopped before switching lanes"
 # Options consumed by vlane_prove.
 # shellcheck disable=SC2034
@@ -248,4 +273,5 @@ VLANE_REPLY_TOKENS=1024; VLANE_TOOL_TOKENS=4096; VLANE_ASK_S=240
 VLANE_PARSERS="the Mistral parser is"; VLANE_BOOT="the first load includes GPU compilation"; VLANE_WAIT_MIN=60
 }
 vlane_prove
+nano_retire_builds
 step "Done: the Mistral 5 Nano lane passed its reply and tool checks. Select Load in Lanes or run ./switch-model.sh mistral-5-nano."

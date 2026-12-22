@@ -161,6 +161,49 @@ exit 1''')
             self.env["DISK_FREE"] = str(limit)
             self.invoke(INSTALL, mode)
 
+    def test_nano_cleanup_is_limited_to_replaced_builds(self):
+        old = "qwen38-mistral-5-nano:" + "1" * 24
+        pending = self.config / "pending" / UNIT
+        pending.parent.mkdir()
+        self.env["OLD"] = old
+        self.fake("docker", DOCKER.replace('  info*)', r'''  images*--no-trunc*) exit 0 ;;
+  images*) echo "$OLD"; echo "qwen38-mistral-5-nano:mine"; echo "qwen38-mistral-5-nano:$(printf %s "$BUILD" | cut -c1-24)" ;;
+  image\ inspect*io.alzeo.nano.build*"$OLD") printf '%064d' 0 | tr 0 1 ;;
+  ps*) echo "${CONTAINER_ID:-}" ;;
+  rmi*) [ "$2" = "$OLD" ] ;;
+  info*)'''))
+        self.env["CONTAINER_ID"] = "in-use"
+        self.assertNotIn("docker rmi", self.invoke(INSTALL, "--prepare"))
+        self.env.pop("CONTAINER_ID")
+        pending.write_text("ExecStart=docker run " + old + "\n")
+        self.assertNotIn("docker rmi", self.invoke(INSTALL, "--prepare"))
+        pending.unlink()
+        (self.config / "library-keep").write_text(old + "\n")
+        self.assertNotIn("docker rmi", self.invoke(INSTALL, "--prepare"))
+        (self.config / "library-keep").unlink()
+        log = self.invoke(INSTALL, "--prepare")
+        self.assertEqual([x for x in log.splitlines() if x.startswith("docker rmi")], ["docker rmi " + old], log)
+        self.unit.write_text("ExecStart=docker run " + old + "\n")
+        self.assertNotIn("docker rmi", self.invoke(INSTALL, "--prepare"))
+
+    def test_nano_uninstall_clears_its_own_staging_and_keeps_other_units(self):
+        self.unit.unlink()
+        (self.config / "opencode.off").touch()
+        pending = self.config / "pending" / UNIT
+        pending.parent.mkdir()
+        other = pending.parent / "qwen38-sglang.service"
+        other.write_text("keep")
+        ours = [pending, Path(str(pending) + ".base"), Path(str(pending) + ".needs"),
+                self.config / (UNIT + ".switch-stage"), self.config / "nano-client-on-start",
+                self.config / ".nano-web-restart"]
+        for p in ours:
+            p.write_text("leftover")
+        self.fake("docker", DOCKER.replace("  info*)", "  images*|rm*) exit 0 ;;\n  info*)"))
+        for _ in range(2):
+            self.invoke(INSTALL, "--uninstall")
+            self.assertFalse(any(p.exists() for p in ours))
+            self.assertEqual(other.read_text(), "keep")
+
     def test_assemble_only_sends_the_recipe_on_stdin(self):
         self.env["IMAGE_PRESENT"] = "no"
         log = self.invoke(INSTALL, "--prepare")
