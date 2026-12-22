@@ -36,6 +36,11 @@ applications while keeping a long window per conversation. Reloading clears the 
 - The [first numerical study](https://github.com/hasso5703/alzeo/blob/v1.70.0/docs/mistral-5-nano-evidence.md#initial-study-21-december-2026)
   missed both KL bounds. A follow-up passed all ten checks on fresh excerpts and all ten
   with the first study included. The measurements do not establish identical outputs.
+- The [first IFEval run and follow-up](https://github.com/hasso5703/alzeo/blob/v1.70.0/docs/mistral-5-nano-evidence.md#follow-up-on-instruction-following)
+  used the same 541 prompts. The first run missed the three-point margin. The follow-up
+  met its release criteria. Across the two 4,096-token runs, stock scored 90.67% and
+  Alzeo 89.37%. At 16,384 tokens, stock led 506 to 494. That run alone cannot rule out
+  a loss of more than three points.
 
 Updates can restart the cockpit and proxy to pick up changed code. Finish active requests
 before updating. A running model can keep its previous settings until its next Load.

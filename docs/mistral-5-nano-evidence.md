@@ -18,8 +18,11 @@
   With [exactly 32 simultaneous requests](#exactly-32-requests-at-a-time) and no refills,
   the selected configurations reached 254.31 and 325.49 tok/s across the whole machine.
   Median first content arrived in 8.27 and 5.12 seconds, respectively.
-- [Answers](#capability-results-22-december-2026). The candidate met seven of eight
-  criteria. IFEval strict fell from 90.76% to 87.62%. That miss blocks a release.
+- [Answers](#capability-results-22-december-2026). The first run passed seven of eight checks.
+  IFEval strict fell from 90.76% to 87.62%. The [follow-up](#follow-up-on-instruction-following)
+  passed its release criteria on the same prompts with new draws. At 16,384 tokens
+  stock still led 506 to 494 out of 541. The confidence interval at that budget
+  includes losses larger than our three-point margin.
 
 ## How we decide whether to ship
 
@@ -39,7 +42,14 @@ Both use [the same checkpoint and tokenizer](../lanes/mistral-5-nano.sha256).
 **The first study failed on both KL bounds.** The original rule required all ten numerical
 checks and all eight capability checks. After seeing that outcome we defined one
 [replication](#independent-replication-plan) with the same margins. We required it to pass both
-on fresh data and with the original study included. The eight capability checks still apply.
+on fresh data and with the original study included.
+
+**The first capability study missed the IFEval rule.** We then fixed a separate
+[follow-up plan](#follow-up-on-instruction-following) before collecting any new responses.
+It applies the same eight criteria to five comparisons, including the initial run
+in two of them. We also check for excess truncation. No engine settings changed
+between the initial study and its follow-up apart from the stated seeds and output budgets.
+
 Any unresolved target weight change beyond stock, invalid speculation, corruption,
 crash or model-serving safety regression also blocks a release. A failed gate stays in the record. A corrected build
 requires fresh confirmation. The measurements cannot guarantee identical answers on future inputs.
@@ -982,6 +992,43 @@ cutoff flag, completion token count, reasoning token count and empty answer flag
 ```bash
 python3 -I bench/check-nano-instructions.py nano-evidence.json nano-instructions.json --sha256 "$INSTRUCTIONS_SHA256"
 ```
+
+**The follow-up passed all five required comparisons and the cutoff check.**
+The initial study still fails. On the two native 4,096-token runs together, stock
+scored 90.67% and Alzeo 89.37%. The one-sided lower bound on the difference was
+-2.77 points, inside the three-point margin. These are repeated draws on the same
+541 prompts. They cannot establish identical behavior.
+
+**At 16,384 tokens, stock answered 12 more prompts correctly.** The 95% interval
+for Alzeo minus stock runs from -4.25 to -0.37 points. The observed -2.22 passes
+the individual score rule. Its lower one-sided bound of -3.88 falls outside the
+margin, so the data do not establish non-inferiority for this budget on its own.
+Only two Alzeo replies hit the limit. Truncation alone cannot explain this gap.
+
+All differences and bounds below use percentage points. “Overall lower 95%” is
+the one-sided bound on the equally weighted average of all six task sets.
+
+| Run | Stock | Alzeo | Change in points | Two-sided 95% interval | Lower 95% | Cutoffs, stock / Alzeo | Overall lower 95% |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Initial | 491/541 | 474/541 | -3.14 | -5.73 to -0.74 | -5.18 | 20 / 33 | -0.82 |
+| A | 490/541 | 493/541 | +0.55 | -1.85 to +2.96 | -1.48 | 24 / 24 | -0.20 |
+| B | 506/541 | 494/541 | -2.22 | -4.25 to -0.37 | -3.88 | 0 / 2 | -0.63 |
+| B4 | 482/541 | 473/541 | -1.66 | -4.07 to +0.74 | -3.70 | 26 / 24 | -0.57 |
+| Initial + A | 981/1082 | 967/1082 | -1.29 | -2.96 to +0.37 | -2.77 | 44 / 57 | -0.45 |
+| A + B4 | 972/1082 | 966/1082 | -0.55 | -2.22 to +1.11 | -1.94 | 50 / 48 | -0.33 |
+| Initial + A + B4 | 1463/1623 | 1440/1623 | -1.42 | -2.83 to +0.00 | -2.59 | 70 / 81 | -0.46 |
+
+In run B, 24 correct stock answers and 21 correct Alzeo answers finished
+after 4,096 tokens. The one-sided 95% lower bound for the difference in
+cutoff rates across A and B4 was -1.11 percentage points.
+
+| Run | Stock only | Alzeo only | Both passed | Neither passed | Cut before a visible answer, stock / Alzeo |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Initial | 33 | 16 | 458 | 34 | 16 / 23 |
+| A | 22 | 25 | 468 | 26 | 20 / 19 |
+| B | 21 | 9 | 485 | 26 | 0 / 2 |
+
+`nano-instructions.json` SHA-256 `4237ce3fce75a6296a0d4f0d4a1dc1af8c22bbff67b1f4fbacbe1ae95263506c`.
 
 ### Recreate the 2,485 requests
 
