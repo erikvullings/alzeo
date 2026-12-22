@@ -861,6 +861,33 @@ fi''')
                 self.assertFalse((self.config / "opencode.json").exists())
                 self.assertEqual(before, self.unit.read_bytes())
 
+    def test_nano_client_writes_are_required_and_a_failed_agent_refresh_is_retried(self):
+        config = self.config / "opencode.json"
+        config.write_text('{"provider":')
+        self.invoke("switch-model.sh", NAME, "--select", ok=False)
+        self.assertNotIn("Checked managed", self.output)
+        config.write_text(json.dumps({"provider": {"qwen38": {}}, "model":"qwen38/qwen3.8-27b"}))
+        self.fake("systemctl", '''echo "systemctl $*" >>"$LOG"
+[ "$*" = "is-active --quiet opencode-web.service" ]''')
+        self.fake("sudo", '''echo "sudo $*" >>"$LOG"
+[ "$*" = "systemctl restart opencode-web.service" ] || exit 81
+if [ ! -e "$HOME/retried" ]; then touch "$HOME/retried"; exit 82; fi''')
+        # A pi output that cannot be created is also an error.
+        (self.config / "omp").mkdir()
+        (self.config / "pi").write_text("obstruction")
+        self.invoke("switch-model.sh", NAME, "--select", ok=False)
+        self.assertFalse((self.home / "retried").exists())
+        (self.config / "pi").unlink()
+        log = self.invoke("switch-model.sh", NAME, "--select", ok=False)
+        self.assertIn("sudo systemctl restart opencode-web.service", log)
+        self.assertTrue((self.config / ".nano-web-restart").exists())
+        before = config.read_bytes()
+        log = self.invoke("switch-model.sh", NAME, "--select")
+        self.assertEqual(config.read_bytes(), before)
+        self.assertIn("sudo systemctl restart opencode-web.service", log)
+        self.assertFalse((self.config / ".nano-web-restart").exists())
+        self.assertNotIn("sudo systemctl restart", self.invoke("switch-model.sh", NAME, "--select"))
+
     def test_select_leaves_excluded_nano_providers_alone(self):
         (self.config / "opencode.major").write_text("2\n")
         target = self.home / ".config/opencode/opencode.json"

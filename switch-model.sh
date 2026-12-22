@@ -2699,6 +2699,12 @@ if [ "$CHOICE" = "mistral-5-nano" ]; then
     echo "OpenCode integration is off on this box. The default stays unchanged."
   else
     nano_clients_sum(){ { cat "$CONFIG_DIR/opencode.json" "$HOME/.config/opencode/opencode.json" "$HOME/.config/opencode/opencode.jsonc" 2>/dev/null || true; } | sha256sum; }
+    NANO_RETRY="$CONFIG_DIR/.nano-web-restart"
+    NANO_PENDING=0
+    [ ! -f "$NANO_RETRY" ] || NANO_PENDING=1
+    # Keep a retry visible even if a partial write leaves no byte changes
+    # for the next invocation to detect.
+    (umask 077; touch "$NANO_RETRY")
     NANO_SUM="$(nano_clients_sum)"
     NANO_GEN="$REPO_DIR/clients/oc-mistral-5-nano.py"
     NANO_EDIT="$REPO_DIR/clients/oc-merge-limits.py"
@@ -2719,27 +2725,31 @@ if [ "$CHOICE" = "mistral-5-nano" ]; then
     # When .jsonc stands alone, pass it directly and preserve its comments.
     for OC_JSON in "$CONFIG_DIR/opencode.json" "$OC_USER_CFG"; do
       [ -f "$OC_JSON" ] || continue
-      python3 "$NANO_EDIT" "$OC_JSON" --add-providers "$NANO_SRC" >/dev/null || { [ $? -eq 3 ] || echo "Check the Nano provider in $OC_JSON"; continue; }
+      python3 "$NANO_EDIT" "$OC_JSON" --add-providers "$NANO_SRC" >/dev/null || { [ $? -eq 3 ] || die "Could not update the Nano provider in $OC_JSON"; continue; }
       python3 "$NANO_EDIT" "$OC_JSON" mistral-5-nano mistral-5-nano "$NANO_CONTEXT" "$NANO_OUTPUT" --input "$NANO_INPUT" >/dev/null \
-        || { [ $? -eq 3 ] || echo "Check the Nano limits in $OC_JSON"; }
+        || { [ $? -eq 3 ] || die "Could not update the Nano limits in $OC_JSON"; }
       python3 "$REPO_DIR/clients/oc-point-default.py" "${NANO_NAME_ONLY[@]}" "$OC_JSON" mistral-5-nano mistral-5-nano "$NANO_WINDOW" \
-        || echo "Check the model and label in $OC_JSON"
+        || die "Could not set the Nano model and label in $OC_JSON"
       # Refresh history retention on a window change even with --clients.
       # A 1M history allowance does not fit after switching back to 128K.
       if [ -n "$NANO_KEEP" ]; then
         python3 "$NANO_EDIT" "$OC_JSON" --compaction "$NANO_KEEP" --if-default mistral-5-nano/mistral-5-nano \
-          || echo "Check compaction in $OC_JSON"
+          || die "Could not set Nano compaction in $OC_JSON"
       fi
     done
     rm -f -- "$NANO_SRC"
     trap - EXIT
     if [ -d "$CONFIG_DIR/pi" ] || [ -d "$CONFIG_DIR/omp" ]; then
       python3 "$REPO_DIR/clients/pi-gen.py" --config "$CONFIG_DIR/opencode.json" --out "$CONFIG_DIR" \
-        || echo "Could not regenerate the pi/omp settings. Check clients/pi-gen.py."
+        || die "Could not regenerate the pi/omp settings. Check clients/pi-gen.py."
     fi
-    if [ "$NANO_SUM" != "$(nano_clients_sum)" ] && systemctl is-active --quiet opencode-web.service 2>/dev/null; then
-      sudo systemctl restart opencode-web.service || echo "Restart opencode-web.service to pick up the client settings."
+    if [[ $NANO_PENDING == 1 || $NANO_SUM != "$(nano_clients_sum)" ]]; then
+      if systemctl is-active --quiet opencode-web.service 2>/dev/null \
+          || { [ "$NANO_PENDING" = 1 ] && systemctl is-failed --quiet opencode-web.service 2>/dev/null; }; then
+        sudo systemctl restart opencode-web.service || die "Agent restart failed. Retry the Nano selection to apply its limits."
+      fi
     fi
+    rm -f -- "$NANO_RETRY"
   fi
   if [ "$NANO_SELECT" -eq 1 ]; then
     echo "Checked managed client defaults for Nano. The boot lane and running model are unchanged."

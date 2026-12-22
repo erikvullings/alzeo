@@ -3346,6 +3346,7 @@ def collect_opencode():
         # launcher or limits, or schedule a job to resize its context.
         out.update(follows=None, why="OpenCode integration is off", fit=None)
         return out
+    out["nano_refresh"] = (CONFIG_DIR / ".nano-web-restart").is_file()
     # Match the major switch-model.sh will use, including pre-marker installs.
     out["major_choice"] = opencode_major_choice() or "1"
     if launcher.exists():

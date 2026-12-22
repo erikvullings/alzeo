@@ -1510,6 +1510,9 @@ function laneJourneySteps(target, nano = null){
       && cfg.window === nano.nano_window && cfg.budget === nano.nano_budget && whole && !steps.length
       && !updateOwed(unit) && !(live?.window && requested && live.window !== requested.tokens)
       && !(live?.share && share && live.share !== share);
+    if (same && F.nanoRefresh)
+      return [{name:'switch', params:{target, ...nano}, title:'Retry the Nano client update',
+        desc:'Verifies the checkpoint and reapplies client settings. ' + AGENT_RESTART}];
     if (same && nano.nano_boot === 'keep') return [];
     if (same && nano.nano_boot === 'select' && live?.window === requested?.tokens)
       return [{name:'switch', params:{target, nano_boot:'only'}, title:'Start Nano at boot',
@@ -2558,6 +2561,7 @@ on('machine', d => { F.machine = d; });
 on('gpu', d => { F.gpu = d; });
 on('opencode', d => {
   F.ocEnabled = d.enabled;
+  F.nanoRefresh = d.enabled !== false && !!d.nano_refresh;
   F.ocMajor = d.major_choice;
   F.ocfit = d.enabled === false ? null : d.fit || null;
 });
