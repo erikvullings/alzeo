@@ -3,6 +3,7 @@
 the room on the disk its lane's cache keeps it on (the cache its unit names, and the repository's own disk when it is on
 another): the sheet promised a time with the download left out, and said nothing of a disk too full (2026-11-30).
 """
+import hashlib
 import importlib.util
 import os
 import shutil
@@ -64,6 +65,22 @@ class ThePlan(unittest.TestCase):
         self.assertAlmostEqual(out["free"], st.f_bavail * st.f_frsize, delta=2 ** 30)
         self.assertEqual(asked, [str(self.hf / "hub" / "models--NVIDIA--x")])           # the repository's own disk
         self.assertEqual(self.plan("kolibri", repo="NVIDIA/not-here")[1], [str(self.hf / "hub")])
+
+    def test_load_plans_for_the_pending_nano_disk_until_the_base_changes(self):
+        unit = self.box / "qwen38-mistral-5-nano.service"
+        unit.write_text(f"Environment=HF_HOME={self.box}/old\n")
+        self.addCleanup(unit.unlink)
+        pending = self.box / "waiting"
+        pending.mkdir()
+        self.addCleanup(shutil.rmtree, pending)
+        (pending / unit.name).write_text(f"Environment=HF_HOME={self.box}/new\n")
+        (pending / (unit.name + ".base")).write_text(hashlib.sha256(unit.read_bytes()).hexdigest() + "\n")
+        name = "mistralai/NemoChonk-Nano-95B-A7B-Preview"
+        with mock.patch.object(self.ck, "PENDING_DIR", pending), mock.patch.object(self.ck, "UNIT_DIR", self.box):
+            for expected in ("new", "old"):
+                _, asked = self.plan("mistral-5-nano", "absent", name)
+                self.assertEqual(asked[0], str(self.box / expected / "hub"))
+                unit.write_text(unit.read_text() + "# a later switch\n")
 
     def test_nano_load_counts_only_bytes_in_its_own_cache_at_the_selected_revision(self):
         cache = self.box / "nano"

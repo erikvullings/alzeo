@@ -77,7 +77,16 @@ if [[ $MODE != stage && $MODE != switch-stage ]]; then
 fi
 MODEL="$MISTRAL_5_NANO_REPO"; MODEL_REV="$MISTRAL_5_NANO_REV"
 WEIGHTS_GB="$MISTRAL_5_NANO_GB"
-VLANE_CACHE="${MISTRAL_5_NANO_HF_CACHE:-$(unit_hf_cache "$INSTALLED")}"
+# A deferred install can move only the checkpoint. Read its cache for both
+# fetch and render, but never undo a switch made after the unit was staged.
+source_unit="$INSTALLED"
+pending="$CONFIG_DIR/pending/$UNIT"
+if [[ $ACTION != uninstall && -z ${MISTRAL_5_NANO_HF_CACHE:-} && -f $pending && -f $INSTALLED ]]; then
+  if [[ ! -f $pending.base ]] || { read -r base _ < "$pending.base" && [[ $base == "$(sha256sum "$INSTALLED" | cut -d' ' -f1)" ]]; }; then
+    source_unit="$pending"
+  fi
+fi
+VLANE_CACHE="${MISTRAL_5_NANO_HF_CACHE:-$(unit_hf_cache "$source_unit")}"
 [ -z "$VLANE_CACHE" ] || HF_CACHE="$VLANE_CACHE"
 vlane_engine_env "${MISTRAL_5_NANO_PORT:-}"
 HF_CACHE="$(tr -s / <<< "$HF_CACHE")"

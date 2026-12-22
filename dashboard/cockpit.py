@@ -10150,7 +10150,12 @@ def load_plan(target: str) -> dict:
     (complete, incomplete, absent or unknown), and the room on the disk its lane's cache keeps it on."""
     row = next((t for t in registry_snapshot()["targets"] if t["target"] == target), {})
     try:
-        text = target_unit(target).read_text(errors="replace")
+        source = target_unit(target)
+        if target == "mistral-5-nano":
+            pending = PENDING_DIR / MISTRAL_5_NANO_UNIT
+            if pending.is_file() and not pending_stale(MISTRAL_5_NANO_UNIT):
+                source = pending
+        text = source.read_text(errors="replace")
         caches = rg.cache_dirs(["\n".join(_real_unit_lines(text))])
     except OSError:
         caches = []

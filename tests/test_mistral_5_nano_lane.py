@@ -263,6 +263,25 @@ esac''')
                           ("vllm-auth/vllm_engine_auth.py", "servers/vllm_engine_auth.py")):
             self.assertEqual((self.config / dest).read_bytes(), (REPO / src).read_bytes())
 
+    def test_waiting_cache_is_used_for_verification_and_switch_only_while_current(self):
+        cache_a = self.home / "a"
+        cache_b = self.home / "b"
+        self.env["MISTRAL_5_NANO_HF_CACHE"] = str(cache_a)
+        self.render()
+        pending = self.config / "pending" / UNIT
+        pending.parent.mkdir()
+        pending.write_text(self.unit.read_text().replace(str(cache_a), str(cache_b)))
+        (pending.parent / (UNIT + ".base")).write_text(hashlib.sha256(self.unit.read_bytes()).hexdigest() + "\n")
+        self.env.pop("MISTRAL_5_NANO_HF_CACHE")
+        for expected in (cache_b, cache_a):
+            log = self.invoke(INSTALL, "--fetch")
+            self.assertIn(f"{expected}:/hf", log)
+            self.invoke(INSTALL, "--switch-stage")
+            stage = self.config / (UNIT + ".switch-stage")
+            self.assertIn(f"Environment=HF_HOME={expected}\n", stage.read_text())
+            self.assertTrue(pending.exists())
+            self.unit.write_text(self.unit.read_text() + "# a later switch\n")
+
     def test_nano_normalizes_the_mount_without_resolving_symlinks(self):
         root = self.home / "pinned"
         root.symlink_to(self.home)
