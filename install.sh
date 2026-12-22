@@ -780,7 +780,7 @@ TensorFold as MiaAI-Lab's recipe builds it: 69), the Cyber-Frost 35B FP8 lane (B
 refusals reduced, never a box's default, on TensorFold: 62 beside the Qwen4 35B-A3B FP8 lane, else 70), the DeepSeek V4.1 Flash
 1214 lane (beta: DeepSeek's mixture of experts in Baekpica's hVQ pack, DeepSeek's own Engram tables read from the
 disk, on ds4-dfm-rs, the box its own while it serves, never a box's default: 322), the Mistral 5 Nano lane (text
-and images on the Alzeo GB10 engine, 64 GB of weights), the pplx-embed v1 0.6B lane (Perplexity's
+and images on Alzeo GB10 Engine, 64 GB of weights), the pplx-embed v1 0.6B lane (Perplexity's
 embeddings model, on the CPU beside every lane, in the 27B lane's image: 3 beside it, else 57) and the Mistral Multimodal
 Embed 1B lane (Mistral's embeddings of texts and images, on the CPU beside every lane, in the 27B lane's image: 3 beside
 it, else 57), the OvisOCR3 lane (ATH-MaaS's OvisOCR3, on SGLang, in the 27B
@@ -876,9 +876,9 @@ without a terminal.
   --no-deepseek-v41     leave the DeepSeek V4.1 Flash 1214 lane (ds4-dfm-rs, 322 GB) out of
                         this run, the same way (./lanes/install-deepseek-v41.sh --uninstall)
   --with-deepseek-v41   install it whole now and prove it (in beta; it takes the box alone)
-  --no-mistral-5-nano   leave the Mistral 5 Nano lane (vLLM, 64 GB) out of
+  --no-mistral-5-nano   leave the Mistral 5 Nano lane (Alzeo GB10 Engine, 64 GB) out of
                         this run, the same way (./lanes/install-mistral-5-nano.sh --uninstall)
-  --with-mistral-5-nano install it whole now and prove it (a 128 GB DGX Spark)
+  --with-mistral-5-nano install and test it now (requires a 128 GB DGX Spark)
   --no-embeddings       leave the pplx-embed v1 0.6B lane (PyTorch, 57 GB) out of
                         this run, the same way (./lanes/install-embeddings.sh --uninstall)
   --with-embeddings     install it whole now and prove it
@@ -6116,7 +6116,7 @@ except Exception as e:
       fi
     fi
     if [ "$WANT_MISTRAL_5_NANO" -eq 1 ]; then
-      step "Mistral 5 Nano lane (Alzeo GB10, text and images, up to 32 simultaneous requests, 1,048,576 tokens per request)"
+      step "Mistral 5 Nano with Alzeo GB10 Engine (text and images, up to 32 requests sharing the cache, up to 1,048,576 tokens in one request)"
       MISTRAL_5_NANO_MODE="$(side_mode mistral-5-nano "$WITH_MISTRAL_5_NANO")"
       if side_install mistral-5-nano "$MISTRAL_5_NANO_MODE" "$WITH_MISTRAL_5_NANO"; then MISTRAL_5_NANO_STATE=installed; { [ "$MISTRAL_5_NANO_MODE" = --units-only ] || side_waited mistral-5-nano; } && MISTRAL_5_NANO_STATE=units; else
         MISTRAL_5_NANO_STATE=failed

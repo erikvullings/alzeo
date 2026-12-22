@@ -271,6 +271,27 @@ class NoLaneAtBoot(unittest.TestCase):
                       "command it prints: it starts at boot from then on", u.out)
         self.assertIn("  for now   : sudo systemctl start <its unit> starts a lane that is ready, and leaves the boot as it is", u.out)
 
+    def test_nano_without_opencode_keeps_an_active_lane_and_respects_both_opt_outs(self):
+        # Update passes --no-opencode when opencode=None. Exercise the path from an existing unit
+        # through client refresh and the install record, also when the unit is intentionally left out.
+        nano = "qwen38-mistral-5-nano.service"
+        for leave_out in (False, True):
+            with self.subTest(leave_out=leave_out):
+                extra = ("--no-mistral-5-nano", "--no-cockpit") if leave_out else ()
+                u = Update(units=(SGL, FLASH, FP4, nano), active=(nano,), args=extra, opencode=None)
+                self.beside(u)
+                self.assertEqual((u.lanes("enabled"), u.lanes("active")), ([], [nano]))
+                self.assertNotIn("unbound variable", u.out)
+                self.assertIn("Mistral 5 Nano", u.out)
+                self.assertEqual(json.loads((u.cfg / "installed.json").read_text())["path"], "side-boot")
+                self.assertTrue((u.cfg / "opencode.off").is_file())
+                self.assertFalse((u.cfg / "opencode.json").exists())
+                self.assertFalse((u.home / ".config/opencode/opencode.json").exists())
+                self.assertEqual((u.cfg / "cockpit.off").is_file(), leave_out)
+                self.assertEqual(any(c.startswith("dashboard/install-dashboard.sh ") for c in u.calls), not leave_out)
+                self.assertEqual([c for c in u.calls if c.startswith("install-mistral-5-nano.sh ")],
+                                 [] if leave_out else ["install-mistral-5-nano.sh --units-only"])
+
     def test_no_opencode_runs_to_the_record_with_the_qwen4_unit_here(self):
         """Issue #91 (11/12/2026): with --no-opencode on a box that has the Qwen4 lane's unit, this run died on
         QWEN4_35B_POINT_CHOICE, a variable only step 7's opencode branch set, and installed.json was never written."""

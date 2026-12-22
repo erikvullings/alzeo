@@ -1023,7 +1023,7 @@ const EXPLAIN = {
       : TARGET_UNIT(p.target) === FLASH_UNSLOTH_UNIT ? `fetches what its GGUF files and its draft lack, puts in its unit for them with its chat template, and makes ${LANE_NAME[FLASH_UNSLOTH_UNIT]} opencode's default model, with its compaction`
       : TARGET_UNIT(p.target) === DEEPSEEK_V41_UNIT ? `fetches what its files lack, assembles its model from its parts when it is not there, puts in its unit for them, and makes ${LANE_NAME[DEEPSEEK_V41_UNIT]} opencode's default model, with its compaction, for the 512K window it gives its clients`
       : TARGET_UNIT(p.target) === LFM25_UNIT ? `fetches what its checkpoint and its draft lack, puts in its unit for them, and makes ${LANE_NAME[LFM25_UNIT]} opencode's default model, with its compaction`
-      : TARGET_UNIT(p.target) === MISTRAL_5_NANO_UNIT ? `fetches and verifies the Nano checkpoint and prepares the Alzeo GB10 engine`
+      : TARGET_UNIT(p.target) === MISTRAL_5_NANO_UNIT ? `fetches and verifies the Nano checkpoint and prepares Alzeo GB10 Engine`
       : TARGET_UNIT(p.target) === LFM3_UNIT ? `puts in its unit for this checkpoint, and makes ${LANE_NAME[LFM3_UNIT]} opencode's default model, with its compaction`
       : TARGET_UNIT(p.target) === INKLING_UNIT ? `fetches what its checkpoint lacks, puts in its unit for it, and makes ${LANE_NAME[INKLING_UNIT]} opencode's default model, with its compaction`
       : TARGET_UNIT(p.target) === QWEN4_35B_UNIT ? `fetches what its checkpoint and its draft lack, puts in its unit for them, and makes ${LANE_NAME[QWEN4_35B_UNIT]} opencode's default model, with its compaction`
@@ -1361,7 +1361,7 @@ const LANE_RUNTIME = {flash: 'its SGLang image (about 16 GB to download), its ch
   lfm3: 'vLLM’s own nightly image, about 11.5 GB to download (28 GB on disk), pulled as published',
   inkling: 'SGLang’s own image for it, about 16.4 GB to download (38.6 GB on disk), pulled as its cookbook names it',
   'qwen4-35b': 'SGLang’s own image for Qwen4, about 16.3 GB to download (37.8 GB on disk), pulled as its cookbook names it',
-  'mistral-5-nano': 'the Alzeo GB10 engine, its local runtime and Mistral’s checkpoint. Compilation takes several minutes on first load',
+  'mistral-5-nano': 'Alzeo GB10 Engine, its local runtime and Mistral’s checkpoint. Compilation takes several minutes on first load',
   'qwen4-35b-fp8': 'the TensorFold image this project publishes of MiaAI-Lab’s recipe, pulled by its digest (none before it is published: the Load says so and stops)',
   'cyber-frost-35b': 'the Qwen4 35B-A3B FP8 lane’s TensorFold image, pulled once for the two (none before it is published: the Load says so and stops)',
   'deepseek-v41': 'ds4-dfm-rs’s server image (about 3.7 GB to download, pulled by its digest) and its files (about 318 GB: Baekpica’s pack, its model assembled from its parts, and DeepSeek’s Engram tables), into the lane’s own folder, ~/.local/share/qwen38-deepseek-v41 unless its install chose another',
