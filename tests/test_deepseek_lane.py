@@ -986,6 +986,20 @@ curl(){{
         asked = [(m, json.loads(d)) for m, d in (line.split("\t", 1) for line in (t / "asked").read_text().splitlines())]
         return asked, (t / "ready").read_text().split()
 
+    def test_nano_proves_both_requests_without_template_kwargs(self):
+        # The direct Mistral tokenizer rejects even an empty chat_template_kwargs.
+        installer = (REPO / "lanes/install-mistral-5-nano.sh").read_text()
+        settings = installer[installer.index("VLANE_SERVED="):installer.index("\n}", installer.index("VLANE_SERVED="))]
+        asked, ready = self.prove(settings)
+        self.assertEqual(set(ready), {"http://127.0.0.1:30000/health"})
+        self.assertEqual([(m, b["max_tokens"]) for m, b in asked], [("240", 1024), ("240", 4096)])
+        for _, body in asked:
+            self.assertNotIn("chat_template_kwargs", body)
+            self.assertEqual(body["model"], "mistral-5-nano")
+            self.assertEqual(body["reasoning_effort"], "low")
+            self.assertEqual((body["temperature"], body["top_p"], body["min_p"]), (1, 1, 0.005))
+        self.assertEqual(asked[1][1]["tools"][0]["function"]["name"], "get_weather")
+
     def test_the_lane_proves_itself_with_its_reasoning_asked_and_the_room_for_it(self):
         settings = "\n".join(re.findall(r"^VLANE_[A-Z_]+=.*$", TEXT, re.M))
         asked, ready = self.prove(settings)

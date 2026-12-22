@@ -380,7 +380,7 @@ vlane_fetch(){  # $1 the repo, $2 the revision, $3 optional: pin or fill, passed
 # ── The proof ────────────────────────────────────────────────────────────────────────────────
 # A reply and a tool call, then the box goes back to the lane it was serving; the key in none of the
 # lane's journal lines. Reads VLANE_SERVED (the model name it serves), VLANE_KWARGS (the
-# chat_template_kwargs that turn its reasoning off), VLANE_PARSERS (what to suspect when no tool call
+# chat_template_kwargs for this model, empty to omit the field), VLANE_PARSERS (what to suspect when no tool call
 # comes back: "the qwen3_coder parser is"), VLANE_BOOT (its boot on the reference box, said while it
 # loads), VLANE_WAIT_MIN (how long it is given, in minutes), and VLANE_REPLY_TOKENS when the first reply needs more
 # than 64 tokens (a lane whose template reasons before every answer and has no switch to turn it off: the Liquid AI
@@ -393,7 +393,10 @@ vlane_fetch(){  # $1 the repo, $2 the revision, $3 optional: pin or fill, passed
 # ds4-dfm-rs's server (the DeepSeek lane's) has none, and opens its port only once its model is loaded, so its
 # /v1/models answering says it serves.
 vlane_prove(){
-  local u r0 ready=0 i code journal_copy
+  local u r0 ready=0 i code journal_copy template_field=""
+  if [ -n "$VLANE_KWARGS" ]; then
+    template_field=',"chat_template_kwargs":'"$VLANE_KWARGS"
+  fi
   # The proof restarts a lane serving older files than the service step put in place (LANE_FILES):
   # run before that step, it would find none and prove the engine that ran (found in review,
   # 2026-10-16: "${LANE_FILES[@]}" of an array never set expands to nothing, even under set -u).
@@ -438,7 +441,7 @@ vlane_prove(){
   [ "$ready" -eq 1 ] || { { sudo journalctl -u "$UNIT" --since "$SINCE" --no-pager || true; } | tail -40; die "the lane did not answer ${VLANE_READY_PATH:-/health} within $VLANE_WAIT_MIN min. The journal above says why."; }
   echo "up after ~$(( (i - 1) * 8 )) s"
   OUT="$(mktemp)"
-  code="$(vlane_ask '{"model":"'"$VLANE_SERVED"'","messages":[{"role":"user","content":"Reply with exactly: READY"}],"max_tokens":'"${VLANE_REPLY_TOKENS:-64}"',"chat_template_kwargs":'"$VLANE_KWARGS""${VLANE_TOP:-}"'}')"
+  code="$(vlane_ask '{"model":"'"$VLANE_SERVED"'","messages":[{"role":"user","content":"Reply with exactly: READY"}],"max_tokens":'"${VLANE_REPLY_TOKENS:-64}""$template_field""${VLANE_TOP:-}"'}')"
   [ "$code" = 200 ] || { echo "HTTP ${code:-000}: $(head -c 300 "$OUT")"; die "the lane came up and its first generation failed (HTTP ${code:-000})."; }
   python3 - "$OUT" <<'PY' || die "the lane answered 200 without the expected reply."
 import json, sys
@@ -448,7 +451,7 @@ if "READY" not in text:
     raise SystemExit(f"reply: {text[:200]!r}")
 print(f"   reply: {text[:40]!r}")
 PY
-  code="$(vlane_ask '{"model":"'"$VLANE_SERVED"'","messages":[{"role":"user","content":"What is the weather in Berlin? Use celsius."}],"max_tokens":'"${VLANE_TOOL_TOKENS:-2048}"',"chat_template_kwargs":'"$VLANE_KWARGS""${VLANE_TOP:-}"',"tools":[{"type":"function","function":{"name":"get_weather","description":"Get the current weather for a city.","parameters":{"type":"object","properties":{"city":{"type":"string"},"unit":{"type":"string","enum":["celsius","fahrenheit"]}},"required":["city"]}}}]}')"
+  code="$(vlane_ask '{"model":"'"$VLANE_SERVED"'","messages":[{"role":"user","content":"What is the weather in Berlin? Use celsius."}],"max_tokens":'"${VLANE_TOOL_TOKENS:-2048}""$template_field""${VLANE_TOP:-}"',"tools":[{"type":"function","function":{"name":"get_weather","description":"Get the current weather for a city.","parameters":{"type":"object","properties":{"city":{"type":"string"},"unit":{"type":"string","enum":["celsius","fahrenheit"]}},"required":["city"]}}}]}')"
   [ "$code" = 200 ] || { echo "HTTP ${code:-000}: $(head -c 300 "$OUT")"; die "the tool-call request failed (HTTP ${code:-000})."; }
   python3 - "$OUT" <<'PY' || die "the lane did not return a parsed tool call ($VLANE_PARSERS not in effect?)."
 import json, sys

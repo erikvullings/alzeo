@@ -184,7 +184,8 @@ if [ "$SMOKE" = 0 ]; then exit 0; fi
 # Options consumed by vlane_prove.
 # shellcheck disable=SC2034
 {
-VLANE_SERVED=mistral-5-nano; VLANE_KWARGS='{}'
+# Mistral rejects chat_template_kwargs even when the object is empty.
+VLANE_SERVED=mistral-5-nano; VLANE_KWARGS=''
 VLANE_TOP=',"reasoning_effort":"low","temperature":1.0,"top_p":1.0,"min_p":0.005'
 VLANE_REPLY_TOKENS=1024; VLANE_TOOL_TOKENS=4096; VLANE_ASK_S=240
 VLANE_PARSERS="the Mistral parser is"; VLANE_BOOT="the first load includes GPU compilation"; VLANE_WAIT_MIN=60
