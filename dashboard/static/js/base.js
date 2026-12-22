@@ -1683,8 +1683,11 @@ function pickNano(target, opts){
       : 'The target includes model weights and cache.';
     const purpose = {compact: 'Leaves room for other apps.', shared: 'Extra cache for parallel work.', dedicated: 'Largest shared cache for a dedicated box.'};
     setText('sh-nano-memory', purpose[b] + ' ' + aim);
+    const major = F.ocEnabled && (F.ocMajor || F.agent?.major_choice);
+    const threshold = major === '1' ? info.compaction_v1 : info.compaction;
     const client = F.ocEnabled === false ? 'OpenCode integration is off.'
-      : 'OpenCode 2 normally compacts near ' + fmtN(info.compaction) + '.';
+      : major && threshold ? 'OpenCode ' + major + ' normally compacts near ' + fmtN(threshold) + '.'
+      : 'Compaction depends on the OpenCode version and settings.';
     // A previous boot can have the same model name and a different KV pool.
     const live = F.liveEngine;
     const matching = live?.unit === MISTRAL_5_NANO_UNIT && live.window === info.tokens && live.share === share
@@ -2524,6 +2527,7 @@ on('machine', d => { F.machine = d; });
 on('gpu', d => { F.gpu = d; });
 on('opencode', d => {
   F.ocEnabled = d.enabled;
+  F.ocMajor = d.major_choice;
   F.ocfit = d.enabled === false ? null : d.fit || null;
 });
 // The pool a lane's facts show. The history holds the boots this cockpit watched, so a

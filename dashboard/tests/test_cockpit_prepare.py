@@ -102,6 +102,10 @@ class Prepare(unittest.TestCase):
         raw = "--max-model-len 262144 --gpu-memory-utilization 0.74 --max-num-seqs 32"
         cfg = cp.nano_settings(raw)
         self.assertEqual((cfg["window"], cfg["budget"]), ("256k", "shared"))
+        self.assertEqual({name: (v["compaction_v1"], v["compaction"]) for name, v in cfg["windows"].items()}, {
+            "128k": (54_000, 119_808), "256k": (153_000, 247_808),
+            "512k": (415_000, 505_808), "1m": (939_000, 1_019_808),
+        })
         self.assertTrue(cp.nano_settings(raw + " --max-model-len 131072")["unknown"])
         target = "mistral-5-nano"
         base = {"target": target, "nano_window": "128k", "nano_budget": "compact", "nano_boot": "keep"}

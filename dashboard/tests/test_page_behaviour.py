@@ -3250,6 +3250,7 @@ class TheNewLaneOpensBothViews(unittest.TestCase):
         const read = () => ({text:txt('sh-nano-oc'), choices:Array.from($('sh-nano-budget').options,o=>o.textContent),
                              memory:txt('sh-nano-memory')});
         lastAges.engine_info=1;
+        F.ocEnabled = true; F.ocMajor = '2';
         const data = pickNano(target,{}), selected = read();
         SHEET = {target};
         $('sh-nano-window').value='128k'; $('sh-nano-budget').value='compact';
@@ -3282,22 +3283,24 @@ class TheNewLaneOpensBothViews(unittest.TestCase):
         r = run(self, r"""
         const unit = MISTRAL_5_NANO_UNIT, target = 'mistral-5-nano';
         const nano = {window:'128k', budget:'compact',
-          windows:{'128k':{tokens:131072, memory:{compact:0.615},compaction:119808}}};
+          windows:{'128k':{tokens:131072, memory:{compact:0.615},compaction:119808,compaction_v1:54000}}};
         feed({config: CONFIG, units: UNITS, lifecycle: life({[unit]: eng('ready', {target,elapsed:104,nano})})});
-        function choose(enabled){
-          feed({opencode: {enabled, real:{present:true,default:null,limits:{}},launcher:{present:false},fit:null}});
+        function choose(enabled, major_choice){
+          feed({opencode: {enabled, major_choice, real:{present:true,default:null,limits:{}},launcher:{present:false},fit:null}});
           const data = pickNano(target,{});
           const step = laneJourneySteps(target,{...data, nano_budget:'shared'}).find(x => x.name === 'switch');
           return [txt('sh-nano-oc'),step.desc,cannotWhy('fit_opencode')];
         }
-        report([choose(false),choose(true)]);
+        report([choose(false,'1'),choose(true,'2'),choose(true,'1')]);
         """)
-        off, on = r
+        off, on, first = r
         self.assertIn("OpenCode integration is off", off[0])
         self.assertNotIn("compacts", off[0])
         self.assertNotIn("updates the local clients", off[1])
         self.assertIn("--with-opencode", off[2])
-        self.assertIn("compacts", on[0])
+        self.assertIn("OpenCode 2 normally compacts near 119,808", on[0])
+        self.assertIn("OpenCode 1 normally compacts near 54,000", first[0])
+        self.assertNotIn("119,808", first[0])
         self.assertNotIn("--with-opencode", on[2])
 
     def test_nano_detects_a_pending_budget_change_at_the_same_window(self):

@@ -5,6 +5,7 @@ which opencode reads (jsonc-parser), came out unreadable, and an unreadable one 
 empty ("none", "not declared") on the page (found in review, 2026-09-24). This loads the
 real cockpit with COCKPIT_DRY_RUN=1, a throwaway config dir and a throwaway HOME."""
 import importlib.util
+import json
 import os
 import shutil
 import sys
@@ -58,10 +59,13 @@ class TheConfigAsOpencodeReadsIt(unittest.TestCase):
         launcher.parent.mkdir(parents=True, exist_ok=True)
         launcher.touch()
         self.real.write_text('{"model":"personal/test"}')
+        other = self.real.with_name("config.json")
+        other.write_text(COMMENTED)
+        self.addCleanup(other.unlink)
         real_read = Path.read_text
 
         def read(path, *args, **kwargs):
-            if path in {self.real, self.real.with_suffix(".jsonc"), launcher}:
+            if path in {self.real.with_name("config.json"), self.real, self.real.with_suffix(".jsonc"), launcher}:
                 raise AssertionError("independent OpenCode files must stay private")
             return real_read(path, *args, **kwargs)
 
@@ -74,6 +78,38 @@ class TheConfigAsOpencodeReadsIt(unittest.TestCase):
             self.assertEqual(out["real"]["limits"], {})
             self.assertIsNone(out["fit"])
             fit.assert_not_called()
+
+    def test_version_controls_legacy_defaults_and_partial_overrides(self):
+        marker = self.tmp / "cfg/opencode.major"
+        legacy = self.real.with_name("config.json")
+        last = self.real.with_suffix(".jsonc")
+        for path in (marker, legacy, last, self.real):
+            path.unlink(missing_ok=True)
+            self.addCleanup(path.unlink, missing_ok=True)
+        legacy.write_text(COMMENTED)
+        key = "qwen38/qwen3.8-27b"
+        for major in ("1", "2"):
+            marker.write_text(major + "\n# chosen")
+            result = self.cp.collect_opencode()
+            out = result.get("data", result)
+            self.assertEqual(out["major_choice"], major)
+            self.assertEqual(out["real"]["present"], major == "1")
+            self.assertEqual(out["real"]["default"], key if major == "1" else None)
+        self.real.write_text('{"provider":{"qwen38":{"models":{"qwen3.8-27b":{"limit":{"input":170000}}}}}}')
+        last.write_text('{"model":"other/m","provider":{"qwen38":{"models":{"qwen3.8-27b":{"limit":{"output":64000}}}}}}')
+        marker.write_text("1")
+        result = self.cp.collect_opencode()
+        real = result.get("data", result)["real"]
+        self.assertEqual(real["default"], "other/m")
+        self.assertEqual(real["limits"][key], {"context": 559000, "input": 170000, "output": 64000})
+
+    def test_invalid_provider_does_not_hide_the_client_state(self):
+        for block in (1, ["no"], {"qwen38": {"models": []}}, {"qwen38": {"models": {"m": {"limit": 1}}}},
+                      {"qwen38": {"models": {"m": {"limit": {"context": "wrong"}}}}}):
+            with self.subTest(block=block):
+                real = self.collect(json.dumps({"provider": block, "model": "other/m"}))
+                self.assertIn("error", real)
+                self.assertEqual(real["default"], "other/m")
 
     def test_only_a_jsonc_is_a_present_config(self):
         self.real.unlink(missing_ok=True)

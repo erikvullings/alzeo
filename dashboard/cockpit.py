@@ -3308,6 +3308,28 @@ def jsonc_load(text: str):
     return _OCM["load"](text)
 
 
+def _oc_limits(cfg, limits):
+    """Merge a global config without confusing a partial override with a new limit."""
+    def mapping(value):
+        if not isinstance(value, dict):
+            raise ValueError("provider, models and limit settings must be objects")
+        return value
+
+    for prov, pv in mapping(cfg.get("provider", {})).items():
+        if prov not in ("qwen38", "flashnext", "kolibri", "nemotron", "nemotron-super", "flash-local", "ornith-122b",
+                        "flash-unsloth", "lfm25", "lfm3", "inkling", "qwen4-35b", "qwen4-35b-fp8", "cyber-frost-35b",
+                        "deepseek-v41", "mistral-5-nano"):
+            continue
+        for mid, mv in mapping(mapping(pv).get("models", {})).items():
+            lim = mapping(mapping(mv).get("limit", {}))
+            seen = limits.setdefault(f"{prov}/{mid}", {"context": None, "output": None})
+            for field in ("context", "input", "output"):
+                if field in lim:
+                    if type(lim[field]) is not int or lim[field] < 0:
+                        raise ValueError(f"invalid OpenCode {field} limit")
+                    seen[field] = lim[field]
+
+
 @guard
 def collect_opencode():
     """What the installer and the switch act on: the --no-opencode marker, the config
@@ -3326,6 +3348,8 @@ def collect_opencode():
         # launcher or limits, or schedule a job to resize its context.
         out.update(follows=None, why="OpenCode integration is off", fit=None)
         return out
+    # Match the major switch-model.sh will use, including pre-marker installs.
+    out["major_choice"] = opencode_major_choice() or "1"
     if launcher.exists():
         txt = launcher.read_text(errors="replace")
         out["launcher"]["ours"] = "dgx-spark-qwen38" in txt
@@ -3333,10 +3357,14 @@ def collect_opencode():
         out["launcher"]["cap"] = int(m.group(1)) if m else None
         # OpenCode 2's launcher (the default since v1.56.0) lifts no cap and says so: the page read "output cap ?"
         out["launcher"]["major"] = 2 if "starts OpenCode 2" in txt else 1
-    # the .jsonc beside it wins over it, key by key, as opencode merges them (oc-merge-limits.py, shadow)
-    for key, path in (("real", real), ("real", real.with_suffix(".jsonc")), ("artifact", art)):
+    # Read global settings in client order. OpenCode 2 ignores the older config.json.
+    paths = [("real", real), ("real", real.with_suffix(".jsonc")), ("artifact", art)]
+    if out["major_choice"] == "1":
+        paths.insert(0, ("real", real.with_name("config.json")))
+    for key, path in paths:
         if not path.exists():
             continue
+        out[key]["present"] = True
         try:
             cfg = jsonc_load(path.read_text())
         except (ValueError, OSError) as e:  # noqa: PERF203
@@ -3347,17 +3375,10 @@ def collect_opencode():
             continue
         out[key]["default"] = cfg.get("model") or out[key]["default"]
         if key == "real":
-            for prov, pv in (cfg.get("provider") or {}).items():
-                if prov not in ("qwen38", "flashnext", "kolibri", "nemotron", "nemotron-super", "flash-local", "ornith-122b",
-                                "flash-unsloth", "lfm25", "lfm3", "inkling", "qwen4-35b", "qwen4-35b-fp8", "cyber-frost-35b",
-                                "deepseek-v41", "mistral-5-nano"):
-                    continue
-                for mid, mv in (pv.get("models") or {}).items():
-                    lim = mv.get("limit") or {}
-                    seen = {"context": lim.get("context"), "output": lim.get("output")}
-                    if "input" in lim:  # only OpenCode 2's limits of the Qwen4 lane declare it (oc-fit-limits.py, v2_limits)
-                        seen["input"] = lim.get("input")
-                    out["real"]["limits"][f"{prov}/{mid}"] = seen
+            try:
+                _oc_limits(cfg, out[key]["limits"])
+            except ValueError as exc:
+                out[key]["error"] = str(exc)
     with LIFE_LOCK:
         states = dict(LIFE.get("states", {}))
     ok, why = lc.opencode_default_follows(out["real"]["default"], states)
@@ -3371,7 +3392,7 @@ def collect_opencode():
     pool = int(info.get("max_total_num_tokens") or 0)
     served = info.get("served_model_name") or ""
     out["fit"] = None
-    if pool and served:
+    if pool and served and not out["real"].get("error"):
         prov = {"qwen3.8-27b": "qwen38", "qwen3.8-flash-next": "flashnext", "kolibri-1": "kolibri",
                 "nemotron-3.5-bolt": "nemotron", "nemotron-3.5-super-vl": "nemotron-super",
                 "qwen3.8-flash-next-fp4": "flash-local", "ornith-1.5-122b": "ornith-122b",
@@ -3396,7 +3417,7 @@ def collect_opencode():
                 # "opencode asks for more than this engine can hold" on the reference box (2026-12-17)
                 usable = prompt_cap = pool
             window = int(info.get("context_length") or 0)
-            verdict = fit_verdict(ctx, outp, usable, prompt_cap, window, inp, opencode_major_choice())
+            verdict = fit_verdict(ctx, outp, usable, prompt_cap, window, inp, out["major_choice"])
             out["fit"] = {"pool": pool, "worst": fit_worst(verdict, ctx, outp),
                           "usable": usable, "served": served, "input": inp,
                           "prompt_cap": prompt_cap, "window": window, "context": ctx, "output": outp,

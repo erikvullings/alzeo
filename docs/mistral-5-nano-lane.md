@@ -141,6 +141,12 @@ OpenCode keeps alongside the summary. For example, changing from 1M to 128K redu
 that budget from 234,000 to 13,000 tokens. The 128K compaction threshold stays near
 119,808 tokens.
 
+**Still on OpenCode 1?** With the managed defaults, [OpenCode 1.19.6](https://github.com/anomalyco/opencode/blob/f4e363c8295fa90a03dddc451882fffe8fbce357/packages/opencode/src/session/overflow.ts#L6-L31)
+starts compaction near **54,000 / 153,000 / 415,000 / 939,000** tokens for
+128K / 256K / 512K / 1M. It can ask for the entire reply even on a long prompt.
+Alzeo leaves room for that reply and another tool step. To use more of the window
+before a summary, choose `--opencode 2` at install time.
+
 ### Using claude-local without OpenCode
 
 Start a new `claude-local` session after changing the window. With `--no-opencode`,

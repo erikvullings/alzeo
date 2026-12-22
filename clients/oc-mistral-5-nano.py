@@ -89,9 +89,11 @@ def buffer_for(bounds):
 def window_options():
     """The same profiles for the cockpit, the installer and the clients."""
     windows = {}
+    reserve = _module("oc_fit_limits", "oc-fit-limits.py").COMPACTION_RESERVE
     for name, (window, ctx, out, _) in WINDOWS.items():
         bounds = limits(ctx, out, "2")
         windows[name] = {"tokens": window, "output": out, "compaction": bounds["input"] - buffer_for(bounds),
+                         "compaction_v1": ctx - min(reserve, out),
                          "memory": {mode: float(service_values(name, mode)[1]) for mode in BUDGETS}}
     return windows
 
