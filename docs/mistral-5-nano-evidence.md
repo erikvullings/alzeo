@@ -266,6 +266,83 @@ eligible start of the selected Alzeo package. Each number includes the start let
 The checker retains X for inspection and excludes it from all three rankings.
 These checks cover the recorded timings and arithmetic. Repeating the benchmark requires the hardware.
 
+## Long context and prefix sharing
+
+Each pair shows **stock / Alzeo**. One run per engine, temperature 0.
+The archive grows in four steps. Each step reserves 1,024 tokens for a reply.
+TTFT runs from the local request to the first streamed token ID. Each row
+reports the cache actually reused, so these times do not measure cold prefill at every length.
+
+| Input | Cached | Output | TTFT s | Total s | Raw line | Final answer |
+| --- | --- | --- | --- | --- | --- | --- |
+| 31,744 | 0 / 0 | 50 / 50 | 11.027 / 11.006 | 12.677 / 11.862 | No / No | Yes / Yes |
+| 130,048 | 31,680 / 31,680 | 41 / 41 | 39.732 / 39.058 | 40.992 / 39.707 | No / No | Yes / Yes |
+| 523,264 | 129,984 / 129,984 | 75 / 75 | 257.652 / 253.903 | 260.097 / 255.265 | No / No | Yes / Yes |
+| 1,047,552 | 523,200 / 523,200 | 149 / 323 | 616.862 / 612.720 | 621.923 / 618.650 | No / No | Yes / Yes |
+| 1,048,448 | 1,047,488 / 1,047,488 | 128 / 128 | 1.931 / 2.037 | 7.680 / 5.905 | Capacity only | Capacity only |
+
+The original check compares the raw last line and requires a stop before the cap.
+We found during the stock run that the closing `[/THINK]` tag touched the first
+digit. We kept that check and added a second one for both engines. It compares
+the entire visible reply after the final reasoning boundary with the requested
+string, allowing only outer whitespace and a terminal marker. Ambiguous or
+incomplete evidence is unknown. A response at the output limit always fails.
+The fifth request forces 128 more tokens, reaching 1,048,576 in total. Both services
+also returned HTTP 400 for a full window plus one requested token.
+
+### 32 questions about the same archive
+
+A separate request primes a junction after 196,608 shared tokens.
+All 32 requests start together with different endings and a 512-token reply
+limit. The same raw and visible checks apply. The two code checks look for the assigned eight-digit codes in the
+last 800 characters of each response. This test covers a shared history.
+It cannot establish isolation for arbitrary inputs or the size of the pool for independent histories.
+
+| Shared prefix test | Stock | Alzeo |
+| --- | --- | --- |
+| Raw last line exact out of 32 | 0 | 0 |
+| Final answer exact out of 32 | 32 | 32 |
+| Full answer unavailable out of 32 | 0 | 0 |
+| Own code last out of 32 | 32 | 32 |
+| Tail with someone else’s code out of 32 | 0 | 0 |
+| At least 192,512 cached out of 32 | 32 | 32 |
+| Fewest cached tokens | 195,840 | 195,712 |
+| Peak running requests sampled | 32 | 32 |
+| Preemptions | 0 | 0 |
+| TTFT median in s | 2.540 | 2.694 |
+| TTFT maximum in s | 2.805 | 2.919 |
+| Wall time in s | 7.17 | 8.42 |
+| Generated tokens | 2,077 | 2,047 |
+| Monitoring errors | 0 | 0 |
+
+`nano-context.json` SHA-256 `6ef3e57530dcc5b9fec046daae75853a731ec01b112d6b0d5ad84159a30287c9`.
+
+### Recreate all 39 completion requests
+
+Use Python 3.12 with `mistral-common==2.0.0rc1` and the
+[pinned tokenizer](../lanes/mistral-5-nano.sha256). The
+[offline generator](../bench/prepare-nano-context.py) recreates the synthetic
+shipping records, overwrites five token ranges with museum identifiers and
+checks the SHA-256 digests of the archive and both question sets. It writes
+about 59 MiB with the optional request bodies. It never contacts an engine.
+
+```bash
+python3 -I bench/prepare-nano-context.py /path/to/tekken.json nano-archive --bodies
+```
+
+With a fresh server for each engine, use the JSON files in
+`nano-archive/requests/` as bodies for `POST /v1/completions`. Send files 0 to 6
+in numeric order, one at a time. File 5 should fail with HTTP 400. File 6
+primes the cache with 196,624 input tokens. After it finishes, launch the
+32 files starting with `7-parallel-` together. The prompts already contain the
+opening tokens for low reasoning effort. Do not apply a second chat template.
+
+Keep `cases.json` and `group1.json` for scoring. Concatenate streamed text
+per request and take the last 800 characters for the checks above. Match
+the codes in `expected` in order, separated by one space. For the parallel
+requests, the last identifier belongs to one particular request. Each
+neighboring pair also reverses the order of the first two identifiers.
+
 ## What the binary preserves
 
 We tested [this GB10 package](../images/nano-gb10/Dockerfile) on 21 December 2026.
