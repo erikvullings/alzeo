@@ -953,16 +953,48 @@ class ItsProof(unittest.TestCase):
     engine for. V4.1 reasons only when asked, and ds4-dfm-rs reads the level at the request's top alone: the lane's
     proof asks for it there, with room for the reasoning (a reply of 4,096 tokens at most, a tool call of 8,192)."""
 
-    def prove(self, settings):
+    def prove(self, settings, fault=None):
         vl = (REPO / "lanes/vllm-lane.sh").read_text()
         funcs = "\n".join(re.search(rf"^{name}\(\)\{{.*?^\}}$", vl, re.M | re.S).group(0)
                           for name in ("vlane_prove", "vlane_restore_lane", "vlane_ask"))
         t = pathlib.Path(tempfile.mkdtemp(prefix="deepseek-proof-"))
         self.addCleanup(shutil.rmtree, t, True)
         (t / "api-key").write_text("k3y-of-this-test\n")
+        # Record the contract with the same Local interface the warmup uses.
+        (t / "nano-warmup.py").write_text(r'''
+import json, os
+from pathlib import Path
+here = Path(__file__).parent
+fault = os.environ.get("TEST_FAULT")
+
+class Local:
+    def __init__(self, port, key):
+        assert port == 30000 and key == "k3y-of-this-test"
+
+    def ready(self):
+        return fault != "wrong-listener"
+
+    def request(self, path, payload, timeout):
+        assert path == "/v1/chat/completions"
+        with (here / "asked").open("a") as out:
+            print(timeout, json.dumps(payload), sep="\t", file=out)
+        if "tools" in payload:
+            args = {"city": "Berlin", "unit": "celsius"}
+            if fault == "empty": args = []
+            if fault == "missing": args.pop("city")
+            if fault == "city": args["city"] = "Madrid"
+            if fault == "unit": args["unit"] = "fahrenheit"
+            call = {"name":"get_weather","arguments":json.dumps(args)}
+            m = {"tool_calls":[{"type":"function", "function":call}]}
+            end = "length" if fault == "tool-cut" else "tool_calls"
+        else:
+            m = {"content":"NOT READY" if fault == "negative" else " READY\n"}
+            end = "length" if fault == "cut" else "stop"
+        return {"choices":[{"message":m, "finish_reason":end}]}
+''')
         stubs = f"""
 die(){{ echo "DIE: $*"; exit 1; }}
-systemctl(){{ case "$1" in show) echo 0 ;; *) return 3 ;; esac; }}
+systemctl(){{ case "$1" in show) echo 0 ;; is-active) [ "$3" = "$UNIT" ] && [ "$2" = --quiet ] && [ -f "{t}/ready" ] ;; *) return 3 ;; esac; }}
 sudo(){{ case "$1" in journalctl) return 0 ;; *) return 0 ;; esac; }}
 sleep(){{ :; }}
 curl(){{
@@ -981,10 +1013,26 @@ curl(){{
 """
         script = (f"set -euo pipefail\nUNIT=qwen38-deepseek-v41.service; CONFIG_DIR={t}; PORT=30000; SMOKE=1\n"
                   f"LANE_FILES=(x); VLANE_SHORT=x\n{stubs}\n{funcs}\n{settings}\nvlane_prove\n")
-        r = subprocess.run(["bash", "-c", script], capture_output=True, text=True, timeout=60, env={"PATH": "/usr/bin:/bin"})
+        r = subprocess.run(["bash", "-c", script], capture_output=True, text=True, timeout=60,
+                           env={"PATH": "/usr/bin:/bin", "TEST_FAULT": fault or ""})
+        if fault:
+            self.assertNotEqual(r.returncode, 0, r.stdout + r.stderr)
+            if fault == "wrong-listener":
+                self.assertFalse((t / "asked").exists())
+            else:
+                self.assertIn("DIE:", r.stdout)
+            self.assertNotIn("k3y-of-this-test", r.stdout + r.stderr)
+            return
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         asked = [(m, json.loads(d)) for m, d in (line.split("\t", 1) for line in (t / "asked").read_text().splitlines())]
         return asked, (t / "ready").read_text().split()
+
+    def test_nano_rejects_an_unverified_listener_truncations_and_false_positives(self):
+        installer = (REPO / "lanes/install-mistral-5-nano.sh").read_text()
+        settings = installer[installer.index("VLANE_SERVED="):installer.index("\n}", installer.index("VLANE_SERVED="))]
+        for fault in ("wrong-listener", "negative", "cut", "tool-cut", "empty", "missing", "city", "unit"):
+            with self.subTest(fault=fault):
+                self.prove(settings, fault)
 
     def test_nano_proves_both_requests_without_template_kwargs(self):
         # The direct Mistral tokenizer rejects even an empty chat_template_kwargs.
@@ -999,6 +1047,7 @@ curl(){{
             self.assertEqual(body["reasoning_effort"], "low")
             self.assertEqual((body["temperature"], body["top_p"], body["min_p"]), (1, 1, 0.005))
         self.assertEqual(asked[1][1]["tools"][0]["function"]["name"], "get_weather")
+        self.assertEqual(asked[1][1]["tools"][0]["function"]["parameters"]["required"], ["city", "unit"])
 
     def test_the_lane_proves_itself_with_its_reasoning_asked_and_the_room_for_it(self):
         settings = "\n".join(re.findall(r"^VLANE_[A-Z_]+=.*$", TEXT, re.M))

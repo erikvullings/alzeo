@@ -410,7 +410,7 @@ vlane_fetch(){  # $1 the repo, $2 the revision, $3 optional: pin or fill, passed
 # /v1/models answering says it serves.
 vlane_prove(){
   local u r0 ready=0 i code journal_copy template_field=""
-  if [ -n "$VLANE_KWARGS" ]; then
+  if [ -n "${VLANE_KWARGS:-}" ]; then
     template_field=',"chat_template_kwargs":'"$VLANE_KWARGS"
   fi
   # The proof restarts a lane serving older files than the service step put in place (LANE_FILES):
@@ -456,26 +456,37 @@ vlane_prove(){
   # under pipefail it did, with only sudo's own line printed (found in review, 2026-10-14)
   [ "$ready" -eq 1 ] || { { sudo journalctl -u "$UNIT" --since "$SINCE" --no-pager || true; } | tail -40; die "the lane did not answer ${VLANE_READY_PATH:-/health} within $VLANE_WAIT_MIN min. The journal above says why."; }
   echo "up after ~$(( (i - 1) * 8 )) s"
+  if [[ $VLANE_SERVED == mistral-5-nano ]]; then
+    systemctl is-active --quiet "$UNIT" || die "Nano is not active. Check which service owns its port."
+  fi
   OUT="$(mktemp)"
   code="$(vlane_ask '{"model":"'"$VLANE_SERVED"'","messages":[{"role":"user","content":"Reply with exactly: READY"}],"max_tokens":'"${VLANE_REPLY_TOKENS:-64}""$template_field""${VLANE_TOP:-}"'}')"
   [ "$code" = 200 ] || { echo "HTTP ${code:-000}: $(head -c 300 "$OUT")"; die "the lane came up and its first generation failed (HTTP ${code:-000})."; }
-  python3 - "$OUT" <<'PY' || die "the lane answered 200 without the expected reply."
+  python3 - "$OUT" "$VLANE_SERVED" <<'PY' || die "the lane answered 200 without the expected reply."
 import json, sys
-m = json.load(open(sys.argv[1]))["choices"][0]["message"]
+choice = json.load(open(sys.argv[1]))["choices"][0]
+m = choice["message"]
 text = (m.get("content") or "").strip()
+if sys.argv[2] == "mistral-5-nano" and (text != "READY" or choice.get("finish_reason") != "stop" or m.get("tool_calls")):
+    raise SystemExit("Nano did not complete the exact reply")
 if "READY" not in text:
     raise SystemExit(f"reply: {text[:200]!r}")
 print(f"   reply: {text[:40]!r}")
 PY
   code="$(vlane_ask '{"model":"'"$VLANE_SERVED"'","messages":[{"role":"user","content":"What is the weather in Berlin? Use celsius."}],"max_tokens":'"${VLANE_TOOL_TOKENS:-2048}""$template_field""${VLANE_TOP:-}"',"tools":[{"type":"function","function":{"name":"get_weather","description":"Get the current weather for a city.","parameters":{"type":"object","properties":{"city":{"type":"string"},"unit":{"type":"string","enum":["celsius","fahrenheit"]}},"required":["city"]}}}]}')"
   [ "$code" = 200 ] || { echo "HTTP ${code:-000}: $(head -c 300 "$OUT")"; die "the tool-call request failed (HTTP ${code:-000})."; }
-  python3 - "$OUT" <<'PY' || die "the lane did not return a parsed tool call ($VLANE_PARSERS not in effect?)."
+  python3 - "$OUT" "$VLANE_SERVED" <<'PY' || die "the lane did not return a parsed tool call ($VLANE_PARSERS not in effect?)."
 import json, sys
-m = json.load(open(sys.argv[1]))["choices"][0]["message"]
+choice = json.load(open(sys.argv[1]))["choices"][0]
+m = choice["message"]
 calls = m.get("tool_calls") or []
 if not calls or calls[0]["function"]["name"] != "get_weather":
     raise SystemExit(f"no get_weather call: {json.dumps(m)[:300]}")
 args = json.loads(calls[0]["function"]["arguments"])
+if sys.argv[2] == "mistral-5-nano":
+    if (choice.get("finish_reason") != "tool_calls" or len(calls) != 1
+            or calls[0].get("type") != "function" or args != {"city": "Berlin", "unit": "celsius"}):
+        raise SystemExit("Nano did not complete the requested Berlin weather call in celsius")
 print(f"   tool call: get_weather({args})")
 PY
   # The key must not be in the lane's journal (vLLM masks api_key in its argument log line).
@@ -502,6 +513,28 @@ vlane_restore_lane(){
   rm -f "${RENDER:-}" "${OUT:-}"
 }
 vlane_ask(){  # $1: the request's body; the reply lands in $OUT, the HTTP code is printed
+  if [[ $VLANE_SERVED == mistral-5-nano ]]; then
+    # A successful /health on a busy port cannot authenticate the service.
+    # Local verifies both the model and each socket before sending a key.
+    if python3 -IB - "$CONFIG_DIR" "$PORT" "$VLANE_ASK_S" "$1" > "$OUT" <<'PY'
+import json, runpy, sys
+from pathlib import Path
+root = Path(sys.argv[1])
+client = runpy.run_path(str(root / "nano-warmup.py"))["Local"](
+    int(sys.argv[2]), (root / "api-key").read_text().splitlines()[0])
+if not client.ready():
+    raise SystemExit("Could not verify the local Nano server and model")
+body = json.loads(sys.argv[4])
+if body.get("tools"):
+    body["tools"][0]["function"]["parameters"]["required"] = ["city", "unit"]
+reply = client.request("/v1/chat/completions", body, timeout=int(sys.argv[3]))
+json.dump(reply, sys.stdout)
+PY
+    then printf 200
+    else printf 000
+    fi
+    return
+  fi
   curl -sS -o "$OUT" -w '%{http_code}' -m "${VLANE_ASK_S:-300}" "http://127.0.0.1:$PORT/v1/chat/completions" \
     -H @<(printf 'Authorization: Bearer %s\n' "$KEY") -H 'Content-Type: application/json' -d "$1" || true
 }
