@@ -745,6 +745,16 @@ class TheFitLineSaysTheFailingPair(unittest.TestCase):
                      " context: 700000, output: 200000, served: 'qwen3.8-27b'}")
         self.assertIn("900,000 asked, 827,968 servable", r["line"])
 
+    def test_says_where_opencode_2_compacts_or_that_it_does_not(self):
+        base = ("ok: true, why: '', asked: 1038000, limit: 1100000, worst: 1038000, usable: 1100000, prompt_cap: 1100000,"
+                " pool: 1195652, window: 1048576, context: 1038000, output: 64000, served: 'mistral-5-nano', prompt: 1038000")
+        self.assertIn("compacting at 1,019,808", self.fit("{%s, compacts_at: 1019808}" % base)["line"])
+        line = self.fit("{%s, compacts_at: null}" % base)["line"]
+        self.assertIn("automatic compaction off", line)
+        self.assertNotIn("compacting at", line)
+        line = self.fit("{%s}" % base)["line"]                 # opencode 1.x: no such point in the verdict
+        self.assertNotIn("compact", line)
+
 
 class TheCockpitsOwnFitIsANoteNotAWarning(unittest.TestCase):
     """A Load writes opencode's nominal pair (900,000 on the 1M lanes) before the engine has a

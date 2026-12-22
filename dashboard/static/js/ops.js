@@ -1037,8 +1037,11 @@ on('opencode', d => {
   setText('oc-default', (bad || d.real.default || 'none') + ': ' + d.why);
   setText('oc-launcher', d.launcher.present ? (!d.launcher.ours ? 'a foreign oc, launcher not installed' : d.launcher.major === 2 ? 'oc, OpenCode 2: an answer goes up to the model’s own output limit' : d.launcher.cap ? `oc, output cap ${fmtN(d.launcher.cap)}` : 'oc') : 'missing (re-run ./install.sh)');
   const f = d.fit;
-  setText('oc-fit', !f ? 'unknown until an engine serves' : f.ok ? `fits: prompt up to ${fmtN(f.prompt ?? f.context)} of ${fmtN(f.prompt_cap)}, with the answer ${fmtN(f.worst)} of ${fmtN(f.usable)}`
-    : `too large, ${f.why}: ${fmtN(f.asked)} asked, ${fmtN(f.limit)} servable`);
+  // OpenCode 2's point after its files are merged, a personal buffer or the Nano lane's late one included, or none when
+  // its automatic compaction is off (cockpit.py fit_verdict, review of the Nano lane R17)
+  const at = !f || !('compacts_at' in f) ? '' : f.compacts_at == null ? ', automatic compaction off' : `, compacting at ${fmtN(f.compacts_at)}`;
+  setText('oc-fit', !f ? 'unknown until an engine serves' : f.ok ? `fits: prompt up to ${fmtN(f.prompt ?? f.context)} of ${fmtN(f.prompt_cap)}, with the answer ${fmtN(f.worst)} of ${fmtN(f.usable)}${at}`
+    : `too large, ${f.why}: ${fmtN(f.asked)} asked, ${fmtN(f.limit)} servable${at}`);
   $('oc-fit').className = 'wrap' + (f && !f.ok ? ' warn-t' : '');
   show('oc-cmd', true);
   setText('oc-note', (d.launcher.major === 2 ? 'One command: the launcher starts OpenCode 2 and approves every tool call no rule denies.' : 'One command: the launcher lifts the output cap and auto-approves permissions.') + ' The default model follows every switch; running sessions keep the model they started with.');

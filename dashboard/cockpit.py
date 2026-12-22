@@ -3119,7 +3119,7 @@ def tool_targets_seen() -> dict:
 
 
 def fit_verdict(ctx: int, outp: int, usable: int, prompt_cap: int, window: int = 0, input_: int | None = None,
-                major: str | None = None) -> dict:
+                major: str | None = None, compaction: dict | None = None) -> dict:
     """Do these declared limits fit, and if not, which pair failed?
 
     Three independent constraints: the prompt alone must pass the proxy, which
@@ -3140,24 +3140,37 @@ def fit_verdict(ctx: int, outp: int, usable: int, prompt_cap: int, window: int =
     limit.context, each answer bounded by limit.output too, its compaction request's as well (opencode 2.5.1,
     model-request.ts outputLimit): the largest is min(prompt + output, limit.context), `request`; `prompt` says the first.
     opencode 1.x compacts on limit.input whatever the shape: the rule below reads it.
+
+    `compaction` is what opencode 2 runs with once its files are merged (oc-fit-limits.py, v2_compaction): its point,
+    `compacts_at`, is the input window less that buffer, the Nano lane's late one included. Read as if no buffer were
+    set, the Nano 1M limits compacted at 881,450 instead of 1,019,808, and the verdict promised room the client does not
+    leave (review of the Nano lane, R17). With automatic compaction off nothing stops the prompt short of limit.context.
     """
     f = _oc_fit()
     if major == "2" and f.v2_shape(ctx, input_):
-        prompt = f.v2_ceiling(ctx, input_) + f.WORST_STEP
+        settings = compaction or {}
+        compacts_at = None if settings.get("auto") is False else f.v2_ceiling(ctx, input_, settings.get("buffer"))
+        # it compacts before it sends past that point, and bounds each request by limit.context itself
+        # (session/model-request.ts outputLimit): one worst step on top can take the prompt to that bound, no further
+        prompt = ctx if compacts_at is None else min(compacts_at + f.WORST_STEP, ctx)
         request = min(prompt + outp, ctx)
         # "request" in every case: the largest request opencode 2 sends, the worst case the automatic fit's event says
         # even when the pair that failed is the prompt alone (code review of v1.63.0, 2026-12-07)
         if prompt > prompt_cap:
             return {"ok": False, "why": "the prompt alone exceeds what the proxy relays",
-                    "asked": prompt, "limit": prompt_cap, "prompt": prompt, "request": request}
+                    "asked": prompt, "limit": prompt_cap, "prompt": prompt, "request": request,
+                    "compacts_at": compacts_at}
         if window and max(request, ctx) > window:
             return {"ok": False, "why": "the prompt at opencode's compaction point plus the answer "
                                         "exceeds the engine's window",
-                    "asked": max(request, ctx), "limit": window, "prompt": prompt, "request": request}
+                    "asked": max(request, ctx), "limit": window, "prompt": prompt, "request": request,
+                    "compacts_at": compacts_at}
         if request > usable:
             return {"ok": False, "why": "prompt plus answer exceeds the pool",
-                    "asked": request, "limit": usable, "prompt": prompt, "request": request}
-        return {"ok": True, "why": "", "asked": request, "limit": usable, "prompt": prompt, "request": request}
+                    "asked": request, "limit": usable, "prompt": prompt, "request": request,
+                    "compacts_at": compacts_at}
+        return {"ok": True, "why": "", "asked": request, "limit": usable, "prompt": prompt, "request": request,
+                "compacts_at": compacts_at}
     if isinstance(input_, int) and input_ > 0:
         ctx = input_
     if ctx > prompt_cap:
@@ -3385,6 +3398,9 @@ def collect_opencode():
     paths = [("real", real), ("real", real.with_suffix(".jsonc")), ("artifact", art)]
     if out["major_choice"] == "1":
         paths.insert(0, ("real", real.with_name("config.json")))
+    # Every document read, in that order: the Agent's server and the oc launcher load the generated file over the
+    # global ones (OPENCODE_CONFIG), and opencode 2 takes its compaction settings from all of them (fit_verdict).
+    read_docs = []
     for key, path in paths:
         if not path.exists():
             continue
@@ -3397,6 +3413,7 @@ def collect_opencode():
         if not isinstance(cfg, dict):
             out[key]["error"] = f"not a JSON object but a {type(cfg).__name__}"
             continue
+        read_docs.append(cfg)
         out[key]["default"] = cfg.get("model") or out[key]["default"]
         if key == "real":
             try:
@@ -3441,7 +3458,8 @@ def collect_opencode():
                 # "opencode asks for more than this engine can hold" on the reference box (2026-12-17)
                 usable = prompt_cap = pool
             window = int(info.get("context_length") or 0)
-            verdict = fit_verdict(ctx, outp, usable, prompt_cap, window, inp, out["major_choice"])
+            verdict = fit_verdict(ctx, outp, usable, prompt_cap, window, inp, out["major_choice"],
+                                  _oc_fit().v2_compaction(read_docs))
             out["fit"] = {"pool": pool, "worst": fit_worst(verdict, ctx, outp),
                           "usable": usable, "served": served, "input": inp,
                           "prompt_cap": prompt_cap, "window": window, "context": ctx, "output": outp,

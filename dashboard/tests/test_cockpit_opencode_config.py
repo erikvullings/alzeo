@@ -97,6 +97,43 @@ class TheConfigAsOpencodeReadsIt(unittest.TestCase):
             self.assertIsNone(out["fit"])
             fit.assert_not_called()
 
+    def test_fit_tracks_the_effective_compaction_reserve_and_disabled_automation(self):
+        marker = self.tmp / "cfg/opencode.major"
+        marker.write_text("2\n")
+        peer = self.real.with_suffix(".jsonc")
+        for path in (marker, peer, self.real):
+            self.addCleanup(path.unlink, missing_ok=True)
+        for key, option in self.cp._NANO_OPTIONS.items():
+            win, ctx, threshold = option["tokens"], {"128k": 129000, "256k": 259000, "512k": 519000, "1m": 1038000}[key], option["compaction"]
+            name = "mistral-5-nano"
+            limits = {"input": ctx - 1000, "context": ctx, "output": option["output"]}
+            doc = {"model": f"{name}/{name}", "provider": {name: {"models": {name: {"limit": limits}}}},
+                   "compaction": {"buffer": "4%"}}
+            self.real.write_text(json.dumps(doc))
+            info = {"served_model_name": name, "context_length": win, "max_total_num_tokens": 2 * win}
+            def check(opts, ceiling=0):
+                peer.write_text(json.dumps({"compaction": opts}))
+                sample = {"data": {"info": info, "prompt_ceiling_tokens": ceiling}}
+                with patch.dict(self.cp.STATE, {"engine_info": sample}), patch.object(self.cp, "maybe_autofit", return_value=None):
+                    res = self.cp.collect_opencode()
+                return res.get("data", res)["fit"]
+
+            with self.subTest(key=key):
+                managed = {"buffer": ctx - 1000 - threshold}
+                out = check(managed)
+                self.assertEqual(out["compacts_at"], threshold)
+                self.assertEqual((out["prompt"], out["request"]), (ctx, ctx))
+                self.assertTrue(out["ok"])
+                self.assertFalse(check(managed, ctx - 1000)["ok"])
+                self.assertEqual(check({})["compacts_at"], round((ctx - 1000) * 0.96))
+                self.assertEqual(check({"reserved": 9090})["compacts_at"], ctx - 1000 - 9090)
+                self.assertEqual(check({"reserved": 9090, "buffer": "2%"})["compacts_at"], round((ctx - 1000) * 0.98))
+                self.assertIsNone(check({"auto": False})["compacts_at"])
+                self.assertEqual(check({"buffer": win})["compacts_at"], self.cp._oc_fit().v2_ceiling(ctx, ctx - 1000))
+                if key == "1m":
+                    info["max_total_num_tokens"] = int(1010000 / self.cp.USABLE_FRAC)
+                    self.assertFalse(check(managed)["ok"])
+
     def test_version_controls_legacy_defaults_and_partial_overrides(self):
         marker = self.tmp / "cfg/opencode.major"
         legacy = self.real.with_name("config.json")

@@ -421,6 +421,33 @@ def main() -> None:
             else:
                 os.environ["CONFIG_DIR"] = before
 
+    # 12. OpenCode 2.5.1's compaction point with a buffer (session/compaction.ts calculateCeiling, the schema of
+    #     packages/schema/src/config/compaction.ts, config/normalize.ts and config/plugin/observers.ts): a count as it is,
+    #     a share rounded as Math.round, one that leaves no room or that the schema refuses ignored, the legacy
+    #     `reserved` read when a document has no valid `buffer`, the later document winning key by key.
+    m = load()
+    assert m.v2_ceiling(1_038_000, 1_037_000) == 881_450                           # no buffer: 15 % off
+    assert m.v2_ceiling(1_038_000, 1_037_000, 17_192) == 1_019_808                 # the Nano 1M buffer
+    assert m.v2_ceiling(129_000, 128_000, "4%") == 128_000 - 5_120
+    assert m.v2_ceiling(129_000, 128_000, "12.5%") == 112_000
+    assert m.v2_ceiling(1_000, 1_000, "0.5%") == 850                  # no share it takes: 15 % off, no 16,000 floor
+    assert m.v2_ceiling(100_001, None, "2.5%") == 100_001 - 2_500                 # 2,500.025 rounds down
+    assert m.v2_ceiling(100_020, None, "2.5%") == 100_020 - 2_501                 # 2,500.5 rounds up, as Math.round
+    for ignored in (128_000, 200_000, -5, True, "100%", "0%", "5 %", "5", None, "abc", [1]):
+        assert m.v2_ceiling(129_000, 128_000, ignored) == m.v2_ceiling(129_000, 128_000), ignored
+    assert m.v2_ceiling(129_000, 128_000, 0) == 128_000
+    assert m.v2_ceiling(129_000, 128_000, 8_192.0) == 128_000 - 8_192
+    fold = m.v2_compaction
+    assert fold([]) == {"auto": True, "buffer": None}
+    assert fold([{"compaction": {"buffer": "4%"}}, {"compaction": {}}]) == {"auto": True, "buffer": "4%"}
+    assert fold([{"compaction": {"buffer": "4%"}}, {"compaction": {"reserved": 9090}}])["buffer"] == 9090
+    assert fold([{"compaction": {"reserved": 9090, "buffer": "2%"}}])["buffer"] == "2%"
+    assert fold([{"compaction": {"reserved": 9090, "buffer": "nope"}}])["buffer"] == 9090
+    assert fold([{"compaction": {"buffer": 7777}}, {"compaction": {"buffer": "nope"}}])["buffer"] == 7777
+    assert fold([{"compaction": {"auto": False}}, {"compaction": {"auto": "yes"}}])["auto"] is False
+    assert fold([{"compaction": {"auto": False}}, {"compaction": {"auto": True}}])["auto"] is True
+    assert fold([{"compaction": "off"}, [], None, {"model": "x"}]) == {"auto": True, "buffer": None}
+
     print("test_oc_fit_limits: OK")
 
 
