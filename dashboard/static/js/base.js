@@ -1673,6 +1673,14 @@ function roomWarns(unit, target, steps){
 }
 // Keep both knobs in the confirmation sheet so Now and Lanes launch the same command.
 const nanoBudgetLabel = {compact: 'Compact', shared: 'Balanced', dedicated: 'Maximum'};
+// Nominal tokens from single launches on a 128 GB GX10. The window and the
+// fraction must match a row in docs/mistral-5-nano-evidence.md. Never use
+// these measurements to size requests, choose settings or report live state.
+const NANO_GX10_POOLS = Object.freeze({
+  '131072/0.615': 653060,
+  '1048576/0.82': 4779587,
+});
+
 function pickNano(target, opts){
   const cfg = (engines()[MISTRAL_5_NANO_UNIT] || {}).nano;
   if (target !== 'mistral-5-nano' || !cfg || !cfg.windows || !$('sh-nano')) return null;
@@ -1703,7 +1711,9 @@ function pickNano(target, opts){
     const live = F.liveEngine;
     const matching = live?.unit === MISTRAL_5_NANO_UNIT && live.window === info.tokens && live.share === share
       && live.pool > 0 && servedTarget(live.unit) === target && textReady() && !updateOwed(live.unit);
+    const reference = NANO_GX10_POOLS[info.tokens + '/' + share];
     const pool = matching ? 'Current shared KV pool · ' + fmtN(live.pool) + ' tokens.'
+      : reference ? 'GX10 reference · ' + fmtN(reference) + ' shared KV tokens. Capacity varies at load.'
       : 'The KV pool is shared across requests.';
     setText('sh-nano-oc', fmtN(info.tokens) + ' tokens including the answer. ' + client + ' ' + pool);
     return {nano_window:k, nano_budget:b, nano_boot:!atBoot && boot.checked ? 'select' : 'keep'};

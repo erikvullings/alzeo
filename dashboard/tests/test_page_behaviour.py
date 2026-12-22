@@ -3256,6 +3256,12 @@ class TheNewLaneOpensBothViews(unittest.TestCase):
         $('sh-nano-window').value='128k'; $('sh-nano-budget').value='compact';
         $('sh-nano').onchange();
         const changed = read();
+        // A custom fraction has no matching reference run.
+        const old = nano.windows['128k'].memory.compact;
+        nano.windows['128k'].memory.compact = 0.63;
+        $('sh-nano').onchange();
+        const custom = read();
+        nano.windows['128k'].memory.compact = old;
         SHEET=null;
         lastAges.engine_info=121;
         pickNano(target,{});
@@ -3268,15 +3274,21 @@ class TheNewLaneOpensBothViews(unittest.TestCase):
         lastAges.engine_info=1;
         F.machine = {};
         pickNano(target,{});
-        report({data,selected,changed,stale,other,missing:read()});
+        report({data,selected,changed,custom,stale,other,missing:read()});
         """)
         self.assertEqual(r["data"], {"nano_window": "1m", "nano_budget": "dedicated", "nano_boot": "keep"})
         self.assertEqual(r["selected"]["choices"], ["Compact · 80.3 GiB", "Balanced · 90.0 GiB", "Maximum · 99.7 GiB"])
         self.assertIn("4,960,518", r["selected"]["text"])
         self.assertIn("74.8 GiB", r["changed"]["choices"][0])
         self.assertIn("119,808", r["changed"]["text"])
-        for case in ("changed", "stale", "other", "missing"):
+        self.assertIn("Current shared KV pool", r["selected"]["text"])
+        self.assertNotIn("GX10 reference", r["selected"]["text"])
+        self.assertIn("GX10 reference", r["changed"]["text"])
+        self.assertIn("653,060", r["changed"]["text"])
+        self.assertNotIn("GX10 reference", r["custom"]["text"])
+        for case in ("changed", "stale", "other", "missing", "custom"):
             self.assertNotIn("4,960,518", r[case]["text"], case)
+            self.assertNotIn("Current shared KV pool", r[case]["text"], case)
         self.assertEqual(r["missing"]["choices"], ["Compact · 66.0%", "Balanced · 74.0%", "Maximum · 82.0%"])
 
     def test_nano_load_counts_speech_alongside_embeddings_without_stopping_either(self):

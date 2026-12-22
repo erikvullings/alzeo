@@ -144,6 +144,10 @@ In **Now** or **Lanes**, choose **Load** and check **Context & memory**.
   to dedicate the Spark to Nano. The operating system uses some of the memory outside
   the target. Actual cache capacity depends on memory available at startup.
 
+**GX10 reference** shows the pool reported in a test on a 128 GB ASUS GX10
+with that window and memory target. **Current shared KV pool** shows the
+live value when Nano is ready and the selected settings match.
+
 The service shares one cache across up to 32 running requests. Selecting 1M lets one
 request reach that size. Several long requests can compete for space or wait in the queue.
 Changing the memory setting keeps the per-request window you chose. Finish active work
