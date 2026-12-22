@@ -613,7 +613,8 @@ class ABoxWithMistralNano(unittest.TestCase):
             second = _generate(folder, "27b", "native", skip_nano=True, qwen4_unit=True, qwen4_boot=True, doc=True)
             self.assertTrue(second["model"].startswith("qwen4-35b/"))
             self.assertEqual(second["provider"]["mistral-5-nano"], first["provider"]["mistral-5-nano"])
-            with self.assertRaisesRegex(AssertionError, "cannot determine the installed Nano window"):
+            # Nano at boot with a unit of the user's: its clients cannot be set, and the update says what to do
+            with self.assertRaisesRegex(AssertionError, "the Mistral 5 Nano unit, the boot lane, has settings of its own"):
                 _generate(folder, "27b", "native", skip_nano=True, mistral_boot=True, doc=True)
 
     def _installed_limits(self, major, window, boot=True):
