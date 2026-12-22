@@ -291,7 +291,15 @@ The client only connects to an engine on loopback. With a key, it verifies the A
 on each connection before sending the key. This handshake is part of the client timings.
 For an isolated reference server without Alzeo authentication, omit `--key-file`.
 Use a native vLLM metrics endpoint with `--metrics`. Tool calls stay inert. The new JSONL
-file contains timings and counts. Keep only runs that end with `"complete": true`.
+file records batch durations, request times through the last stream marker, and the
+first and last content timestamps relative to each request. With metrics enabled,
+each trial also includes changes in draft, acceptance and preemption counters.
+Keep only runs that end with `"complete": true`.
+
+Run `python3 -I bench/check-nano-speed.py --local nano.jsonl` to recalculate
+the rates and all twelve summaries. Read the warnings about shorter outputs
+before comparing a local run with the release. Without `--local`, the checker
+requires the published file with its pinned digest.
 
 - At 1, 2, 4, 8, 16 and 32 streams, three speed passes cover all six tasks with a 512-token cap.
   Decode speed divides output tokens after the first by time between the first and last

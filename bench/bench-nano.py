@@ -132,6 +132,7 @@ def response(rows, detailed):
             continue
         if raw.strip() == b"data: [DONE]":
             done = True
+            elapsed = ms / 1000
             break
         event = json.loads(raw[6:])
         require("error" not in event, "Stream error")
@@ -166,6 +167,9 @@ def response(rows, detailed):
         "cached": cached,
         "finish": finish,
         "payload_ms": round(content[0], 3),
+        "first_ms": content[0],
+        "last_ms": content[-1],
+        "elapsed_s": elapsed,
     }
     if detailed:
         require(tokens and ids == total, "Server must return all token IDs")
@@ -217,9 +221,15 @@ class Client:
         def total(name):
             values = re.findall(rf"^{name}(?:\{{[^}}]*\}})? ([0-9.e+]+)$", raw, re.MULTILINE)
             require(values, "Missing server counter " + name)
-            return sum(map(float, values))
+            count = sum(map(float, values))
+            require(count >= 0 and count.is_integer(), "Invalid server counter " + name)
+            return int(count)
 
-        return {key: total("vllm:spec_decode_num_" + key + "_total") for key in ("drafts", "accepted_tokens")}
+        return {
+            "drafts": total("vllm:spec_decode_num_drafts_total"),
+            "accepted_tokens": total("vllm:spec_decode_num_accepted_tokens_total"),
+            "preemptions": total("vllm:num_preemptions_total"),
+        }
 
 
 def measure(client, tasks, phase, n, jobs, observe):
@@ -233,6 +243,14 @@ def measure(client, tasks, phase, n, jobs, observe):
         return {"task": name, "seed": body["seed"], **result}
 
     before = client.counters() if observe else {}
+    latest = before
+
+    def observe_counters():
+        nonlocal latest
+        sample = client.counters()
+        require(all(sample[k] >= latest[k] for k in before), "Server counters reset")
+        latest = sample
+
     start = time.perf_counter()
     with ThreadPoolExecutor(max_workers=n) as pool:
         futures = [pool.submit(task, job) for job in jobs]
@@ -240,21 +258,22 @@ def measure(client, tasks, phase, n, jobs, observe):
             barrier.wait()
             if observe:
                 while True:
-                    client.counters()
+                    observe_counters()
                     if not wait(futures, timeout=0.5).not_done:
                         break
         rows = [f.result() for f in futures]
     elapsed = time.perf_counter() - start
-    out = {"rows": rows}
+    out = {"rows": rows, "elapsed_s": elapsed}
+    if observe:
+        observe_counters()
+        out["counters"] = {k: latest[k] - before[k] for k in before}
     if phase == "speed":
         out["aggregate"] = round(sum(row["tokens"] for row in rows) / elapsed, 2)
         out["decode"] = round(mean(row["decode"] for row in rows), 2)
         if observe:
-            after = client.counters()
-            drafts = after["drafts"] - before["drafts"]
+            drafts = out["counters"]["drafts"]
             require(drafts > 0, "No speculative cycles recorded")
-            accepted = after["accepted_tokens"] - before["accepted_tokens"]
-            require(accepted >= 0, "Server counters reset")
+            accepted = out["counters"]["accepted_tokens"]
             out["tokens_per_cycle"] = round(1 + accepted / drafts, 3)
     return out
 
@@ -297,6 +316,7 @@ def run(client, tasks, observe, dest):
                 "model": MODEL,
                 "window": 1048576,
                 "manifest": PLAN,
+                "measurements": 2,
                 "metrics": observe,
                 "authenticated": bool(getattr(client, "listener", None)),
                 "unix_s": time.time(),
@@ -355,7 +375,7 @@ def burst(client, packets):
         before = time.perf_counter_ns()
         row = client.request("/v1/chat/completions", raw)
         after = time.perf_counter_ns()
-        require(type(row["cached"]) is int and row["cached"] == 0, "Expected zero cache hits. Use a fresh server")
+        require(type(row["cached"]) is int and row["cached"] == 0, "A prompt hit the cache or lacks an integer count. Use a fresh server")
         return {"task": name, "seed": seed, "start_ns": before, "end_ns": after, **row}
 
     active, baseline = occupancy(client)

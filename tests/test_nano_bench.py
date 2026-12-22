@@ -48,25 +48,27 @@ def events(cached=0, ids=(22, 23), finish="stop"):
 class NanoBench(unittest.TestCase):
     def test_published_speed_checks_decode_task_order_and_rounded_batch_time(self):
         checker = runpy.run_path(str(BENCH_DIR / "check-nano-speed.py"))
+        self.assertEqual(checker["total_label"]("1"), "Total tok/s N=1 (6)")
+        self.assertEqual(checker["total_label"]("32"), "Total tok/s N=32 (36)")
         # First one-stream pass on stock A.
         rates = [30.54, 27.84, 28.33, 28.78, 30.71, 30.72]
-        rows = [dict(task=t, tokens=512, finish="length", decode=v) for t, v in zip(TASKS, rates)]
-        trial = dict(rows=rows, aggregate=28.50, decode=29.49, elapsed_s=107.8)
+        rows = [{"task": t, "tokens": 512, "finish": "length", "decode": v} for t, v in zip(TASKS, rates)]
+        trial = {"rows": rows, "aggregate": 28.50, "decode": 29.49, "elapsed_s": 107.8}
         jobs = next(BENCH["batches"]("speed", 1))
         check = checker["check_trial"]
         check("speed", trial, jobs)
-        for override in (dict(aggregate=29), dict(elapsed_s=107.4), dict(decode=30),
-                         dict(rows=rows[::-1]), dict(rows=rows[1:])):
+        for override in ({"aggregate": 29}, {"elapsed_s": 107.4}, {"decode": 30},
+                         {"rows": rows[::-1]}, {"rows": rows[1:]}):
             with self.subTest(field=next(iter(override))), self.assertRaises(ValueError):
                 check("speed", {**trial, **override}, jobs)
 
     def test_published_latency_requires_a_cold_prompt_and_ordered_timestamps(self):
         check = runpy.run_path(str(BENCH_DIR / "check-nano-speed.py"))["check_trial"]
-        row = dict(task="code", tokens=64, prompt=453, finish="length", cached=0, ttft_ms=593.505,
-                   payload_ms=647.639, gap_p95_ms=60.69, gap_max_ms=61.702, elapsed_s=2.8222708250104915)
+        row = {"task": "code", "tokens": 64, "prompt": 453, "finish": "length", "cached": 0, "ttft_ms": 593.505,
+                   "payload_ms": 647.639, "gap_p95_ms": 60.69, "gap_max_ms": 61.702, "elapsed_s": 2.8222708250104915}
         jobs = next(BENCH["batches"]("latency", 1))
         check("latency", {"rows": [row]}, jobs)
-        for change in (dict(cached=1), dict(payload_ms=580), dict(tokens=63), dict(gap_p95_ms=70)):
+        for change in ({"cached": 1}, {"payload_ms": 580}, {"tokens": 63}, {"gap_p95_ms": 70}):
             with self.subTest(field=next(iter(change))), self.assertRaises(ValueError):
                 check("latency", {"rows": [row | change]}, jobs)
 
@@ -76,12 +78,12 @@ class NanoBench(unittest.TestCase):
         # X was excluded due to host activity. E is the older build.
         for name, value in zip("ABEFGX", (29.49, 29.35, 57.44, 60.68, 58.95, 59.30)):
             side = "stock" if name in "AB" else "alzeo"
-            starts[name] = dict(engine=side, package="older" if name == "E" else side, eligible=name != "X")
-            scores[name] = {"1": dict(decode=value, aggregate=0)}
-        chosen = dict(stock="A", alzeo="F")
+            starts[name] = {"engine": side, "package": "older" if name == "E" else side, "eligible": name != "X"}
+            scores[name] = {"1": {"decode": value, "aggregate": 0}}
+        chosen = {"stock": "A", "alzeo": "F"}
         self.assertEqual(groups(starts, chosen, scores), (["A", "B"], ["E", "F", "G"], ["F", "G"]))
         with self.assertRaises(ValueError):
-            groups(starts, dict(stock="B", alzeo="F"), scores)
+            groups(starts, {"stock": "B", "alzeo": "F"}, scores)
 
     def test_exact_waves_are_balanced_distinct_and_synchronized(self):
         waves = BENCH["burst_plan"](TASKS)
@@ -274,14 +276,15 @@ class NanoBench(unittest.TestCase):
 
             def counters(self):
                 self.count += 1
-                return {"drafts": self.count * 2, "accepted_tokens": self.count * 3}
+                return {"drafts": self.count * 2, "accepted_tokens": self.count * 3, "preemptions": 0}
 
         fake = Fake()
         with tempfile.TemporaryDirectory() as tmp, contextlib.redirect_stdout(io.StringIO()):
             path = Path(tmp) / "run.jsonl"
 
             def run():
-                BENCH["run"](fake, TASKS, True, path)
+                with patch("time.perf_counter", side_effect=map(float, range(1000))):
+                    BENCH["run"](fake, TASKS, True, path)
 
             fake.window = 32768
             with self.assertRaisesRegex(ValueError, "1M"):
@@ -306,11 +309,47 @@ class NanoBench(unittest.TestCase):
                 sum(len(r["rows"]) for r in records if r.get("phase") == phase and "rows" in r), n
             )
 
+        checker = runpy.run_path(str(BENCH_DIR / "check-nano-speed.py"))
+        with tempfile.TemporaryDirectory() as work:
+            data = Path(work) / "local.jsonl"
+
+            def recalc(items):
+                data.write_text("".join(json.dumps(item) + "\n" for item in items))
+                return checker["local_report"](data)
+
+            self.assertIn("N=32", recalc(records))
+            self.assertIn("preemptions 0", recalc(records))
+            self.assertIn("not at the release cap", recalc(records))
+            no_metrics = Path(work) / "plain.jsonl"
+            with patch("time.perf_counter", side_effect=map(float, range(1000))):
+                BENCH["run"](fake, TASKS, False, no_metrics)
+            self.assertIn("preemptions unknown", checker["local_report"](no_metrics))
+            self.assertEqual(records[1]["elapsed_s"], 1.0)
+            self.assertEqual(records[1]["rows"][0]["elapsed_s"], 0.047)
+            latency = next(x for x in records if x.get("phase") == "latency" and "trial" in x)
+            self.assertEqual(latency["counters"]["preemptions"], 0)
+            for record, field, bad in (
+                (records[1], "elapsed_s", 1.02), (records[1], "aggregate", 999),
+                (records[1]["rows"][0], "last_ms", 43.1), (records[1]["rows"][0], "seed", -1),
+                (records[1]["counters"], "drafts", 0), (latency["counters"], "preemptions", -1),
+                (latency["rows"][0], "elapsed_s", 0.012), (latency["rows"][0], "cached", False),
+                (records[0], "metrics", False),
+            ):
+                with self.subTest(field=field), patch.dict(record, {field: bad}), self.assertRaises(ValueError):
+                    recalc(records)
+            with self.assertRaises(ValueError):
+                recalc(records[:-1])
+            with self.assertRaises(ValueError):
+                recalc(records + records[-1:])
+            with self.assertRaisesRegex(ValueError, "digest"):
+                checker["report"](data)
+
     def test_scrape_metrics_handles_labels(self):
         client = BENCH["Client"](30001, None)
         raw = b'vllm:spec_decode_num_drafts_total{engine="0"} 2.0\nvllm:spec_decode_num_accepted_tokens_total 3\n'
+        raw += b'vllm:num_preemptions_total{engine="0"} 2.0\n'
         with patch.object(client, "request", return_value=raw):
-            self.assertEqual(client.counters(), {"drafts": 2, "accepted_tokens": 3})
+            self.assertEqual(client.counters(), {"drafts": 2, "accepted_tokens": 3, "preemptions": 2})
         with (
             patch.object(client, "request", return_value=b""),
             self.assertRaisesRegex(ValueError, "Missing server counter"),
