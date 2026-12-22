@@ -16,19 +16,25 @@ Nano and [OvisOCR3](ocr-lane.md) take turns on the GPU. Nano left as little as
 [12.66 GiB available](mistral-5-nano-evidence.md#can-32-separate-histories-stay-in-cache)
 with 32 long histories on Maximum. OCR needs 16 GiB to start. The cockpit shows which lane it will stop
 before you confirm. Let any active requests finish first. For a terminal start,
-stop OCR with `sudo systemctl stop qwen38-ocr` if it is running.
+stop an active OCR or Clipstral service first with `sudo systemctl stop qwen38-ocr`
+or `sudo systemctl stop qwen38-clipstral`. If both are enabled at boot, Nano
+gets priority. Merely choosing Nano for the next boot leaves either available now.
 
-If you updated Nano separately and still have an older OCR service, refresh its
-startup checks with `./lanes/install-ocr.sh --units-only` before loading Nano.
-This leaves the OCR model and image alone. A box without OCR needs no extra step.
+If you updated Nano separately, the startup check names any outdated service.
+Run `./lanes/install-ocr.sh --units-only` or `./lanes/install-clipstral.sh --units-only`
+for the service it names. This keeps its model and image. A box without either
+needs no extra step.
 Nano also checks the local engine build before warmup. If its image is missing,
 use **Load** in the cockpit or run `./lanes/prepare-lane.sh mistral-5-nano`.
 
 [Text embeddings](embed-lane.md) and [speech](speech-lane.md) can stay on the
 CPU. On the [1M Maximum test](mistral-5-nano-evidence.md#using-cpu-services-while-nano-reads-a-long-prompt)
 Nano kept 99.83% of its solo cache capacity with both services active.
+A temporary **Load** preserves your boot choice. If Qwen4 35B-A3B is enabled
+at boot, text embeddings cannot start. A DeepSeek V4.1 Flash boot choice
+prevents both text embeddings and speech from starting.
 [Clipstral](clipstral-lane.md) needed more memory than our test allowed.
-Stop Clipstral first to leave room for long conversations.
+It runs separately from Nano at every window size.
 
 Allow 99 GB of free space for the first build, including 32 GiB on Docker's disk. The runtime
 and checkpoint take about 80 GB before caches. When the disks differ, check each one.
@@ -44,7 +50,7 @@ check the named file. You can point Nano at a fresh cache without deleting a sha
 # In the Alzeo checkout, prepare the runtime while the current model runs.
 ./lanes/prepare-lane.sh mistral-5-nano
 
-# After stopping the current model and OCR, choose the window and budget.
+# Stop the current model, OCR and Clipstral before choosing the window and budget.
 # This verifies all eight files, applies any pending update and keeps the boot choice.
 ./switch-model.sh mistral-5-nano --nano-load 1m dedicated
 sudo systemctl start qwen38-mistral-5-nano

@@ -108,7 +108,10 @@ exit 1''')
         log = self.invoke("switch-model.sh", "mistral-5-nano", "--nano-load", "1m", "dedicated")
         self.assertIn("Stop OCR before starting Nano", self.output)
         self.assertIn("sudo systemctl stop qwen38-ocr.service", self.output)
-        for service in ("speech", "embed", "clipstral"):
+        self.assertIn("Stop Clipstral before starting Nano", self.output)
+        self.assertIn("sudo systemctl stop qwen38-clipstral.service", self.output)
+        self.assertNotIn("qwen38-clipstral.service runs on the CPU", self.output)
+        for service in ("speech", "embed"):
             self.assertIn(f"qwen38-{service}.service runs on the CPU and uses shared memory", self.output)
         self.assertNotIn("Stop the extra service first", self.output)
         self.assertNotRegex(log, r"sudo systemctl (?:enable|disable|start|stop) ")
@@ -241,7 +244,11 @@ echo ExecStart=qwen38-mistral-5-nano''')
         unit = self.unit.read_text()
         start = unit.split("ExecStart=/bin/bash -c '", 1)[1]
         head = start.split('files="$$(', 1)[0].replace("\\\n", " ").replace("$$", "$")
-        self.assertIn("Before=qwen38-ocr.service", unit.split("[Service]")[0])
+        for other in ("ocr", "clipstral"):
+            self.assertIn(f"Before=qwen38-{other}.service", unit.split("[Service]")[0])
+        self.assertIn("Type=notify\nNotifyAccess=all", unit)
+        self.assertLess(start.index("nano-preflight.sh --mounts"), start.index("systemd-notify --ready"))
+        self.assertLess(start.index("systemd-notify --ready"), start.index("/usr/bin/docker run"))
         self.assertIn("RestartPreventExitStatus=78", unit)
         self.assertIn("docker run --pull=never ", start)
         self.assertIn(self.build, head)
@@ -249,6 +256,9 @@ echo ExecStart=qwen38-mistral-5-nano''')
         check = self.config / "nano-preflight.sh"
         self.assertEqual(check.read_bytes(), (REPO / "servers/nano-preflight.sh").read_bytes())
         self.fake("systemctl", '''[ "$1" = show ] || exit 1
+case "$*" in *qwen38-clipstral.service)
+  LOAD=$CLIP_LOAD STATE=$CLIP_STATE EXEC=$CLIP_EXEC ;;
+esac
 printf 'LoadState=%s\\nActiveState=%s\\nExecStart=%s\\n' "$LOAD" "$STATE" "$EXEC"
 ''')
         self.fake("docker", '''case "$*" in
@@ -259,7 +269,11 @@ esac''')
         current = current.replace("\\\n", " ").split("\n", 1)[0]  # systemctl show returns one line
         self.assertIn("qwen38-mistral-5-nano", current)
         older = current.replace("qwen38-mistral-5-nano", "other")
-        env = dict(self.env, LOAD="loaded", STATE="inactive", EXEC=current, SHORT=self.build[:24], LABEL=self.build)
+        clip = (REPO / "systemd/qwen38-clipstral.service.template").read_text().split("ExecStart=", 1)[1]
+        clip = clip.replace("\\\n", " ").split("\n", 1)[0]
+        self.assertIn("qwen38-mistral-5-nano", clip)
+        env = dict(self.env, LOAD="loaded", STATE="inactive", EXEC=current, SHORT=self.build[:24], LABEL=self.build,
+                   CLIP_LOAD="loaded", CLIP_STATE="inactive", CLIP_EXEC=clip)
 
         def run(expected, **settings):
             got = subprocess.run(["bash", "-c", head + "exit 0"], env={**env, **settings},
@@ -271,7 +285,11 @@ esac''')
         for state in ("active", "activating", "reloading", "deactivating", "", "failed", "inactive"):
             with self.subTest(state=state):
                 run("" if state in ("failed", "inactive") else UNIT + " lacks room", STATE=state)
+                run("" if state in ("failed", "inactive") else UNIT + " lacks room", CLIP_STATE=state)
         run("install-ocr.sh --units-only", EXEC=older)
+        run("install-clipstral.sh --units-only", CLIP_EXEC=older)
+        run("", CLIP_LOAD="not-found", CLIP_EXEC="")
+        run("", CLIP_LOAD="masked", CLIP_EXEC="")
         run("", LOAD="not-found", EXEC="")
         run("", LOAD="masked", EXEC="")
         run("prepare-lane.sh mistral-5-nano", LABEL="")

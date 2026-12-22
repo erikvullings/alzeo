@@ -42,6 +42,8 @@ ExecStart=/bin/bash -c 'for t in {0..30}; do lacks=""; \
   snap="__HF_CACHE__/hub/models--__CLIPSTRAL_MODEL_DASH__/snapshots/__CLIPSTRAL_REV__"; for f in model.safetensors tokenizer.json; do [ -f "$snap/$f" ] || { lacks="$f"; break; }; done; \
   [ -n "$lacks" ] || break; [ "$t" = 30 ] || sleep 3; done; \
   [ -z "$lacks" ] || { echo "preflight: qwen38-clipstral.service lacks its model: $snap/$lacks (its disk is not mounted, or the model was never fetched: Load the lane from the cockpit, or ./lanes/install-clipstral.sh --fetch)" >&2; sleep 1; exit 78; }; \
+  case "$(systemctl show -p ActiveState -p Job --value qwen38-mistral-5-nano.service 2>/dev/null)" in inactive|failed) ;; *) \
+  echo "preflight: qwen38-clipstral.service lacks room: qwen38-mistral-5-nano.service needs the shared memory. Stop Nano before starting Clipstral." >&2; sleep 1; exit 78 ;; esac; \
   case "$(systemctl show -p NRestarts --value qwen38-clipstral.service 2>/dev/null)" in ""|0) g=__CLIPSTRAL_ROOM_GIB__; \
   for u in qwen38-flash qwen38-nemotron-super qwen38-kolibri qwen38-qwen4-35b qwen38-deepseek-v41; do \
   [ "$u" != qwen38-kolibri ] || grep -qsF -- "--gpu-memory-utilization 0.80" /etc/systemd/system/qwen38-kolibri.service || continue; \

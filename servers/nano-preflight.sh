@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Read the loaded OCR command. An older install may lack the reciprocal guard
+# Read each loaded command. Older units may lack the reciprocal guard
 # even after the Nano files have been updated. Never stop another job here.
 set -euo pipefail
 
@@ -37,30 +37,33 @@ if [ "${1:-}" = --mounts ]; then
   exit 0
 fi
 
-ocr="$(systemctl show -p LoadState -p ActiveState -p ExecStart --no-pager qwen38-ocr.service 2>/dev/null)" \
-  || refuse "lacks room: could not check qwen38-ocr.service"
-load="" state="" command=""
-while IFS='=' read -r field value; do
-  case "$field" in
-    LoadState) load=$value ;;
-    ActiveState) state=$value ;;
-    ExecStart) command=$value ;;
+for side in ocr clipstral; do
+  unit="qwen38-$side.service"
+  properties="$(systemctl show -p LoadState -p ActiveState -p ExecStart --no-pager "$unit" 2>/dev/null)" \
+    || refuse "lacks room: could not check $unit"
+  load="" state="" command=""
+  while IFS='=' read -r field value; do
+    case "$field" in
+      LoadState) load=$value ;;
+      ActiveState) state=$value ;;
+      ExecStart) command=$value ;;
+    esac
+  done <<< "$properties"
+  case "$state" in
+    inactive|failed) ;;
+    *) refuse "lacks room: stop $unit before loading Nano" ;;
   esac
-done <<< "$ocr"
-case "$state" in
-  inactive|failed) ;;
-  *) refuse "lacks room: stop qwen38-ocr.service before loading Nano" ;;
-esac
-case "$load" in
-  not-found|masked) ;;
-  loaded)
-    [[ $command == *qwen38-mistral-5-nano* ]] \
-      || refuse "lacks its files: update the OCR guard with ./lanes/install-ocr.sh --units-only before loading Nano"
-    ;;
-  *) refuse "lacks its files: could not verify qwen38-ocr.service" ;;
-esac
+  case "$load" in
+    not-found|masked) ;;
+    loaded)
+      [[ $command == *qwen38-mistral-5-nano* ]] \
+        || refuse "lacks its files: update the $unit guard with ./lanes/install-$side.sh --units-only before loading Nano"
+      ;;
+    *) refuse "lacks its files: could not verify $unit" ;;
+  esac
+done
 
-if [ "${1:-}" = --ocr-only ]; then exit 0; fi
+if [ "${1:-}" = --check-side-services ]; then exit 0; fi
 # The local tag is a shortened recipe identifier. Verify its full label
 # before warmup. The unit must never pull this tag from a public registry.
 [[ $# == 2 && $2 =~ ^[0-9a-f]{64}$ && $1 == "qwen38-mistral-5-nano:${2:0:24}" ]] \

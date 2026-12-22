@@ -166,9 +166,10 @@ class UnitTests(Staged):
         f.write_text("MemTotal:       127535932 kB\nMemFree:         1048576 kB\n" + line.format(int(gib * 1048576)) + "\nBuffers:          524288 kB\n")
         return f
 
-    def systemctl(self, up=(), boot=(), n=0):
+    def systemctl(self, up=(), boot=(), n=0, nano_state="inactive", nano_job=""):
         """A systemctl for the unit's head: the units that run and those enabled at boot, and how many times it was started again."""
         return (f"systemctl(){{ case \"$*\" in \"show -p NRestarts --value {self.L.unit}\") echo {n} ;; "
+                + f'"show -p ActiveState -p Job --value qwen38-mistral-5-nano.service") echo {nano_state}; echo {nano_job} ;; '
                 + "".join(f"\"-q is-active {u}\") return 0 ;; " for u in up) + "".join(f"\"-q is-enabled {u}\") return 0 ;; " for u in boot)
                 + "*) return 3 ;; esac; }; ")
 

@@ -67,16 +67,16 @@ ExecStart=/bin/bash -c 'for t in {0..30}; do lacks=""; \
   case "$(systemctl show -p NRestarts --value qwen38-ocr.service 2>/dev/null)" in ""|0) g=__OCR_ROOM_GIB__; \
   others="qwen38-flash qwen38-nemotron-super qwen38-kolibri qwen38-qwen4-35b qwen38-deepseek-v41" ;; \
   *) g=__OCR_AGAIN_GIB__; others="" ;; esac; \
-  for u in qwen38-mistral-5-nano $others; do \
+  case "$(systemctl show -p ActiveState -p Job --value qwen38-mistral-5-nano.service 2>/dev/null)" in inactive|failed) ;; *) \
+  echo "preflight: qwen38-ocr.service lacks room: qwen38-mistral-5-nano.service leaves as little as 12.7 GiB available. Stop Nano or use Load in the cockpit to take turns." >&2; sleep 1; exit 78 ;; esac; \
+  for u in $others; do \
   [ "$u" != qwen38-kolibri ] || grep -qsF -- "--gpu-memory-utilization 0.80" /etc/systemd/system/qwen38-kolibri.service || continue; \
   case "$(systemctl show -p ActiveState --value "$u.service" 2>/dev/null)" in active) ;; \
-  deactivating|refreshing) [ "$u" = qwen38-mistral-5-nano ] || continue ;; \
   activating|reloading) [ "$u" != qwen38-flash ] || continue ;; \
   inactive) [ "$u" != qwen38-flash ] && systemctl -q is-enabled "$u.service" 2>/dev/null \
   && [ "$(systemctl show -p ActiveEnterTimestampMonotonic --value "$u.service" 2>/dev/null)" = 0 ] || continue ;; \
   *) continue ;; esac; \
-  case "$u" in qwen38-mistral-5-nano) why="leaves as little as 12.7 GiB available" ;; \
-  qwen38-deepseek-v41) why="takes the box alone, about 4 GiB left at its lowest" ;; *) why="leaves the box 6.9 to 13.5 GiB at its lowest" ;; esac; \
+  case "$u" in qwen38-deepseek-v41) why="takes the box alone, about 4 GiB left at its lowest" ;; *) why="leaves the box 6.9 to 13.5 GiB at its lowest" ;; esac; \
   echo "preflight: qwen38-ocr.service lacks room: $u.service $why, and this lane holds __OCR_HOLDS_GIB__: load another lane, or load this one from the cockpit, which stops that lane first" >&2; sleep 1; exit 78; done; \
   for t in {0..10}; do while read -r k v _; do [ "$k" = MemAvailable: ] && break; done < /proc/meminfo; \
   [ -z "$v" ] || [ "$v" -ge $((g * 1048576)) ] && break; [ "$t" = 10 ] || sleep 3; done; \

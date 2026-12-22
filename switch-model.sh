@@ -2681,7 +2681,10 @@ if [ "$CHOICE" = "mistral-5-nano" ]; then
     if systemctl is-active --quiet qwen38-ocr.service 2>/dev/null; then
       echo "Stop OCR before starting Nano. Run sudo systemctl stop qwen38-ocr.service"
     fi
-    for u in qwen38-embed.service qwen38-clipstral.service qwen38-speech.service; do
+    if systemctl is-active --quiet qwen38-clipstral.service 2>/dev/null; then
+      echo "Stop Clipstral before starting Nano. Run sudo systemctl stop qwen38-clipstral.service"
+    fi
+    for u in qwen38-embed.service qwen38-speech.service; do
       if systemctl is-active --quiet "$u" 2>/dev/null; then
         echo "$u runs on the CPU and uses shared memory. To free that memory for Nano, run sudo systemctl stop $u"
       fi

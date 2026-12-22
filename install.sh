@@ -6196,9 +6196,9 @@ except Exception as e:
     if [ "$PROVE_OCR" -eq 1 ]; then
       if "$REPO_DIR/lanes/install-ocr.sh"; then OCR_STATE=proved; else OCR_STATE=unproved; fi
     fi
-    # A Nano proof asks the engine for a reply. Check OCR before stopping
-    # the current generation lane, even when OCR was installed separately.
-    if [ "$PROVE_MISTRAL_5_NANO" -eq 1 ] && ! bash "$REPO_DIR/servers/nano-preflight.sh" --ocr-only; then
+    # Check OCR and Clipstral before stopping the current generation lane,
+    # even when either service was installed separately.
+    if [ "$PROVE_MISTRAL_5_NANO" -eq 1 ] && ! bash "$REPO_DIR/servers/nano-preflight.sh" --check-side-services; then
       PROVE_MISTRAL_5_NANO=0
       MISTRAL_5_NANO_STATE=unproved
     fi
