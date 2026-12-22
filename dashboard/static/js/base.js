@@ -1501,19 +1501,21 @@ function laneJourneySteps(target, nano = null){
   if (nano){
     const cfg = (engines()[unit] || {}).nano || {};
     // Saving a profile and restarting are distinct jobs. A fresh server reading
-    // can still show the previous window if the second job did not run.
-    const active = servedTarget(unit) === target && F.liveEngine?.unit === unit ? F.liveEngine.window : 0;
-    const requested = cfg.windows?.[nano.nano_window]?.tokens;
+    // can still show the previous window or memory budget after the first job.
+    const live = servedTarget(unit) === target && F.liveEngine?.unit === unit ? F.liveEngine : null;
+    const requested = cfg.windows?.[nano.nano_window];
+    const share = requested?.memory?.[nano.nano_budget];
     const same = serving && serving[0] === unit && serving[1].state === 'ready' && !serving[1].restarting
       && cfg.window === nano.nano_window && cfg.budget === nano.nano_budget && whole && !steps.length
-      && !updateOwed(unit) && !(active && requested && active !== requested);
+      && !updateOwed(unit) && !(live?.window && requested && live.window !== requested.tokens)
+      && !(live?.share && share && live.share !== share);
     if (same && nano.nano_boot === 'keep') return [];
     steps.push({name:'switch', params:{target, ...nano},
       title:'Set Nano to ' + nano.nano_window.toUpperCase() + ' · ' + nanoBudgetLabel[nano.nano_budget],
       desc:(F.ocEnabled === false ? 'Verifies the checkpoint and leaves OpenCode alone. '
         : 'Verifies the checkpoint and updates managed clients. ')
         + (nano.nano_boot === 'keep' ? 'Keeps the current startup settings.' : 'Makes Nano the model that starts at boot.')});
-    if (same && active && active === requested) return steps;
+    if (same && live?.window && live.window === requested?.tokens) return steps;
   } else if (enabled !== unit || (curTarget && curTarget !== target) || (!curTarget && LANE_TARGETS[unit].length > 1 && target !== LANE_TARGETS[unit][0])
       || !whole || (pend && pendAsked && !applies))
     // for a boot lane that lacks a file, the step fetches or copies it: up to 102 GB, not a check

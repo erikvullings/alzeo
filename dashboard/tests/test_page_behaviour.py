@@ -3259,6 +3259,32 @@ class TheNewLaneOpensBothViews(unittest.TestCase):
         self.assertIn("compacts", on[0])
         self.assertNotIn("--with-opencode", on[2])
 
+    def test_nano_detects_a_pending_budget_change_at_the_same_window(self):
+        r = run(self, r"""
+        const unit = MISTRAL_5_NANO_UNIT, target = 'mistral-5-nano';
+        const nano = {window:'1m', budget:'shared', windows:{'1m':{tokens:1048576, memory:{shared:0.74,dedicated:0.82}}}};
+        feed({config: CONFIG, units: UNITS, lifecycle: life({[unit]: eng('ready', {target,elapsed:104,nano})}),
+              engine_info:{served_target:target,info:{context_length:1048576,version:'vLLM 0.20.1',
+                max_total_num_tokens:4765880, mem_fraction_static:0.82}}});
+        function action(boot) {
+          const opts = {nano_window:'1m', nano_budget:nano.budget, nano_boot:boot};
+          return laneJourneySteps(target,opts).map(s=>s.name === 'unit' ? s.params.verb : s.name);
+        }
+        lastAges.engine_info=2;
+        const mismatch=action('keep'), bootMismatch=action('select');
+        lastAges.engine_info=120;
+        const outdated=action('keep');
+        nano.budget='dedicated';
+        feed({lifecycle: life({[unit]: eng('ready',{target,elapsed:104,nano})})});
+        lastAges.engine_info=2;
+        report({mismatch,bootMismatch,outdated,same:action('keep'),boot:action('select')});
+        """)
+        self.assertEqual(r["mismatch"], ["switch", "restart"])
+        self.assertEqual(r["bootMismatch"], ["switch", "restart"])
+        self.assertEqual(r["outdated"], [])
+        self.assertEqual(r["same"], [])
+        self.assertEqual(r["boot"], ["switch"])
+
     def test_nano_uses_the_served_limit_and_preserves_a_warm_engine_for_a_boot_change(self):
         r = run(self, r"""
         const unit = MISTRAL_5_NANO_UNIT, target = 'mistral-5-nano';
