@@ -117,20 +117,42 @@ def requests(archive, meta, group):
                                                   max_tokens=group["cap"], ignore_eos=False)
 
 
-def write(files, dest, bodies=False):
+def separate(archive, group, pages):
+    """Fill and replay 32 independent histories. Put each receipt on its first page."""
+    n = pages * 1408
+    require(76 <= pages <= 112 and n <= len(archive), "Expected 76 to 112 pages")
+    branches = group["branches"]
+    require([b["i"] for b in branches] == list(range(32)), "Incomplete branch list")
+    require(len({tuple(b["suffix"][:11]) for b in branches}) == 32, "Duplicate receipt")
+    for step, cap in (("fill", 1), ("replay", 512), ("hold", 128)):
+        for branch in branches:
+            i, suffix = branch["i"], branch["suffix"]
+            require(len(suffix) == 52, "Unexpected question length")
+            prompt = archive[:33] + suffix[:11] + archive[33:n - 11] + suffix
+            yield f"{step}-{i:02}", dict(
+                model="mistral-5-nano", temperature=0, max_tokens=cap, ignore_eos=step != "replay",
+                stream=True, return_token_ids=True, skip_special_tokens=False, cache_salt=f"separate-GB10-21-{i}",
+                stream_options={"include_usage": True}, prompt=prompt,
+            )
+
+
+def write(files, dest, bodies=False, pages=None):
     for name, pin in PINS.items():
         require(name in files and hashlib.sha256(files[name]).hexdigest() == pin, f"Mismatch in {name}")
     dest.mkdir(mode=0o700)
     for name in PINS:
         with (dest / name).open("xb") as f:
             f.write(files[name])
-    if bodies:
+    if bodies or pages is not None:
         archive = array.array("I", files["archive.bin"])
         if sys.byteorder != "little":
             archive.byteswap()
         out = dest / "requests"
         out.mkdir(mode=0o700)
-        for label, payload in requests(archive.tolist(), json.loads(files["cases.json"]), json.loads(files["group1.json"])):
+        ids, group = archive.tolist(), json.loads(files["group1.json"])
+        rows = (requests(ids, json.loads(files["cases.json"]), group) if pages is None
+                else separate(ids, group, pages))
+        for label, payload in rows:
             with (out / (label + ".json")).open("x", encoding="ascii") as f:
                 json.dump(payload, f, separators=(",", ":"))
 
@@ -139,8 +161,13 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("tokenizer", type=Path, help="Local tekken.json from the Nano checkpoint")
     parser.add_argument("dest", type=Path, help="New directory for the three checked files")
-    parser.add_argument("--bodies", action="store_true", help="Write completion requests separately under requests/")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--separate-pages", type=int, metavar="N",
+                      help="Write 32 separate histories for N prefix pages of 1,408 tokens each (76 to 112)")
+    mode.add_argument("--bodies", action="store_true", help="Write completion requests separately under requests/")
     args = parser.parse_args()
-    write(prepare(args.tokenizer), args.dest, args.bodies)
+    if args.separate_pages is not None and not 76 <= args.separate_pages <= 112:
+        parser.error("--separate-pages requires 76 to 112 pages")
+    write(prepare(args.tokenizer), args.dest, args.bodies, args.separate_pages)
     for name, digest in PINS.items():
         print(f"{digest}  {name}")

@@ -64,6 +64,29 @@ class TestNanoArchive(unittest.TestCase):
             self.assertEqual(body["max_tokens"], 14)
             self.assertFalse(body["ignore_eos"])
 
+    def test_separate_histories(self):
+        ids = list(range(1408 * 77))
+        branches = [{"i": i, "suffix": [i] * 11 + [12] * 41} for i in range(32)]
+        count = 0
+        for label, body in CTX["separate"](ids, {"branches": branches}, 76):
+            phase, k = label.split("-")
+            i = int(k)
+            self.assertEqual(i, count % 32)
+            self.assertEqual(body["cache_salt"], f"separate-GB10-21-{i}")
+            self.assertEqual(body["max_tokens"], {"fill": 1, "replay": 512, "hold": 128}[phase])
+            self.assertEqual(body["ignore_eos"], phase != "replay")
+            self.assertEqual(len(body["prompt"]), 1408 * 76 + 52)
+            self.assertEqual(body["prompt"][:45], ids[:33] + [i] * 11 + [33])
+            self.assertEqual(body["prompt"][-53:], [1408 * 76 - 12] + branches[i]["suffix"])
+            count += 1
+        self.assertEqual(count, 96)
+        for pages in (75, 113):
+            with self.assertRaisesRegex(ValueError, "pages"):
+                next(CTX["separate"](ids, {"branches": branches}, pages))
+        branches[0]["suffix"] = branches[1]["suffix"]
+        with self.assertRaisesRegex(ValueError, "Duplicate"):
+            next(CTX["separate"](ids, {"branches": branches}, 76))
+
     def test_invalid_fingerprint_or_existing_directory(self):
         with tempfile.TemporaryDirectory() as work:
             out = Path(work) / "output"
