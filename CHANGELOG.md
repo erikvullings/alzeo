@@ -52,6 +52,16 @@ applications while keeping a long window per conversation. Reloading clears the 
   Alzeo 89.37%. At 16,384 tokens, stock led 506 to 494. That run alone cannot rule out
   a loss of more than three points.
 
+Before this release, a box installed it from its branch and loaded five lanes from the cockpit, one at
+a time: Qwen3.8 27B, Qwen4 35B-A3B in NVFP4 and FP8, DeepSeek V4.1 Flash and Mistral 5 Nano. On each,
+Claude Code, OpenCode, pi, Hermes, the OpenAI and Anthropic SDKs, LiteLLM and fetch from Node and Bun
+passed. On Nano, OpenCode's terminal and web interfaces, OpenCode and Claude Code agent sessions and
+the cockpit card at five widths passed too. Qwen4 35B-A3B NVFP4 and DeepSeek V4.1 Flash passed on
+their second run. In the first Qwen4 run, Hermes stopped a repetition loop of the model
+([#98](https://github.com/hasso5703/alzeo/issues/98)). In the first DeepSeek run, the test's own
+memory floor, set above what this lane uses by design, stopped it before its clients ran. After each
+lane, the boot setup and the client settings matched what they were before.
+
 Updates can restart the cockpit, the proxy and the Agent (OpenCode Web) to pick up changed
 code. Finish active requests before updating. A running model can keep its previous settings until its next Load.
 Thanks to [Kirill Morozov](https://github.com/hasso5703/alzeo/pull/101) for the initial lane integration.
