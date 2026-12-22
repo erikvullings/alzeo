@@ -1497,13 +1497,20 @@ function laneJourneySteps(target, nano = null){
   const whole = !lane || (F.lanesStartable || {})[lane] !== false;
   const switchAt = steps.length;
   if (nano){
-    const live = servingEngine(), cfg = (engines()[unit] || {}).nano || {};
-    const changed = cfg.window !== nano.nano_window || cfg.budget !== nano.nano_budget;
-    if (!changed && nano.nano_boot === 'keep' && live && live[0] === unit && !updateOwed(unit) && !steps.length) return [];
+    const cfg = (engines()[unit] || {}).nano || {};
+    // Saving a profile and restarting are distinct jobs. A fresh server reading
+    // can still show the previous window if the second job did not run.
+    const active = servedTarget(unit) === target && F.liveEngine?.unit === unit ? F.liveEngine.window : 0;
+    const requested = cfg.windows?.[nano.nano_window]?.tokens;
+    const same = serving && serving[0] === unit && serving[1].state === 'ready' && !serving[1].restarting
+      && cfg.window === nano.nano_window && cfg.budget === nano.nano_budget && whole && !steps.length
+      && !updateOwed(unit) && !(active && requested && active !== requested);
+    if (same && nano.nano_boot === 'keep') return [];
     steps.push({name:'switch', params:{target, ...nano},
       title:'Set Nano to ' + nano.nano_window.toUpperCase() + ' · ' + nanoBudgetLabel[nano.nano_budget],
       desc:'Verifies the checkpoint and updates the local clients. '
         + (nano.nano_boot === 'keep' ? 'Keeps the current startup settings.' : 'Makes Nano the model that starts at boot.')});
+    if (same && active && active === requested) return steps;
   } else if (enabled !== unit || (curTarget && curTarget !== target) || (!curTarget && LANE_TARGETS[unit].length > 1 && target !== LANE_TARGETS[unit][0])
       || !whole || (pend && pendAsked && !applies))
     // for a boot lane that lacks a file, the step fetches or copies it: up to 102 GB, not a check
@@ -1727,6 +1734,7 @@ function drawJourney(target, opts, nano, refresh){
   $('sheet').setAttribute('aria-describedby', 'sh-lede sh-warns sh-status');
   setText('sh-status', journeyTime(steps, unit, target)); $('sh-status').className = 'status';
   const go = $('sh-go'); go.disabled = false; go.className = 'btn primary'; setText(go, `Load ${LANE_NAME[unit]}`);
+  if (nanoBootOnly(steps)) setText(go, 'Set Nano at boot');
   if (nano && !steps.length){
     go.disabled = true;
     setText('sh-status', 'Nano is using these settings. Change an option to reload.');
@@ -1751,7 +1759,9 @@ function nanoSpaceWarning(plan, build){
     warnings.push(`The runtime build needs about ${NANO_BUILD_GIB} GiB. Docker has ${fmtGB(plan.docker_free)} free.`);
   return warnings.join(' ');
 }
+const nanoBootOnly = steps => steps.length === 1 && steps[0].name === 'switch' && steps[0].params?.nano_boot === 'select';
 function journeyTime(steps, unit, target, plan){
+  if (nanoBootOnly(steps)) return 'Update startup settings and clients without restarting Nano.';
   const boot = fmtMin(bootSeconds(unit) + 15), n = `${steps.length} step${steps.length > 1 ? 's' : ''}`, gb = targetGB(target);
   if (steps.some(s => s.name === 'prepare'))
     return `${n}: its first Load downloads first (the line under each step says how far it is), then it answers in about ${boot}`;
@@ -1876,10 +1886,15 @@ async function runJourney(){
   }
   // nothing is left to cancel: the button only closes the window, which closes itself below
   S.running = false; setText($('sh-cancel'), 'Close');
-  setText('sh-status', 'Done. The lane is booting: the Now view and the dock follow it.');
+  const bootOnly = nanoBootOnly(S.steps);
+  const done = F.config.dry_run ? 'Dry run complete. No changes were made.'
+    : bootOnly ? 'Nano is selected at boot. No engine restart was requested.'
+    : 'Done. The lane is booting. Follow it in Now or in the dock.';
+  setText('sh-status', done);
   if (S.hidden){   // put away: the page stays where the person went, a toast says it ended
     if (SHEET === S) closeSheet(); else journeyChanged();
-    toast(`Load ${TARGET_NAME[S.target]}: every step done. The lane is booting; the Now view and the dock follow it.`, 'ok', 7000);
+    toast(bootOnly || F.config.dry_run ? done
+      : `Load ${TARGET_NAME[S.target]} · every step done. The lane is starting. Follow it in Now or in the dock.`, 'ok', 7000);
     return;
   }
   setTimeout(() => { if (SHEET === S) closeSheet(); showView('now'); }, 900);

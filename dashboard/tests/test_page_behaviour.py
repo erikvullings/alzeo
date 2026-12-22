@@ -3237,6 +3237,34 @@ class TheNewLaneOpensBothViews(unittest.TestCase):
         self.assertEqual(r["verbs"], ["switch", "restart"])
         self.assertEqual(r["cmd"], ["bash", "switch-model.sh", "mistral-5-nano", "--nano-load", "128k", "compact"])
 
+    def test_nano_uses_the_served_limit_and_preserves_a_warm_engine_for_a_boot_change(self):
+        r = run(self, r"""
+        const unit = MISTRAL_5_NANO_UNIT, target = 'mistral-5-nano';
+        const nano = {window:'1m', budget:'dedicated', windows:{'1m':{tokens:1048576}}};
+        const cfg = {nano_window:'1m', nano_budget:'dedicated', nano_boot:'keep'};
+        feed({config: CONFIG, units: UNITS, lifecycle: life({[unit]: eng('ready', {target, elapsed:104, nano})})});
+        function verbs(p) {
+          return laneJourneySteps(target, {...cfg,...p}).map(s=>s.name === 'unit' ? s.params.verb : s.name);
+        }
+        F.liveEngine = {unit, window:131072, version:'0.20.1'};
+        F.target = target;
+        lastAges.engine_info = 1;
+        const wrong = verbs({}), wrongBoot = verbs({nano_boot:'select'});
+        lastAges.engine_info = 120;
+        const old = verbs({});
+        lastAges.engine_info = 1;
+        F.liveEngine.window = 1048576;
+        const boot = verbs({nano_boot:'select'}), budget = verbs({nano_boot:'select', nano_budget:'shared'});
+        const timing = journeyTime(laneJourneySteps(target, {...cfg, nano_boot:'select'}), unit, target);
+        F.update = {stale_engines:{[unit]:'unit updated'}};
+        report({wrong, wrongBoot, old, boot, budget, timing, update:verbs({nano_boot:'select'})});
+        """)
+        for key in ("wrong", "wrongBoot", "budget", "update"):
+            self.assertEqual(r[key], ["switch", "restart"], key)
+        self.assertEqual(r["old"], [])
+        self.assertEqual(r["boot"], ["switch"])
+        self.assertIn("without restarting", r["timing"])
+
     def test_nano_name_requires_its_image_even_when_the_version_matches(self):
         r = run(self, """
         const u=MISTRAL_5_NANO_UNIT, e={engine:'vLLM', label:'Alzeo GB10 Engine abcdef12 · vLLM b12x',
