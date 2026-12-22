@@ -495,7 +495,7 @@ def vllm_takes_parts(template, env, macros=True):
     try:
         root = env.parse(template)
         messages = _aliases_of(root, "messages")
-    except Exception:  # noqa: BLE001: vLLM falls back to its default here
+    except Exception:  # noqa: BLE001  # vLLM falls back to its default here
         return False
     message_vars = []
     for loop in root.find_all(n.For):
@@ -621,7 +621,7 @@ def render(env, template, roles, tools, parts=False, hands=None):
         env.from_string(pick(template, tools)).render(messages=msgs, tools=tools,
                                                       add_generation_prompt=True, bos_token="", eos_token="")
         return None
-    except Exception as e:  # noqa: BLE001: any refusal of the template is the finding
+    except Exception as e:  # noqa: BLE001  # any refusal of the template is the finding
         return f"{type(e).__name__}: {e}"
 
 
@@ -656,7 +656,7 @@ def native_render(encoder, roles, tools, parts=False, hands=None):
     try:
         encoder.Qwen4ChatEncoder(None).render_string(msgs, tools, add_generation_prompt=True)
         return None
-    except Exception as e:  # noqa: BLE001: any refusal of the encoder is the finding
+    except Exception as e:  # noqa: BLE001  # any refusal of the encoder is the finding
         return f"{type(e).__name__}: {e}"
 
 
