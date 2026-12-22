@@ -3325,6 +3325,88 @@ class TheNewLaneOpensBothViews(unittest.TestCase):
         self.assertEqual(choices, {(w, b) for w in windows for b in settings})
         self.assertEqual(run(self, "report(NANO_GX10_POOLS);"), pools)
 
+    def test_nano_now_action_uses_agent_only_when_available(self):
+        r = run(self, r"""
+        const unit = MISTRAL_5_NANO_UNIT, target='mistral-5-nano';
+        const s = {config: CONFIG, units: UNITS, lifecycle: life({[unit]:eng('ready',{target})})};
+        const observations = [];
+        for (const [enabled,up] of [[false,false],[false,true],[true,false],[true,true]]){
+          F.agent = {enabled:up,relay:{listening:up},server:{healthy:up}};
+          F.ocEnabled = enabled;
+          feed(s);
+          const b = BAYS.get(unit);
+          b.root.click();
+          observations.push([b.act.textContent,activeView]);
+          showView('now');
+        }
+        report(observations);
+        """)
+        self.assertEqual(r, [["Details", "lanes"]] * 3 + [["Open Agent", "agent"]])
+
+    def test_nano_facts_expire_on_a_restart_even_when_its_name_stays_the_same(self):
+        r = run(self, r"""
+        const u=MISTRAL_5_NANO_UNIT, target='mistral-5-nano';
+        const nano={window:'128k',budget:'compact',windows:{'128k':{tokens:131072,memory:{compact:0.615}}}};
+        function read(age,info) {
+          const e=eng('ready',{target,elapsed:12,boots:[100],nano,pools:{last:4500000}});
+          const data=wrap({config: CONFIG,units: UNITS,lifecycle:life({[u]:e}),engine_info:{served_target:target,info}});
+          data.engine_info.ts-=age;
+          apply(data);
+          return [livePool(u,e),laneKind(u),singleLimit(),txt('eng-pool'),txt('eng-ctx'),F.maxRun,
+                  txt('eng-single'),BAYS.get(u).kind.textContent,LCARDS.get(u).kind.textContent];
+        }
+        const full={version:'vLLM',max_total_num_tokens:4779587,context_length:1048576,
+                    mem_fraction_static:0.82,max_running_requests:32};
+        const first=read(0,full), stale=read(55,full);
+        const partial=read(1,{version:'vLLM',context_length:131072});
+        drawJourney(target, {}, {nano_window:'128k',nano_budget:'compact',nano_boot:'keep'}, false);
+        const awaiting=txt('sh-status');
+        closeSheet();
+        const latest=read(0,{...full,context_length:131072,max_total_num_tokens:953987,mem_fraction_static:0.615});
+        drawJourney(target, {}, {nano_window:'128k',nano_budget:'compact',nano_boot:'keep'}, false);
+        const confirmed=txt('sh-status');
+        closeSheet();
+        const missing=read(0,{}), pending=laneJourneySteps(target,{nano_window:'128k',nano_budget:'compact',nano_boot:'select'});
+        report({first,stale,partial,latest,awaiting,confirmed,missing,pending:pending.map(x=>x.params.nano_boot)});
+        """)
+        self.assertEqual(r["first"][2], 1048576)
+        self.assertEqual(r["pending"], ["only"])
+        for k in ("stale", "partial", "missing"):
+            row = r[k]
+            self.assertFalse(row[0])
+            self.assertEqual([row[i] for i in [2, 3, 5, 6]], [None, "…", None, "…"])
+            self.assertNotIn("1M", " ".join(row[i] for i in (1, 7, 8)))
+        self.assertEqual(r["stale"][4], "…")
+        self.assertIn("saved", r["stale"][1].lower())
+        self.assertEqual(r["latest"][:3], [True, "Text and images, 128K context", 131072])
+        self.assertIn("saved", r["awaiting"].lower())
+        self.assertIn("using these settings", r["confirmed"])
+
+    def test_nano_image_and_activity_scale_follow_the_serving_engine(self):
+        r = run(self, r"""
+        const u=MISTRAL_5_NANO_UNIT, target='mistral-5-nano';
+        const nano={'qwen38-mistral-5-nano':{image:'nano-build'}}, text={'qwen38-embed':{image:'text-build'}};
+        feed({config: CONFIG, units: UNITS,engine_info:{served_target:'stock',info:{max_running_requests:4}},
+              lifecycle:life({[U27]:eng('ready')})});
+        const list=[];
+        for (const containers of [{...text,...nano},{...nano,...text},text]){
+          feed({containers:{containers},engine_info:{served_target:target,info:{version:'vLLM'}},
+                lifecycle:life({[u]:eng('ready',{target}),[EMBED_UNIT]:eng('ready')})});
+          list.push([txt('eng-image'),txt('px-cont')]);
+        }
+        const scales = [];
+        for (const key of ['act','req']) {
+          SERIES[key]=[1,4,8,32]; const auto=requestScale(key);
+          F.maxRun=32;
+          scales.push([auto,...SERIES[key].map(x=>x/requestScale(key))]);
+          F.maxRun=null;
+        }
+        report({list,scales});
+        """)
+        self.assertEqual(r["list"][:2], [["nano-build", "qwen38-mistral-5-nano"]] * 2)
+        self.assertEqual(r["list"][2], ["no serving container", "none"])
+        self.assertEqual(r["scales"], [[32, 1 / 32, 4 / 32, 8 / 32, 1]] * 2)
+
     def test_nano_load_counts_speech_alongside_embeddings_without_stopping_either(self):
         r = run(self, r"""
         const unit = MISTRAL_5_NANO_UNIT, target = 'mistral-5-nano';

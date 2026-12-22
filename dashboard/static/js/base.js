@@ -518,7 +518,8 @@ const laneKind = unit => {
     const n = live || (installed && installed.tokens) || w;
     if (!n) return k;
     const label = n === 1048576 ? '1M' : n % 1024 === 0 ? n / 1024 + 'K' : fmtN(n);
-    return 'Text and images, ' + label + ' context';
+    const unconfirmed = servingEngine()?.[0] === unit && !live;
+    return 'Text and images, ' + label + (unconfirmed ? ' saved context' : ' context');
   }
   return w >= 1000000 && /262K tokens/.test(k) ? k.replace('262K tokens', '1M tokens') : k;
 };
@@ -571,6 +572,17 @@ const lastGood = {}, renderErr = {}, warned = {};
 function warnOnce(name, msg){ if (warned[name] === msg) return; warned[name] = msg; console.warn(name, msg); }
 // order matters a little: config, units and engine info feed the others
 const ORDER = ['config', 'units', 'repo', 'engine_info', 'engine_fast', 'lifecycle', 'machine', 'gpu'];
+// engine_info runs less often than lifecycle. A same-name restart can
+// change both limits. Validate the incoming frame before any panel reads it.
+function currentNanoSample(state, ages, errors){
+  if (!state.engine_info && !state.lifecycle) return true;
+  const reading = state.engine_info?.data;
+  const e = (state.lifecycle?.data?.engines ?? engines())[MISTRAL_5_NANO_UNIT];
+  if (reading?.served_target !== 'mistral-5-nano' && (!e || UNIT_DOWN.has(e.state))) return true;
+  return !!(e && !UNIT_DOWN.has(e.state) && !errors.lifecycle && !errors.engine_info
+    && reading?.served_target === 'mistral-5-nano' && e.elapsed != null
+    && ages.engine_info != null && ages.engine_info < e.elapsed);
+}
 function apply(state){
   lastState = state; lastMsgAt = Date.now();
   const serverNow = Math.max(0, ...Object.values(state).map(w => w && w.ts ? w.ts : 0));
@@ -583,13 +595,16 @@ function apply(state){
     ages[name] = lastGood[name] != null ? Math.max(0, serverNow - lastGood[name]) : null;
   }
   const names = ORDER.filter(n => n in state).concat(Object.keys(state).filter(n => !ORDER.includes(n)));
+  const fresh = currentNanoSample(state, ages, errors);
+  if (!fresh && !names.includes('engine_info')) names.unshift('engine_info');
   for (const name of names){
+    const stale = name === 'engine_info' && !fresh;
     const fns = HANDLERS[name]; if (!fns) continue;
     const wrap = state[name] || {};
     for (const fn of fns){
       try{
-        if (errors[name]) throw new Error(errors[name]);
-        fn(wrap.data || {});
+        if (errors[name] && !stale) throw new Error(errors[name]);
+        fn(stale ? {} : wrap.data || {});
         delete renderErr[name]; delete warned[name];
       }catch(e){
         if (!errors[name]) renderErr[name] = e.message;   // a bug here, not a dead source
@@ -1519,7 +1534,9 @@ function laneJourneySteps(target, nano = null){
       return [{name:'switch', params:{target, ...nano}, title:'Retry the Nano client update',
         desc:'Verifies the checkpoint and reapplies client settings. ' + AGENT_RESTART}];
     if (same && nano.nano_boot === 'keep') return [];
-    if (same && nano.nano_boot === 'select' && live?.window === requested?.tokens)
+    // A boot-only choice changes no active settings, even while we wait for
+    // a sample after a restart. A measured mismatch above still forces a Load.
+    if (same && nano.nano_boot === 'select')
       return [{name:'switch', params:{target, nano_boot:'only'}, title:'Start Nano at boot',
         desc:'Verifies the checkpoint and keeps the current engine and Agent running.'}];
     steps.push({name:'switch', params:{target, ...nano},
@@ -1810,7 +1827,12 @@ function drawJourney(target, opts, nano, refresh){
   if (nanoBootOnly(steps)) setText(go, 'Set Nano at boot');
   if (nano && !steps.length){
     go.disabled = true;
-    setText('sh-status', 'Nano is using these settings. Change an option to reload.');
+    const selected = engines()[unit]?.nano?.windows?.[nano.nano_window];
+    const live = F.liveEngine;
+    const confirmed = live?.unit === unit && servedTarget(unit) === target && selected?.tokens === live.window
+      && live.share > 0 && live.share === selected.memory?.[nano.nano_budget];
+    setText('sh-status', confirmed ? 'Nano is using these settings. Change an option to reload.'
+      : 'These settings are saved. Waiting for the engine to confirm the active profile.');
   }
   SHEET = {mode: 'journey', target, steps, idx: 0, onClose: opts.onClose, nano};
   if (!refresh) openSheet(nano ? 'sh-nano-window' : 'sh-go');
@@ -2508,6 +2530,7 @@ ntRender();
 
 // ── sparklines: canvas, bounded series, device resolution ─────────────────────
 const SERIES = {};
+const requestScale = name => Math.max(4, F.maxRun || 0, ...(SERIES[name] || []));
 function push(name, v, max = 180){ (SERIES[name] = SERIES[name] || []).push(v); if (SERIES[name].length > max) SERIES[name].shift(); }
 function drawSpark(canvas, name, color, yMax, opts = {}){
   if (!canvas || !canvas.getContext) return;
@@ -2567,13 +2590,13 @@ on('agent', d => { F.agent = d; });
 on('containers', d => { F.containers = d.containers || {}; });
 on('job', renderJob);
 on('engine_info', d => {
-  if (d.prompt_ceiling_tokens != null) F.ceiling = d.prompt_ceiling_tokens;
+  F.ceiling = d.prompt_ceiling_tokens ?? null;
   F.target = d.served_target || null;
   const i = d.info || {};
   F.model = i.model_path || null;
-  if (i.max_total_num_tokens) F.pool = i.max_total_num_tokens;
-  if (i.context_length) F.window = i.context_length;
-  if (i.max_running_requests) F.maxRun = i.max_running_requests;
+  F.pool = i.max_total_num_tokens || null;
+  F.window = i.context_length || null;
+  F.maxRun = i.max_running_requests || null;
 });
 on('engine_fast', d => { F.load = (d.load || [])[0] || {}; F.noEngine = !d.load; F.memFloor = d.mem_floor || F.memFloor; F.prompt = d.prompt || null; F.canary = !!d.canary_inflight; });
 on('machine', d => { F.machine = d; });

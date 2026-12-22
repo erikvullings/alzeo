@@ -170,6 +170,9 @@ with that name. It never mounts your actual home. This flag requires `--project`
 ## Context and memory
 
 In **Now** or **Lanes**, choose **Load** and check **Context & memory**.
+While Nano serves, use **Lanes → Change context & memory** to change its profile.
+The active card in **Now** opens **Agent** when OpenCode Web is available.
+Otherwise **Details** takes you to **Lanes**.
 
 * **Per request** includes instructions, history, images, tool results and the answer.
   A new installation starts at **1M**. Choose a smaller limit to bound individual conversations.

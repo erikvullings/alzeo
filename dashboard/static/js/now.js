@@ -96,6 +96,8 @@ function renderPool(){
 
 // ── the rack: a bay per lane ──────────────────────────────────────────────────
 const BAYS = new Map();
+const bayView = unit => unit === MISTRAL_5_NANO_UNIT && (F.ocEnabled === false || !agentReady())
+  ? 'lanes' : LANE_META[unit].view;
 function bay(unit){
   let b = BAYS.get(unit); if (b) return b;
   // a button a screen reader calls a button: its listitem role said "list item" for each of the 21 (accessibility audit, 2026-12-07)
@@ -115,7 +117,7 @@ function bay(unit){
   root.addEventListener('click', () => {
     const e = engines()[unit];
     if (!installed(unit)) return toast(`${LANE_NAME[unit]} is not installed on this box. ${installHint(unit)}`, 'warn', 8000);
-    if (seated(unit)) return showView(e.state === 'ready' || e.state === 'degraded' ? LANE_META[unit].view : 'lanes');
+    if (seated(unit)) return showView(e.state === 'ready' || e.state === 'degraded' ? bayView(unit) : 'lanes');
     askJourney(laneTarget(unit) || LANE_TARGETS[unit][0]);
   });
   BAYS.set(unit, b); $('rack').append(root);
@@ -180,7 +182,7 @@ function renderRack(){
     const viewOpen = v => ({agent: 'the agent', transcribe: 'transcription'})[v] || v;
     const launch = unit === MISTRAL_5_NANO_UNIT ? 'Load' : 'Load this lane';
     const open = unit === MISTRAL_5_NANO_UNIT ? 'Agent' : viewOpen(LANE_META[unit].view);
-    setText(b.act, offerNano ? 'Install help' : !has ? 'Not installed' : here ? (st === 'ready' || st === 'degraded' ? (LANE_META[unit].view === 'lanes' ? 'Details' : `Open ${open}`) : 'Details') : launch);
+    setText(b.act, offerNano ? 'Install help' : !has ? 'Not installed' : here ? (st === 'ready' || st === 'degraded' ? (bayView(unit) === 'lanes' ? 'Details' : `Open ${open}`) : 'Details') : launch);
     b.root.setAttribute('aria-label', `${LANE_META[unit].title}${NEW_LANES.has(unit) ? ', new' : ''}${BETA_LANES.has(unit) ? ', beta' : ''}: ${!has ? 'not installed' : stateLabel(e)}. ${b.act.textContent}.${badge ? ' ' + badge.title + '.' : ''}`);
   });
   soonBays();
@@ -411,7 +413,7 @@ function renderActivity(){
   // a text lane
   const n = runningReqs(l), w = waitingReqs(l);
   setText('act-title', 'Requests'); setText('act-v', String(n)); setText('act-k', (n ? 'running' : 'nothing running') + (n || w ? `, ${w} waiting` : ''));
-  push('act', n, 180); drawSpark($('act-spark'), 'act', cssVar('--brand'), Math.max(4, F.maxRun || 4), {what: 'Requests running', empty: 'quiet so far'});
+  push('act', n, 180); drawSpark($('act-spark'), 'act', cssVar('--brand'), requestScale('act'), {what: 'Requests running', empty: 'quiet so far'});
   const held = physTokens(l);
   // a long prompt the cache could not serve, with how far it has got, so a wait is not taken for a hang (issue #61;
   // said by the Now view's lede before, gone with it on 2026-11-08)

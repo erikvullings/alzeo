@@ -329,11 +329,12 @@ on('engine_info', d => {
   const ver = String(i.version ?? 'n/a').split('+')[0];
   setText('eng-ver', named || (/^\d/.test(ver) ? 'SGLang ' + ver : ver));
 });
-on('containers', d => {
-  const serving = Object.entries(d.containers || {}).find(([, c]) => c.image);
-  setText('eng-image', serving ? serving[1].image.replace(/@sha256:([0-9a-f]{12})[0-9a-f]+/, '@$1…') : 'no serving container');
-  setTitle('eng-image', serving ? serving[1].image : '');
-  setText('px-cont', serving ? serving[0] : imageServing() || videoServing() ? 'none (a diffusion lane runs natively)' : 'none');
+afterApply(() => {
+  const name = servingEngine()?.[0].replace(/\.service$/, '');
+  const image = name && !lastErrors.containers && F.containers?.[name]?.image;
+  setText('eng-image', image ? image.replace(/@sha256:([0-9a-f]{12})[0-9a-f]+/, '@$1…') : 'no serving container');
+  setTitle('eng-image', image || '');
+  setText('px-cont', image ? name : imageServing() || videoServing() ? 'none (a diffusion lane runs natively)' : 'none');
 });
 on('canary', d => {
   setText('px-probe', F.canaryTxt || '…');

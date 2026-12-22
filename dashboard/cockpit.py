@@ -2642,6 +2642,7 @@ def nemotron_engine_info(models: list | None = None):
             "kv_cache_dtype": labels.get("cache_dtype"),
             "mem_fraction_static": float(labels["gpu_memory_utilization"]) if labels.get("gpu_memory_utilization") else None,
             "quantization": TABLE_LANES[unit][3] if target else None,
+            "max_running_requests": _unit_int(nemotron_unit_path(unit), r"--max-num-seqs[ =](\d+)") if target else None,
             "speculative_algorithm": B12X_SPEC.get(unit) if target else None,
             # its draft length, from the unit that started it (the engine does not publish it)
             "speculative_num_draft_tokens": _unit_int(nemotron_unit_path(unit),
