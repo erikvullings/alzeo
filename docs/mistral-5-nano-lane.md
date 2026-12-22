@@ -48,6 +48,48 @@ For a **persistent switch**, `./switch-model.sh mistral-5-nano` verifies the che
 the lane for boot and prints the commands to change the running model. To refresh client limits
 while keeping both the default model and the boot choice, use `--clients`.
 
+## Try a screenshot
+
+With Nano ready, run this from the Alzeo checkout on the Spark. It sends a
+[screenshot included in the repository](img/cockpit-phone.png) to the default local proxy.
+It works with Python 3 alone, including on an installation without OpenCode.
+
+```bash
+python3 -I - <<'PY'
+import base64, json
+from http.client import HTTPConnection
+from pathlib import Path
+
+key = (Path.home() / ".config/qwen38/api-key").read_text().strip()
+headers = {"Authorization": f"Bearer {key}", "Content-Type": "application/json"}
+proxy = HTTPConnection("127.0.0.1", 30001, timeout=180)
+proxy.request("GET", "/v1/models", headers=headers)
+catalog = proxy.getresponse()
+model = "mistral-5-nano"
+if catalog.status != 200 or not any(m["id"] == model for m in json.load(catalog)["data"]):
+    raise SystemExit("Load Nano first and check your local proxy settings.")
+
+png = base64.b64encode(Path("docs/img/cockpit-phone.png").read_bytes()).decode()
+content = [
+    {"type": "text", "text": "List the four menu items under Operate in order. Only the labels."},
+    {"type": "image_url", "image_url": {"url": "data:image/png;base64," + png}},
+]
+request = {"model": model, "messages": [{"role": "user", "content": content}],
+           "reasoning_effort": "low", "max_tokens": 2048}
+proxy.request("POST", "/v1/chat/completions", json.dumps(request), headers)
+response = proxy.getresponse()
+if response.status != 200:
+    raise SystemExit(f"Chat request failed with HTTP {response.status}")
+choice = json.load(response)["choices"][0]
+print(choice["message"]["content"] or f"Generation ended with {choice['finish_reason']}")
+proxy.close()
+PY
+```
+
+Look for **Now**, **Lanes**, **Traffic** and **Machine**, in that order. For text alone,
+replace `content` with a string. Even the [low reasoning setting](clients.md#the-surface)
+can use part of the output budget before the visible reply.
+
 ## First turn and cache
 
 The first startup compiles GPU kernels. Keep the lane's build cache between starts.

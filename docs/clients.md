@@ -186,7 +186,8 @@ and `ultra` xhigh), top-level or in `chat_template_kwargs`, and `enable_thinking
 `tool_calls`. `/v1/systemone` is not served on it: System One is not measured on Qwen4 yet. Its window
 is 1,048,576 tokens, and its KV cache holds it whole (1,278,336 tokens at its share of 0.72).
 
-[Mistral 5 Nano](mistral-5-nano-lane.md) accepts text, image attachments and tool calls. For OpenAI chat,
+[Mistral 5 Nano](mistral-5-nano-lane.md) accepts text, image attachments and tool calls.
+[Try the included screenshot](mistral-5-nano-lane.md#try-a-screenshot) with Python 3. For OpenAI chat,
 set `reasoning_effort` at the top level. For Anthropic Messages, use `output_config.effort`. The available
 levels are `low`, `high` and `max`. The proxy maps `none` and `minimal` to `low`, `medium` to `high` and
 `xhigh` to `max`. Even `low` allows reasoning tokens. Allow room for them in the output budget.
