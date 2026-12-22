@@ -34,6 +34,7 @@ lane reused 36 to 38% of its prompts from the cache (2026-10-22), so it changes 
 """
 import json
 import os
+import re
 import shutil
 import sys
 import urllib.error
@@ -67,9 +68,15 @@ def read_key() -> str:
         raise SystemExit(1)
 
 
+def _mapping(value) -> dict:
+    return value if isinstance(value, dict) else {}
+
+
 def opencode_config() -> dict:
+    if os.path.lexists(CONFIG_DIR / "opencode.off"):
+        return {}
     try:
-        return json.loads((CONFIG_DIR / "opencode.json").read_text())
+        return _mapping(json.loads((CONFIG_DIR / "opencode.json").read_text()))
     except (OSError, ValueError):
         return {}
 
@@ -82,17 +89,27 @@ def proxy_base(cfg: dict) -> str:
     if os.environ.get("CLAUDE_LOCAL_URL"):
         # as the OpenAI clients write the same address, too
         return os.environ["CLAUDE_LOCAL_URL"].rstrip("/").removesuffix("/v1")
-    for prov in (cfg.get("provider") or {}).values():
-        url = ((prov or {}).get("options") or {}).get("baseURL") or ""
-        if isinstance(url, str) and url:
-            return url.rstrip("/").removesuffix("/v1")
+    # Only infer the loopback address that install.sh generates. An unrelated
+    # provider added to the file must never receive this box's key.
+    for prov in _mapping(cfg.get("provider")).values():
+        url = _mapping(_mapping(prov).get("options")).get("baseURL")
+        if not isinstance(url, str):
+            continue
+        local = re.fullmatch(r"(http://127\.0\.0\.1:([1-9][0-9]{0,4}))/v1/?", url)
+        if local and int(local[2]) <= 65535:
+            return local[1]
     return (os.environ.get("QWEN38_PROXY_URL") or DEFAULT_BASE).rstrip("/")
 
 
 # The probe goes to the box itself, never through an HTTP proxy the shell names: urllib follows
 # http_proxy, and the box's key went out in clear to it unless no_proxy named 127.0.0.1 (found in
 # review, 2026-10-24).
-DIRECT = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+DIRECT = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect())
 
 
 def proxy_words(error: urllib.error.HTTPError) -> str:
@@ -146,8 +163,9 @@ NO_ROOM = (0, 0)
 
 
 def opencode_limits(cfg: dict, model: str) -> tuple[int, int] | None:
-    for prov in (cfg.get("provider") or {}).values():
-        limit = (((prov or {}).get("models") or {}).get(model) or {}).get("limit") or {}
+    for prov in _mapping(cfg.get("provider")).values():
+        models = _mapping(_mapping(prov).get("models"))
+        limit = _mapping(_mapping(models.get(model)).get("limit"))
         context, output, input_ = limit.get("context"), limit.get("output"), limit.get("input")
         if isinstance(context, int) and isinstance(output, int) and context > 0 and output > 0:
             if isinstance(input_, int) and 0 < input_ < context:
@@ -163,7 +181,7 @@ def opencode_limits(cfg: dict, model: str) -> tuple[int, int] | None:
     return None
 
 
-def claude_pair(limits: tuple[int, int] | None, window: int, cc_output: int) -> tuple[int, int, str]:
+def claude_pair(limits: tuple[int, int] | None, window: int, cc_output: int, *, model: str = "") -> tuple[int, int, str]:
     """(CLAUDE_CODE_MAX_CONTEXT_TOKENS, max_tokens, where they come from)."""
     block = min(cc_output, 20_000) + 3_000      # its longest prompt is the context minus this
     if limits and limits != NO_ROOM:
@@ -177,6 +195,12 @@ def claude_pair(limits: tuple[int, int] | None, window: int, cc_output: int) -> 
             room = window - output - min(STEP_MARGIN, window // 4)
             return min(context, max(0, room)) + block, output, "opencode limits capped to the served window"
         return context + block, output, "this lane's opencode limits"
+    if limits is None and model == "mistral-5-nano" and window in (131_072, 262_144, 524_288, 1_048_576):
+        # A --no-opencode install has no provider file. Nano can still report
+        # the selected window on every load. Leave a full step after the answer.
+        output = 32_000 if window == 131_072 else 64_000
+        prompt = (window - STEP_MARGIN - output) // 1_000 * 1_000
+        return prompt + block, output, "Nano's served window"
     context, output = FALLBACK
     if window and context - block + output > window:     # a lane smaller than every one today
         context = max(0, window - output + block)
@@ -262,7 +286,7 @@ def main(argv: list[str]) -> int:
     except ValueError:
         say(f"CLAUDE_CODE_MAX_OUTPUT_TOKENS={os.environ['CLAUDE_CODE_MAX_OUTPUT_TOKENS']} is not a number of tokens")
         return 2
-    context, output, why = claude_pair(opencode_limits(cfg, model), window, cc_output)
+    context, output, why = claude_pair(opencode_limits(cfg, model), window, cc_output, model=model)
     env = dict(os.environ)
     env.update({
         "ANTHROPIC_BASE_URL": base,

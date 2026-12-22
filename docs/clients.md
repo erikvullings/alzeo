@@ -282,8 +282,10 @@ below (`0` turns a ceiling off).
   model and the timeouts you set yourself are kept (an extra body of yours without
   `max_tokens` gets the lane's, and an `ANTHROPIC_MODEL` naming a Claude model is
   said, as Claude Code then sizes the context for that model); the endpoint and the
-  key are always the box's, unless `CLAUDE_LOCAL_URL` names another proxy. It
-  reaches the box directly, never through an HTTP proxy your shell names, and tells
+  key come from the box. Set `CLAUDE_LOCAL_URL` to use another trusted proxy.
+  Model discovery accepts the installer's loopback address from the generated
+  provider file and rejects redirects. It reaches the box directly, bypasses
+  any HTTP proxy your shell names, and tells
   Claude Code to do the same. The installer leaves any other `claude-local` where it is, but
   for the one the reply to discussion #59 gave to copy there (2026-10-22): that
   one is kept beside it as `claude-local.from-59`, and replaced. The pair comes
@@ -294,9 +296,11 @@ below (`0` turns a ceiling off).
   answer budget (228,000 and 32,000 on Qwen3.8 Flash-Next FP4-Local, 578,000 and 185,000 on
   the 27B in its 1M mode). opencode may reach one worst step past its context,
   and that step is the margin left for what Claude Code adds to a prompt and
-  only estimates. A lane opencode has no limits for gets 205,000 and 32,000,
-  which fit every lane's window, every pool measured on a 128 GB box and Bolt's
-  on a 64 GB one; the 27B's pool on a 64 GB box is smaller (opencode's fit gives
+  only estimates. With OpenCode disabled, the launcher skips its file.
+  [Mistral 5 Nano](mistral-5-nano-lane.md#using-claude-local-without-opencode)
+  supplies its current window even on those installations. The fallback for
+  other lanes missing limits is 205,000 and 32,000, bounded by the serving
+  window. The 27B's pool on a 64 GB box is smaller (opencode's fit gives
   it 37,000 and 12,000 there), and with opencode off it is the proxy's refusal of
   a prompt past the pool that makes Claude Code compact. It does not set `CLAUDE_CODE_ATTRIBUTION_HEADER=0`:
   on the Ornith lane Claude Code reused 36 to 38% of its prompts from the cache

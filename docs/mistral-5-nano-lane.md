@@ -133,6 +133,23 @@ lanes and reopen any running terminal client to pick up the settings. A manual
 provider change inside OpenCode can keep the previous buffer. Alzeo respects an
 existing custom buffer and `auto: false`. Those settings can change these thresholds.
 
+### Using claude-local without OpenCode
+
+Start a new `claude-local` session after changing the window. With `--no-opencode`,
+the launcher gets Nano's window from the local proxy. It leaves at least 25,000
+tokens for an extra step on top of the prompt and the full answer.
+
+| Window | Prompt budget | Answer cap |
+| --- | ---: | ---: |
+| 128K | 74,000 | 32,000 |
+| 256K | 173,000 | 64,000 |
+| 512K | 435,000 | 64,000 |
+| 1M | 959,000 | 64,000 |
+
+These are launcher budgets. Claude Code chooses when to summarize. Your own
+context and answer settings take precedence. With OpenCode enabled, the launcher
+uses the [managed limits](clients.md) when available.
+
 ## What runs locally
 
 The lane runs [Alzeo GB10 Engine](https://github.com/hasso5703/alzeo/pkgs/container/nano-gb10).

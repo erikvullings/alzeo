@@ -239,6 +239,53 @@ class EndToEnd(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertEqual(saw["env"]["CLAUDE_CODE_MAX_CONTEXT_TOKENS"], "205000")
 
+    def test_nano_without_opencode_follows_each_live_window(self):
+        # --no-opencode removes the generated file. Only the serving engine knows the window.
+        import runpy
+        profiles = runpy.run_path(str(REPO / "clients/oc-mistral-5-nano.py"))["WINDOWS"]
+        self.addCleanup(setattr, Fake, "models", Fake.models)
+        (self.cfg / "opencode.json").unlink()
+        (self.cfg / "opencode.off").touch()
+        for window, prompt, answer, _ in profiles.values():
+            with self.subTest(window=window):
+                Fake.models = {"data": [{"id": "mistral-5-nano", "max_model_len": window}]}
+                r, saw = self.launch(env={"QWEN38_PROXY_URL": self.base})
+                self.assertEqual(r.returncode, 0, r.stderr)
+                env = saw["env"]
+                self.assertEqual(env["CLAUDE_CODE_MAX_CONTEXT_TOKENS"], str(prompt + 23_000))
+                self.assertEqual(json.loads(env["CLAUDE_CODE_EXTRA_BODY"]), {"max_tokens": answer})
+                self.assertGreaterEqual(window - prompt - answer, cl.STEP_MARGIN)
+
+    def test_nano_does_not_read_stale_opencode_limits_after_opt_out(self):
+        self.addCleanup(setattr, Fake, "models", Fake.models)
+        name = "mistral-5-nano"
+        Fake.models = {"data": [{"id": name, "max_model_len": 1048576}]}
+        (self.cfg / "opencode.json").write_text(json.dumps({"provider": {"old": {"models": {
+            name: {"limit": {"context": 27000, "output": 8000}}}}}}))
+        params = {"QWEN38_PROXY_URL": self.base, "CLAUDE_CODE_MAX_OUTPUT_TOKENS": "8000"}
+        r, saw = self.launch(env=params)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(saw["env"]["CLAUDE_CODE_MAX_CONTEXT_TOKENS"], "38000")
+        (self.cfg / "opencode.off").touch()
+        r, saw = self.launch(env=params)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(saw["env"]["CLAUDE_CODE_MAX_CONTEXT_TOKENS"], "970000")
+        self.assertEqual(json.loads(saw["env"]["CLAUDE_CODE_EXTRA_BODY"]), {"max_tokens": 64_000})
+        r, saw = self.launch(env={**params, "CLAUDE_CODE_MAX_CONTEXT_TOKENS": "43210",
+                                  "CLAUDE_CODE_EXTRA_BODY": '{"max_tokens": 987}'})
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(saw["env"]["CLAUDE_CODE_MAX_CONTEXT_TOKENS"], "43210")
+        self.assertEqual(json.loads(saw["env"]["CLAUDE_CODE_EXTRA_BODY"]), {"max_tokens": 987})
+
+    def test_nano_fallback_requires_a_recognized_serving_window(self):
+        self.addCleanup(setattr, Fake, "models", Fake.models)
+        for name, window in (("mistral-5-nano", 0), ("mistral-5-nano", 1000000), ("other", 1048576)):
+            with self.subTest(name=name, window=window):
+                Fake.models = {"data": [{"id": name, "max_model_len": window}]}
+                r, saw = self.launch()
+                self.assertEqual(r.returncode, 0, r.stderr)
+                self.assertEqual(saw["env"]["CLAUDE_CODE_MAX_CONTEXT_TOKENS"], "205000")
+
     def test_the_probe_goes_to_the_box_even_with_an_http_proxy_set(self):
         # urllib followed http_proxy, and the key went out in clear to it unless no_proxy named
         # 127.0.0.1 (found in review, 2026-10-24); Claude Code is told to go direct too
@@ -279,6 +326,26 @@ class EndToEnd(unittest.TestCase):
         self.assertEqual(r.returncode, 1)
         self.assertIn("lists no model", r.stderr)
         self.assertNotIn("Traceback", r.stderr)
+
+    def test_model_discovery_stops_at_redirects(self):
+        destination = self.base + "/v1/models"
+
+        class Redirect(Fake):
+            def do_GET(self):
+                self.send_response(302)
+                self.send_header("Location", destination)
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+
+        srv = ThreadingHTTPServer(("127.0.0.1", 0), Redirect)
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        self.addCleanup(srv.server_close)
+        self.addCleanup(srv.shutdown)
+        r, saw = self.launch(env={"CLAUDE_LOCAL_URL": f"http://127.0.0.1:{srv.server_port}"})
+        self.assertEqual(Fake.seen, [])
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("answered HTTP 302", r.stderr)
+        self.assertIsNone(saw)
 
     def test_the_proxy_s_own_words_are_said(self):
         """It knows a lane that starts from none at all; this said "a lane may be starting" of both, and of
@@ -382,6 +449,21 @@ class TheCommandsOfClaudeCode(unittest.TestCase):
 
 
 class TheProxyItReaches(unittest.TestCase):
+    def test_only_the_local_proxy_is_selected_implicitly(self):
+        from unittest.mock import patch
+        proxy = "http://127.0.0.1:31001"
+        with patch.dict(os.environ, {"CLAUDE_LOCAL_URL": "", "QWEN38_PROXY_URL": proxy}):
+            for url in ("https://provider.invalid/v1", "http://127.0.0.1:1@provider.invalid/v1",
+                        "http://127.0.0.1:12/prefix/v1", "http://localhost:61001/v1",
+                        "http://127.0.0.1:65536/v1", "http://127.0.0.1:0/v1"):
+                with self.subTest(url=url):
+                    cfg = {"provider": {"custom": {"options": {"baseURL": url}}}}
+                    self.assertEqual(cl.proxy_base(cfg), proxy)
+                    cfg["provider"]["local"] = {"options": {"baseURL": "http://127.0.0.1:31002/v1"}}
+                    self.assertEqual(cl.proxy_base(cfg), "http://127.0.0.1:31002")
+            with patch.dict(os.environ, {"CLAUDE_LOCAL_URL": "https://box.invalid/v1"}):
+                self.assertEqual(cl.proxy_base({}), "https://box.invalid")
+
     def test_with_no_opencode_config_the_launchers_port(self):
         # with --no-opencode there is no opencode.json, and the default port missed a box whose
         # proxy listens elsewhere (found in review, 2026-10-24); checked in this process, so no old
