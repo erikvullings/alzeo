@@ -11,6 +11,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 HERE = Path(__file__).resolve()
 DASH = HERE.parents[1]
@@ -48,6 +49,41 @@ class TheConfigAsOpencodeReadsIt(unittest.TestCase):
         self.real.write_text(text)
         out = self.cp.collect_opencode()
         return out.get("data", out)["real"]
+
+    def test_off_does_not_read_an_independent_client_or_run_the_fitter(self):
+        marker = self.tmp / "cfg/opencode.off"
+        marker.touch()
+        self.addCleanup(marker.unlink)
+        launcher = self.tmp / ".local/bin/oc"
+        launcher.parent.mkdir(parents=True, exist_ok=True)
+        launcher.touch()
+        self.real.write_text('{"model":"personal/test"}')
+        real_read = Path.read_text
+
+        def read(path, *args, **kwargs):
+            if path in {self.real, self.real.with_suffix(".jsonc"), launcher}:
+                raise AssertionError("independent OpenCode files must stay private")
+            return real_read(path, *args, **kwargs)
+
+        with patch.object(Path, "read_text", read), patch.object(self.cp, "maybe_autofit") as fit:
+            result = self.cp.collect_opencode()
+            out = result.get("data", result)
+            self.assertFalse(out["enabled"])
+            self.assertTrue(out["real"]["present"])
+            self.assertIsNone(out["real"]["default"])
+            self.assertEqual(out["real"]["limits"], {})
+            self.assertIsNone(out["fit"])
+            fit.assert_not_called()
+
+    def test_only_a_jsonc_is_a_present_config(self):
+        self.real.unlink(missing_ok=True)
+        other = self.real.with_suffix(".jsonc")
+        other.write_text('// Personal settings\n{"model":"other/m"}')
+        self.addCleanup(other.unlink)
+        result = self.cp.collect_opencode()
+        out = result.get("data", result)
+        self.assertTrue(out["real"]["present"])
+        self.assertEqual(out["real"]["default"], "other/m")
 
     def test_the_launcher_is_read_as_the_opencode_it_starts(self):
         # OpenCode 2's launcher, the default since v1.56.0, lifts no cap: the page read "output cap ?" (found 2026-11-30)

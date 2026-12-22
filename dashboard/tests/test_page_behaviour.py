@@ -3237,6 +3237,28 @@ class TheNewLaneOpensBothViews(unittest.TestCase):
         self.assertEqual(r["verbs"], ["switch", "restart"])
         self.assertEqual(r["cmd"], ["bash", "switch-model.sh", "mistral-5-nano", "--nano-load", "128k", "compact"])
 
+    def test_nano_load_respects_opencode_opt_out(self):
+        r = run(self, r"""
+        const unit = MISTRAL_5_NANO_UNIT, target = 'mistral-5-nano';
+        const nano = {window:'128k', budget:'compact',
+          windows:{'128k':{tokens:131072, memory:{compact:0.615},compaction:119808}}};
+        feed({config: CONFIG, units: UNITS, lifecycle: life({[unit]: eng('ready', {target,elapsed:104,nano})})});
+        function choose(enabled){
+          feed({opencode: {enabled, real:{present:true,default:null,limits:{}},launcher:{present:false},fit:null}});
+          const data = pickNano(target,{});
+          const step = laneJourneySteps(target,{...data, nano_budget:'shared'}).find(x => x.name === 'switch');
+          return [txt('sh-nano-oc'),step.desc,cannotWhy('fit_opencode')];
+        }
+        report([choose(false),choose(true)]);
+        """)
+        off, on = r
+        self.assertIn("OpenCode integration is off", off[0])
+        self.assertNotIn("compacts", off[0])
+        self.assertNotIn("updates the local clients", off[1])
+        self.assertIn("--with-opencode", off[2])
+        self.assertIn("compacts", on[0])
+        self.assertNotIn("--with-opencode", on[2])
+
     def test_nano_uses_the_served_limit_and_preserves_a_warm_engine_for_a_boot_change(self):
         r = run(self, r"""
         const unit = MISTRAL_5_NANO_UNIT, target = 'mistral-5-nano';

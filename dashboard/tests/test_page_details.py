@@ -624,6 +624,18 @@ class AnUnreadableOpencodeConfigSaysSo(unittest.TestCase):
     """U31: a config that does not parse read like an empty one: "none" for the default
     model, "not declared" for the limits."""
 
+    def test_off_does_not_show_a_personal_model_or_an_old_limit(self):
+        r = run(self, r"""
+        feed({opencode: {enabled: false, real: {present: true, default:'private/project',
+             limits:{'qwen38/qwen3.8-27b':{context:24000, output:123}}},
+             launcher: {present: true, ours: false}, fit: null}});
+        report([txt('oc-state'), txt('oc-default'), txt('oc-lim27'), txt('oc-launcher')]);
+        """)
+        self.assertIn("--no-opencode", r[0])
+        self.assertNotIn("private", r[1])
+        self.assertNotIn("123", r[2])
+        self.assertNotIn("foreign", r[3])
+
     def test_the_error_is_shown(self):
         r = run(self, r"""
         feed({opencode: {enabled: true, real: {present: true, default: null, limits: {}, error: 'Expecting value: line 3 column 5 (char 20)'},

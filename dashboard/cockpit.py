@@ -3319,8 +3319,13 @@ def collect_opencode():
     out = {"node_id": "local", "enabled": not off.exists(),
            "off_note": off.read_text(errors="replace").strip()[:100] if off.exists() else None,
            "launcher": {"present": launcher.exists(), "ours": False, "cap": None, "major": None},
-           "real": {"present": real.exists(), "default": None, "limits": {}},
+           "real": {"present": real.exists() or real.with_suffix(".jsonc").exists(), "default": None, "limits": {}},
            "artifact": {"present": art.exists(), "default": None}}
+    if not out["enabled"]:
+        # Report presence only. Do not read an independent client's model,
+        # launcher or limits, or schedule a job to resize its context.
+        out.update(follows=None, why="OpenCode integration is off", fit=None)
+        return out
     if launcher.exists():
         txt = launcher.read_text(errors="replace")
         out["launcher"]["ours"] = "dgx-spark-qwen38" in txt

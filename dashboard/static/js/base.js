@@ -967,6 +967,8 @@ const MISTRAL_5_NANO_CANNOT = {
   flush_cache: 'The Mistral 5 Nano lane evicts prefixes automatically. This engine has no manual flush endpoint.',
   fit_opencode: 'The Mistral 5 Nano lane sets OpenCode limits from the window you choose at load.'};
 function cannotWhy(name){
+  if (name === 'fit_opencode' && F.ocEnabled === false)
+    return 'OpenCode integration is off. Use ./install.sh --with-opencode to turn it on.';
   const s = servingEngine();
   return !s ? '' : s[0] === KOLIBRI_UNIT ? (KOLIBRI_CANNOT[name] || '') : s[0] === FLASH_LOCAL_UNIT ? (FLASH_LOCAL_CANNOT[name] || '')
     : s[0] === FLASH_UNSLOTH_UNIT ? (FLASH_UNSLOTH_CANNOT[name] || '') : s[0] === LFM3_UNIT ? (LFM3_CANNOT[name] || '')
@@ -1508,7 +1510,8 @@ function laneJourneySteps(target, nano = null){
     if (same && nano.nano_boot === 'keep') return [];
     steps.push({name:'switch', params:{target, ...nano},
       title:'Set Nano to ' + nano.nano_window.toUpperCase() + ' · ' + nanoBudgetLabel[nano.nano_budget],
-      desc:'Verifies the checkpoint and updates the local clients. '
+      desc:(F.ocEnabled === false ? 'Verifies the checkpoint and leaves OpenCode alone. '
+        : 'Verifies the checkpoint and updates managed clients. ')
         + (nano.nano_boot === 'keep' ? 'Keeps the current startup settings.' : 'Makes Nano the model that starts at boot.')});
     if (same && active && active === requested) return steps;
   } else if (enabled !== unit || (curTarget && curTarget !== target) || (!curTarget && LANE_TARGETS[unit].length > 1 && target !== LANE_TARGETS[unit][0])
@@ -1672,8 +1675,10 @@ function pickNano(target, opts){
       : (100 * share).toFixed(1) + '% of unified memory targeted.';
     const purpose = {compact: 'Leaves room for other apps.', shared: 'Extra cache for parallel work.', dedicated: 'Largest shared cache for a dedicated box.'};
     setText('sh-nano-memory', purpose[b] + ' ' + aim);
-    setText('sh-nano-oc', fmtN(info.tokens) + ' tokens including the answer. OpenCode 2 normally compacts near '
-      + fmtN(info.compaction) + '. The KV pool is shared across requests.');
+    const client = F.ocEnabled === false ? 'OpenCode integration is off.'
+      : 'OpenCode 2 normally compacts near ' + fmtN(info.compaction) + '.';
+    setText('sh-nano-oc', fmtN(info.tokens) + ' tokens including the answer. ' + client
+      + ' The KV pool is shared across requests.');
     return {nano_window:k, nano_budget:b, nano_boot:!atBoot && boot.checked ? 'select' : 'keep'};
   };
   panel.onchange = () => {
@@ -2504,7 +2509,10 @@ on('engine_info', d => {
 on('engine_fast', d => { F.load = (d.load || [])[0] || {}; F.noEngine = !d.load; F.memFloor = d.mem_floor || F.memFloor; F.prompt = d.prompt || null; F.canary = !!d.canary_inflight; });
 on('machine', d => { F.machine = d; });
 on('gpu', d => { F.gpu = d; });
-on('opencode', d => { F.ocfit = d.fit || null; });
+on('opencode', d => {
+  F.ocEnabled = d.enabled;
+  F.ocfit = d.enabled === false ? null : d.fit || null;
+});
 // The pool a lane's facts show. The history holds the boots this cockpit watched, so a
 // cockpit restarted after the serving lane booted read the boot before as "this boot"
 // (400,384 tokens beside a live 491,136 on 2026-09-30): the serving text lane shows

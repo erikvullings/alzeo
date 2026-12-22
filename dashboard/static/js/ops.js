@@ -1006,6 +1006,16 @@ on('agent', d => { const o = $('log-opt-agent'); if (o) o.hidden = !d.enabled; }
 
 // ── Settings ──────────────────────────────────────────────────────────────────
 on('opencode', d => {
+  if (d.enabled === false){
+    show('oc-limdef-k', false); show('oc-limdef', false);
+    cap('oc-cap', 'off', ''); setText('oc-state', 'off (installed with --no-opencode)' + (d.off_note ? `, ${d.off_note}` : ''));
+    setText('oc-default', d.real.present ? 'Personal config present' : 'No OpenCode config found');
+    setText('oc-launcher', d.launcher.present ? 'Present, unmanaged' : 'none');
+    for (const id of ['oc-limdef-k','oc-limdef','oc-lim27','oc-limflash','oc-fit']) setText(id, 'off');
+    $('oc-fit').className = 'wrap';
+    show('oc-cmd', false); setText('oc-note', 'Switches leave your OpenCode default model alone. Turn the integration back on with ./install.sh --with-opencode');
+    badge('settings', '', ''); return;
+  }
   const bad = d.real.error ? 'unknown: the config does not parse' : null;
   // OpenCode 2's limits of the Qwen4 lane carry the window in context and the compaction's in input (oc-fit-limits.py, v2_limits)
   const lim = l => bad || (l && l.context ? `${fmtN(l.context)} context, ${l.input && l.input < l.context ? `${fmtN(l.input)} input, ` : ''}${fmtN(l.output || 0)} out` : 'not declared');
@@ -1020,14 +1030,6 @@ on('opencode', d => {
   if (showDef){
     setText('oc-limdef-k', `Limits, ${defKey.includes('/') ? defKey.split('/').slice(1).join('/') : defKey}`);
     setText('oc-limdef', lim(defLim));
-  }
-  if (!d.enabled){
-    show('oc-limdef-k', false); show('oc-limdef', false);
-    cap('oc-cap', 'off', ''); setText('oc-state', 'off (installed with --no-opencode)' + (d.off_note ? `, ${d.off_note}` : ''));
-    setText('oc-default', d.real.present ? (bad || d.real.default || 'none') + ' (your own config, never touched)' : 'no opencode config on this box');
-    setText('oc-launcher', d.launcher.present ? (d.launcher.ours ? 'this repo’s oc is still there (stale)' : 'a foreign oc') : 'none');
-    show('oc-cmd', false); setText('oc-note', 'Switches leave your opencode default model alone. Turn the integration back on with ./install.sh --with-opencode');
-    badge('settings', '', ''); return;
   }
   const ok = d.follows;
   cap('oc-cap', ok === true ? 'follows the lane' : ok === false ? 'differs' : 'on', ok === true ? 'ok' : ok === false ? 'warn' : '');
