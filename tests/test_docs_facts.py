@@ -176,10 +176,18 @@ class TheDiskNeedsAreThePreflights(unittest.TestCase):
                            r"|Qwen4\s+35B-A3B\s+FP8|Cyber-Frost\s+35B\s+FP8|Qwen4\s+35B-A3B|DeepSeek\s+V4\.1\s+Flash\s+1214"
                            r"|Mistral\s+5\s+Nano"
                            r"|pplx-embed\s+v1\s+0\.6B|Mistral\s+Multimodal\s+Embed\s+1B|OvisOCR3) lane\s+\(([^)]*)\)", overview)}
-        flags = dict(re.findall(r"--no-(image-h3|image|video|kolibri|nemotron-super|nemotron|flash-local|ornith-122b|flash-unsloth|transcribe"
-                                r"|lfm25|lfm3|inkling|qwen4-35b-fp8|qwen4-35b|cyber-frost-35b|deepseek-v41|mistral-5-nano"
-                                r"|embeddings|clipstral|ocr)\s+leave the .*?"
-                                r"\((?:vLLM, |llama\.cpp, |SGLang, |TEI, |PyTorch, |TensorFold, |ds4-dfm-rs, )?(\d+) GB\)", sh, re.S))
+        # A new engine label used to make the match borrow the size of the next flag.
+        # Keep each option and its continuation lines together. Read the names from the overview.
+        flags = {}
+        for option in re.split(r"(?m)^  (?=--[a-z])", sh):
+            entry = re.match(r"--no-([\w-]+)\s+leave the ", option)
+            if not entry or entry[1] not in said:
+                continue
+            self.assertNotIn(entry[1], flags)
+            sizes = re.findall(r"\((?:vLLM, |llama\.cpp, |SGLang, |TEI, |PyTorch, |TensorFold, "
+                               r"|ds4-dfm-rs, |Alzeo GB10 Engine, )?(\d+) GB\)", option)
+            self.assertEqual(len(sizes), 1, entry[1])
+            flags[entry[1]] = sizes[0]
         self.assertEqual(set(said), {"image", "video", "kolibri", "nemotron", "nemotron-super", "flash-local", "ornith-122b",
                                      "flash-unsloth", "image-h3", "transcribe", "lfm25", "lfm3", "inkling", "qwen4-35b",
                                      "qwen4-35b-fp8", "cyber-frost-35b", "deepseek-v41", "mistral-5-nano", "embeddings", "clipstral", "ocr"}, overview)
