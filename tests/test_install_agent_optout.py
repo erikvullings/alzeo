@@ -97,3 +97,7 @@ NO_OPENCODE=1
         self.assertNotIn("sudo ", self.disable())
         self.assertFalse(self.generated.exists())
         self.assertTrue(self.off.is_file())
+
+
+if __name__ == "__main__":
+    unittest.main()
