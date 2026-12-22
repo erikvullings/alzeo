@@ -13,8 +13,11 @@
   margins. The [capability tests](#capability-tasks) measure answers separately.
 - [Speed](#decode-speed). On one GB10 at temperature 1, the median of three single-stream
   six-task averages was 29.49 tok/s for stock and 60.68 for Alzeo. A second start
-  gave 29.35 and 58.95. At [32 streams](#aggregate-output-time-to-first-token-and-pauses) we count total output
-  across all requests.
+  gave 29.35 and 58.95. At a [limit of 32 streams](#aggregate-output-time-to-first-token-and-pauses),
+  the best total throughput for 36 tasks was 223.93 and 325.58 tok/s.
+  With [exactly 32 simultaneous requests](#exactly-32-requests-at-a-time) and no refills,
+  the selected configurations reached 254.31 and 325.49 tok/s across the whole machine.
+  Median first content arrived in 8.27 and 5.12 seconds, respectively.
 - [Answers](#capability-results-22-december-2026). The candidate met seven of eight
   criteria. IFEval strict fell from 90.76% to 87.62%. That miss blocks a release.
 
@@ -342,6 +345,93 @@ per request and take the last 800 characters for the checks above. Match
 the codes in `expected` in order, separated by one space. For the parallel
 requests, the last identifier belongs to one particular request. Each
 neighboring pair also reverses the order of the first two identifiers.
+
+## What prefix warming buys on the first turn
+
+Each pair shows **stock / Alzeo**. We replay the same isolated client
+requests directly to each local engine, with a 64-token cap at
+temperature 1. First measures time from sending the request to receiving the
+first nonempty reasoning, text or tool event. Gap is the longest pause between
+these events. Prep is separate time spent warming the prefix before sending.
+The clock excludes client startup, the cockpit proxy and screen rendering.
+
+| Client | Prefix | Input | Cache hits | Prep ms | First ms | Gap ms |
+| --- | --- | --- | --- | --- | --- | --- |
+| OpenCode | No prefix | 4,749 | 0 / 0 | 0.00 / 0.00 | 2127.05 / 1995.60 | 61.80 / 44.00 |
+| OpenCode | Common | 4,749 | 1,280 / 0 | 1079.50 / 1066.10 | 1732.20 / 1993.65 | 61.75 / 44.05 |
+| OpenCode | Project | 4,749 | 4,736 / 4,736 | 2168.95 / 2078.20 | 377.00 / 169.50 | 61.00 / 43.75 |
+| OpenCode | Repeat | 4,749 | 4,736 / 4,736 | 0.00 / 0.00 | 372.35 / 154.50 | 63.10 / 42.40 |
+| claude-local | No prefix | 11,635 | 0 / 0 | 0.00 / 0.00 | 4421.15 / 4321.25 | 62.90 / 43.35 |
+| claude-local | Common | 11,635 | 704 / 704 | 831.65 / 785.80 | 4322.75 / 4369.90 | 62.55 / 42.75 |
+| claude-local | Project | 11,635 | 11,584 / 11,584 | 4362.25 / 4344.30 | 420.40 / 234.55 | 61.90 / 43.35 |
+| claude-local | Repeat | 11,635 | 11,584 / 11,584 | 0.00 / 0.00 | 403.45 / 225.80 | 63.00 / 43.70 |
+| OpenCode | Git, old | 4,749 | 0 / 0 | 2237.80 / 2143.75 | 2118.80 / 1989.50 | 62.35 / 43.55 |
+| OpenCode | Git, current | 4,749 | 4,736 / 4,736 | 2162.80 / 2071.35 | 377.50 / 167.35 | 61.90 / 43.90 |
+| claude-local | Git, old | 11,765 | 0 / 0 | 4354.80 / 5060.10 | 4609.05 / 5443.70 | 62.95 / 44.20 |
+| claude-local | Git, current | 11,765 | 11,520 / 11,264 | 4424.30 / 5088.15 | 620.05 / 532.25 | 61.75 / 44.60 |
+| Agent | No prefix | 4,759 | 0 / 0 | 0.00 / 0.00 | 2131.55 / 2051.45 | 63.15 / 39.80 |
+| Agent | Old common | 4,759 | 0 / 0 | 1021.05 / 932.80 | 2115.40 / 2048.15 | 58.25 / 40.85 |
+| Agent | Common | 4,759 | 1,408 / 1,408 | 1089.15 / 1056.55 | 1852.65 / 1695.70 | 61.45 / 40.75 |
+
+Each cell is a median over six trials, or four for Git. We rotate the
+order and separate cache namespaces. No prefix starts with an empty cache
+for this request on a loaded model. Repeat immediately resends that same
+request. Common uses only the shared start of two clean sessions. Project
+adds explicitly enabled project context. For Git we compare ignoring and
+recognizing the repository marker. The Agent comparison uses the OpenCode
+Web request with the old and corrected model label and tool configuration.
+
+For these measurements the OpenCode common prefix had 1,427 tokens. The
+Web request matched its first 1,425 tokens. A project with instructions in
+`AGENTS.md` diverged at offset 1,392. Alzeo reused 1,408 tokens for Web and
+zero for that project. Stock reused 1,408 and 1,280, respectively. Also,
+warming 704 reusable tokens did not shorten the measured first turn on
+claude-local with Alzeo. Warming the project takes longer yet can move
+most of the work ahead of the first request. It requires explicit opt-in.
+
+### Exactly 32 requests at a time
+
+We use the selected stock configuration with one probabilistic draft token and
+the Alzeo package with three, as in the first-turn comparison. Three separate
+waves, no refills, 512-token cap, temperature 1 and zero prefix hits. Both servers reached 32 running requests in every wave. Overlap is the
+time between the last client start and the first finish. Decode per stream
+averages individual decode rates. Total tok/s counts all outputs over wall time
+from first launch to last finish, including prefill.
+
+| Wave | Output | Launch ms | Total s | Overlap s | Decode per stream | Total tok/s |
+| --- | --- | --- | --- | --- | --- | --- |
+| 1 | 16,384 / 16,384 | 3.25 / 3.25 | 65.47 / 48.66 | 57.78 / 37.51 | 9.55 / 13.12 | 250.26 / 336.70 |
+| 2 | 16,384 / 16,384 | 3.11 / 2.97 | 64.26 / 50.70 | 58.27 / 39.35 | 9.53 / 13.04 | 254.96 / 323.16 |
+| 3 | 16,384 / 16,384 | 3.74 / 2.20 | 64.43 / 50.34 | 57.60 / 37.99 | 9.68 / 12.90 | 254.31 / 325.49 |
+
+| Thirty-two at a time | Stock | Alzeo |
+| --- | --- | --- |
+| Median total, tok/s | 254.31 | 325.49 |
+| Equal share of total, tok/s | 7.95 | 10.17 |
+| Decode p05 per stream, tok/s | 8.86 | 11.41 |
+| Decode median per stream, tok/s | 9.650 | 12.915 |
+| Decode p95 per stream, tok/s | 10.12 | 15.21 |
+| First content median, ms | 8,267.78 | 5,119.99 |
+| First content p95, ms | 9,473.35 | 6,086.19 |
+
+An equal share divides the unrounded total by 32, including prompt processing
+and waiting for the slowest request. The decode rates use the time from the
+first to the last content chunk of each stream. We measure the first content
+from each request's own start. Median and nearest-rank percentiles pool all 96
+streams. The [earlier throughput comparison](#aggregate-output-time-to-first-token-and-pauses)
+uses 36 requests with up to 32 running at once.
+To reproduce the three waves, use `bench/bench-nano.py --burst-32` with
+the same task inputs and a fresh server.
+
+From the repository root, recompute the first turns, concurrency statistics
+and archive counts from the two numeric files. This checks stored flags and
+timestamps. It cannot independently rescore text from a count.
+
+```bash
+python3 -I bench/check-nano-service.py /path/to/downloaded/files
+```
+
+`nano-first.json` SHA-256 `94f8397a4b13f489cf7c96c72c05ad6d9c03e54a1a738ec58faa24cb30c8584f`.
 
 ## What the binary preserves
 

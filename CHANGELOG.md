@@ -23,9 +23,13 @@ applications without shortening every conversation. Reloading clears the prefix 
   with the original MXFP4 weights. The cockpit identifies the package separately from the
   vLLM version reported by the API.
 - On the reference GB10, stock and Alzeo reached 29.49 and 60.68 tok/s on the six-task
-  single-stream test at temperature 1. With up to 32 concurrent requests, total throughput
-  reached 223.93 and 325.58 tok/s. The [offline checker](bench/check-nano-speed.py)
+  single-stream test at temperature 1. Across 36 tasks with up to 32 running, the best
+  totals were 223.93 and 325.58 tok/s. The [offline checker](bench/check-nano-speed.py)
   recalculates the rankings, including a column for the selected package.
+- With [exactly 32 requests](docs/mistral-5-nano-evidence.md#exactly-32-requests-at-a-time)
+  and no refills, the two selected engines delivered 254.31 and 325.49 tok/s in total.
+  The first content arrived after a median 8.27 seconds on stock and 5.12 on Alzeo.
+  Both retrieved all five requested codes from 1,047,552 tokens of input.
 - The [first numerical study](docs/mistral-5-nano-evidence.md#initial-study-21-december-2026)
   missed both KL bounds. A follow-up passed all ten checks on fresh excerpts and all ten
   with the first study included. The measurements do not establish identical outputs.
