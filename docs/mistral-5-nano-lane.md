@@ -189,6 +189,13 @@ The window argument accepts `128k`, `256k`, `512k` or `1m`. The memory argument 
 `compact`, `shared` (Balanced) or `dedicated` (Maximum). Use `--nano-profile` in place
 of `--nano-load` to also select Nano at boot. The installed service remembers both choices.
 
+The proxy checks long requests against its usable pool and any operator limit.
+A plain array of token IDs sent to `/v1/completions` is counted by length.
+For images it estimates the tokens from the size in the image header. Nano
+fits the long edge to 1,540 pixels when necessary, then uses a 28-pixel grid
+with one separator per row. An unreadable header gets the full 3,080-token
+allowance. The engine's reported prompt usage is authoritative.
+
 ### When OpenCode compacts
 
 These are the defaults with Alzeo-managed **OpenCode 2.5.1**. OpenCode counts the

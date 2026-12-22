@@ -95,6 +95,59 @@ class NanoEffort(unittest.TestCase):
             p._SERVED.update(names=(NAME,), engine="sglang")
             upstream()
 
+    def test_ceiling_is_independent_of_completion_id_whitespace(self):
+        p = self.proxy
+        with patch.object(p, "pool_tokens", return_value=2000000), patch.dict(p._POOL, window=1048576), \
+                patch.object(p, "floor_refusal", return_value=None), patch.object(p, "_api_key", return_value=""), \
+                patch.object(p, "PROMPT_CEILING_TOKENS", 500), patch.object(p, "FLASH_PROMPT_CEILING_TOKENS", 0), \
+                patch.object(p, "log"), patch.object(p.urllib.request, "urlopen") as send:
+            self.assertFalse(p.wedge_possible(p.pool_tokens()))
+            for n in (500, 501):
+                for sep in ((",", ":"), (", ", ": ")):
+                    with self.subTest(count=n, sep=sep):
+                        body = json.dumps({"model": NAME, "prompt": [1] * n}, separators=sep).encode()
+                        handler = Mock(path="/v1/completions", _pair_alt=None, _peer="test")
+                        handler._floor_refused.return_value = False
+                        handler._stopped_now.return_value = True
+                        p.H._forward(handler, body, False)
+                        if n == 500:
+                            handler._answer.assert_not_called()
+                            handler._stopped_now.assert_called_once()
+                        else:
+                            handler._answer.assert_called_once()
+                            status, _, error = handler._answer.call_args.args
+                            self.assertEqual(status, 400)
+                            self.assertIn("501 prompt tokens", json.loads(error)["error"]["message"])
+            send.assert_not_called()
+
+    def test_guard_recounts_the_selected_effort_and_tools(self):
+        p = self.proxy
+        with patch.object(p, "_api_key", return_value="unused"), patch.object(p.urllib.request, "urlopen") as send:
+            send.return_value.read.return_value = b'{"count": 51, "input_tokens": 62}'
+            base = {"model": NAME, "messages": [{"role": "user", "content": "Hi"}], "tools": [{"name": "time"}]}
+            for level in ("low", "high", "max"):
+                for path, opts, expected in (
+                    (CHAT, {"reasoning_effort": level, "add_generation_prompt": True}, 51),
+                    ("/v1/messages", {"output_config": {"effort": level}}, 62),
+                ):
+                    request = {**base, **opts}
+                    data = json.dumps({**request, "stream": True, "max_tokens": 64}).encode()
+                    with self.subTest(path=path, effort=level):
+                        self.assertEqual(p.tokenize_count(data, path), expected)
+                        self.assertEqual(json.loads(send.call_args.args[0].data), request)
+            p._SERVED.update(names=("other",))
+            self.assertEqual(p.tokenize_count(data, path), 62)
+            self.assertNotIn("output_config", json.loads(send.call_args.args[0].data))
+
+    def test_nano_image_tokens_use_the_merged_grid_with_row_markers(self):
+        p = self.proxy
+        for width, height, tokens in ((1, 1, 2), (28, 29, 4), (29, 28, 3), (1920, 1080, 56*31),
+                                      (1080, 1920, 32*55), (5000, 2, 56), (2000, 2000, 56*55)):
+            with self.subTest(width=width, height=height):
+                self.assertEqual(p._image_tokens(width, height), tokens)
+        self.assertEqual(p._image_ceiling(), 56*55)
+        self.assertIsNone(p._image_tokens(0, 33))
+
     def test_chat_and_counts(self):
         levels = {"none": "low", "minimal": "low", "low": "low", "medium": "high",
                   "high": "high", "xhigh": "max", "max": "max"}

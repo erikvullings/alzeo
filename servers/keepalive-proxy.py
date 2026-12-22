@@ -2908,6 +2908,25 @@ def _image_dims(raw):
     return None
 
 
+def _nano_serving():
+    return _SERVED["engine"] == "vllm" and "mistral-5-nano" in _SERVED["names"]
+
+
+# tekken.json, image: 14-pixel patches merged in pairs. Mistral Common
+# ImageEncoder._image_to_num_tokens rounds before padding the merged grid.
+_NANO_IMAGE_EDGE = 1540
+_NANO_IMAGE_STEP = 28
+
+
+def _nano_image_tokens(w, h):
+    scale = max(w, h) / _NANO_IMAGE_EDGE
+    if scale > 1:
+        w, h = max(1, round(w / scale)), max(1, round(h / scale))
+    # One separator per row. The final separator becomes the image end token.
+    cols, rows = math.ceil(w / _NANO_IMAGE_STEP), math.ceil(h / _NANO_IMAGE_STEP)
+    return (cols + 1) * rows
+
+
 def _image_tokens(w, h):
     """Prompt tokens one image of this size really costs.
 
@@ -2926,6 +2945,8 @@ def _image_tokens(w, h):
     """
     if w <= 0 or h <= 0:
         return None
+    if _nano_serving():
+        return _nano_image_tokens(w, h)
     if set(_SERVED.get("names") or ()) & INKLING_VISION_NAMES:
         return -(-w // INKLING_PATCH_PX) * -(-h // INKLING_PATCH_PX) + INKLING_WRAP_TOKENS
     f = MEDIA_PATCH_PX
@@ -2974,6 +2995,8 @@ INKLING_WRAP_TOKENS = 3
 
 def _image_ceiling():
     """The most tokens any image can cost: the processor clamps it to MEDIA_MAX_PIXELS."""
+    if _nano_serving():
+        return _nano_image_tokens(_NANO_IMAGE_EDGE, _NANO_IMAGE_EDGE)
     return MEDIA_MAX_PIXELS // (MEDIA_PATCH_PX * MEDIA_PATCH_PX) + MEDIA_WRAP_TOKENS
 
 
@@ -3085,7 +3108,10 @@ def _anthropic_for_count(j, media):
                 out.append(b)
         return out
     req = {"model": j.get("model") or "default"}
-    for k in ANTHROPIC_COUNT_FIELDS:
+    fields = ANTHROPIC_COUNT_FIELDS
+    if _nano_serving():
+        fields += ("output_config", "chat_template_kwargs")
+    for k in fields:
         if k in j:
             req[k] = j[k]
     if isinstance(req.get("messages"), list):
@@ -3293,8 +3319,11 @@ def warmup_hold(est, pool):
 
 
 def _nano_completion(path):
-    return (path.partition("?")[0] == "/v1/completions" and _SERVED["engine"] == "vllm"
-            and "mistral-5-nano" in _SERVED["names"])
+    return path.partition("?")[0] == "/v1/completions" and _nano_serving()
+
+
+class _NanoMediaEstimate(int):
+    """Text tokens plus an image estimate from headers, without decoding client media."""
 
 
 def tokenize_count(body, path):
@@ -3321,6 +3350,12 @@ def tokenize_count(body, path):
             req = _anthropic_for_count(j, media)
         elif isinstance(j.get("messages"), list):
             req["messages"] = _strip_media(j["messages"], media)
+            if _nano_serving():
+                # TokenizeChatRequest.to_chat_completion_request on the pinned engine.
+                for k in ("reasoning_effort", "chat_template_kwargs", "add_generation_prompt",
+                          "continue_final_message", "add_special_tokens", "documents", "response_format"):
+                    if k in j:
+                        req[k] = j[k]
             if j.get("tools"):
                 req["tools"] = j["tools"]
         elif isinstance(j.get("prompt"), (str, list)):
@@ -3387,6 +3422,8 @@ def tokenize_count(body, path):
         n = len(got) if field == "tokens" and isinstance(got, list) else int(got)
     except Exception:
         return None
+    if n >= 0 and media[0] and _nano_serving():
+        return _NanoMediaEstimate(n + media[0])
     return n + media[0] if n >= 0 else None
 
 
@@ -10948,6 +10985,10 @@ class H(BaseHTTPRequestHandler):
         if gen:
             pool = pool_tokens()
             est = nomination_estimate(len(body), pool)
+            if _nano_completion(self.path):
+                # Even compact JSON needs one digit and a separator per ID. The
+                # normal 2.5-byte average can miss an explicit ceiling below the window.
+                est = max(est, len(body) / 2)
             if wedge_possible(pool):
                 est += video_parts(body) * _video_ceiling()    # 2026-10-16: see VIDEO_TOTAL_PIXELS
             if pool is None:
@@ -11004,7 +11045,9 @@ class H(BaseHTTPRequestHandler):
                               f"cannot count, so the size decides)") if guess > limit else None
                 elif count > limit:
                     reason = f"{count} prompt tokens"
-                    if not _nano_completion(self.path):
+                    if isinstance(count, _NanoMediaEstimate):
+                        reason += " (including estimated image tokens)"
+                    elif not _nano_completion(self.path):
                         reason += " (counted by the engine)"
                 else:
                     reason = None
