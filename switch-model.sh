@@ -152,6 +152,14 @@ unset _v
 OC_MAJOR="$(head -1 "$CONFIG_DIR/opencode.major" 2>/dev/null || echo 1)"
 export OC_MAJOR
 
+# OpenCode loads JSONC even when there is no JSON beside it. In a pair the
+# merge helpers already update both copies of this box's providers.
+OC_USER_CFG="$HOME/.config/opencode/opencode.json"
+if [ ! -f "$CONFIG_DIR/opencode.off" ] && [ ! -e "$OC_USER_CFG" ] && [ ! -L "$OC_USER_CFG" ] \
+    && [ -f "${OC_USER_CFG}c" ] && python3 "$REPO_DIR/clients/oc-merge-limits.py" "$OC_USER_CFG" --managed-jsonc; then
+  OC_USER_CFG="${OC_USER_CFG}c"
+fi
+
 IMAGE_UNIT="/etc/systemd/system/qwen38-image.service"
 IMAGE_UNIT_NAME="qwen38-image.service"
 # The image unit is rewritten between its two checkpoints (image, image-turbo) with sudo,
@@ -388,7 +396,7 @@ if [ "$CHOICE" = "kolibri" ] || [ "$CHOICE" = "kolibri-nvfp4" ]; then
       # kept almost all of a session verbatim against Kolibri's threshold and compacted again
       # every step or two (found in review, 2026-10-14). pi's keepRecentTokens follows (pi-gen).
       KOL_KEEP="$("$REPO_DIR/clients/oc-limits.sh" --preserve "${KOL_PAIR%% *}")" || KOL_KEEP=""
-      for OC_JSON in "$CONFIG_DIR/opencode.json" "$HOME/.config/opencode/opencode.json"; do
+      for OC_JSON in "$CONFIG_DIR/opencode.json" "$OC_USER_CFG"; do
         [ -f "$OC_JSON" ] || continue
         python3 "$REPO_DIR/clients/oc-merge-limits.py" "$OC_JSON" --add-providers "$KOL_SRC" >/dev/null || true
         python3 "$REPO_DIR/clients/oc-point-default.py" "$OC_JSON" kolibri "$CHOICE" 262144 \
@@ -659,7 +667,7 @@ if [ "$CHOICE" = "nemotron" ] || [ "$CHOICE" = "nemotron-super" ]; then
       # The compaction block is global: sized from this lane's window as every text switch sizes
       # it from its own. pi's keepRecentTokens follows (pi-gen).
       NEM_KEEP="$("$REPO_DIR/clients/oc-limits.sh" --preserve "${NEM_PAIR%% *}")" || NEM_KEEP=""
-      for OC_JSON in "$CONFIG_DIR/opencode.json" "$HOME/.config/opencode/opencode.json"; do
+      for OC_JSON in "$CONFIG_DIR/opencode.json" "$OC_USER_CFG"; do
         [ -f "$OC_JSON" ] || continue
         python3 "$REPO_DIR/clients/oc-merge-limits.py" "$OC_JSON" --add-providers "$NEM_SRC" >/dev/null || true
         python3 "$REPO_DIR/clients/oc-point-default.py" "$OC_JSON" "$CHOICE" "$CHOICE" "$NEM_WINDOW" \
@@ -799,7 +807,7 @@ if [ "$CHOICE" = "flash-local" ]; then
       # The compaction block is global: sized from this lane's window as every text switch sizes
       # it from its own. pi's keepRecentTokens follows (pi-gen).
       FLL_KEEP="$("$REPO_DIR/clients/oc-limits.sh" --preserve "$FLL_CTX")" || FLL_KEEP=""
-      for OC_JSON in "$CONFIG_DIR/opencode.json" "$HOME/.config/opencode/opencode.json"; do
+      for OC_JSON in "$CONFIG_DIR/opencode.json" "$OC_USER_CFG"; do
         [ -f "$OC_JSON" ] || continue
         python3 "$REPO_DIR/clients/oc-merge-limits.py" "$OC_JSON" --add-providers "$FLL_SRC" >/dev/null || true
         # and an entry already there takes the pair of the unit's window: --add-providers adds a missing provider only,
@@ -942,7 +950,7 @@ if [ "$CHOICE" = "ornith-122b" ]; then
       # The compaction block is global: sized from this lane's window as every text switch sizes
       # it from its own. pi's keepRecentTokens follows (pi-gen).
       ORN_KEEP="$("$REPO_DIR/clients/oc-limits.sh" --preserve "${ORN_PAIR%% *}")" || ORN_KEEP=""
-      for OC_JSON in "$CONFIG_DIR/opencode.json" "$HOME/.config/opencode/opencode.json"; do
+      for OC_JSON in "$CONFIG_DIR/opencode.json" "$OC_USER_CFG"; do
         [ -f "$OC_JSON" ] || continue
         python3 "$REPO_DIR/clients/oc-merge-limits.py" "$OC_JSON" --add-providers "$ORN_SRC" >/dev/null || true
         python3 "$REPO_DIR/clients/oc-point-default.py" "$OC_JSON" ornith-122b ornith-122b 1048576 \
@@ -1075,7 +1083,7 @@ if [ "$CHOICE" = "flash-unsloth" ] || [ "$CHOICE" = "flash-unsloth-iq3" ]; then
       # The compaction block is global: sized from this lane's window as every text switch sizes
       # it from its own. pi's keepRecentTokens follows (pi-gen).
       FLU_KEEP="$("$REPO_DIR/clients/oc-limits.sh" --preserve "$FLU_CTX")" || FLU_KEEP=""
-      for OC_JSON in "$CONFIG_DIR/opencode.json" "$HOME/.config/opencode/opencode.json"; do
+      for OC_JSON in "$CONFIG_DIR/opencode.json" "$OC_USER_CFG"; do
         [ -f "$OC_JSON" ] || continue
         python3 "$REPO_DIR/clients/oc-merge-limits.py" "$OC_JSON" --add-providers "$FLU_SRC" >/dev/null || true
         # and an entry already there takes the pair of the unit's window: --add-providers adds a missing provider only
@@ -1806,7 +1814,7 @@ if [ "$CHOICE" = "lfm25" ]; then
       # The compaction block is global: sized from this lane's window as every text switch sizes
       # it from its own. pi's keepRecentTokens follows (pi-gen).
       LFM25_KEEP="$("$REPO_DIR/clients/oc-limits.sh" --preserve "${LFM25_LIMITS%% *}")" || LFM25_KEEP=""
-      for OC_JSON in "$CONFIG_DIR/opencode.json" "$HOME/.config/opencode/opencode.json"; do
+      for OC_JSON in "$CONFIG_DIR/opencode.json" "$OC_USER_CFG"; do
         [ -f "$OC_JSON" ] || continue
         python3 "$REPO_DIR/clients/oc-merge-limits.py" "$OC_JSON" --add-providers "$LFM25_SRC" >/dev/null || true
         python3 "$REPO_DIR/clients/oc-point-default.py" "$OC_JSON" lfm25 lfm25 131072 \
@@ -1939,7 +1947,7 @@ if [ "$CHOICE" = "lfm3" ]; then
       # The compaction block is global: sized from this lane's window as every text switch sizes
       # it from its own. pi's keepRecentTokens follows (pi-gen).
       LFM3_KEEP="$("$REPO_DIR/clients/oc-limits.sh" --preserve "${LFM3_LIMITS%% *}")" || LFM3_KEEP=""
-      for OC_JSON in "$CONFIG_DIR/opencode.json" "$HOME/.config/opencode/opencode.json"; do
+      for OC_JSON in "$CONFIG_DIR/opencode.json" "$OC_USER_CFG"; do
         [ -f "$OC_JSON" ] || continue
         python3 "$REPO_DIR/clients/oc-merge-limits.py" "$OC_JSON" --add-providers "$LFM3_SRC" >/dev/null || true
         python3 "$REPO_DIR/clients/oc-point-default.py" "$OC_JSON" lfm3 lfm3 262144 \
@@ -2073,7 +2081,7 @@ if [ "$CHOICE" = "inkling" ]; then
       # The compaction block is global: sized from this lane's window as every text switch sizes
       # it from its own. pi's keepRecentTokens follows (pi-gen).
       INKLING_KEEP="$("$REPO_DIR/clients/oc-limits.sh" --preserve "${INKLING_LIMITS%% *}")" || INKLING_KEEP=""
-      for OC_JSON in "$CONFIG_DIR/opencode.json" "$HOME/.config/opencode/opencode.json"; do
+      for OC_JSON in "$CONFIG_DIR/opencode.json" "$OC_USER_CFG"; do
         [ -f "$OC_JSON" ] || continue
         python3 "$REPO_DIR/clients/oc-merge-limits.py" "$OC_JSON" --add-providers "$INKLING_SRC" >/dev/null || true
         python3 "$REPO_DIR/clients/oc-point-default.py" "$OC_JSON" inkling inkling 1048576 \
@@ -2129,7 +2137,7 @@ if [ "$CHOICE" = "qwen4-35b" ] || [ "$CHOICE" = "qwen4-35b-uncensored" ]; then
       echo "opencode integration is off on this box (./install.sh --no-opencode): nothing to name"; exit 0
     fi
     QWEN4_35B_OC_SUM="$({ cat "$CONFIG_DIR/opencode.json" "$HOME/.config/opencode/opencode.json" "$HOME/.config/opencode/opencode.jsonc" 2>/dev/null || true; } | sha256sum)"
-    for OC_JSON in "$CONFIG_DIR/opencode.json" "$HOME/.config/opencode/opencode.json"; do
+    for OC_JSON in "$CONFIG_DIR/opencode.json" "$OC_USER_CFG"; do
       [ -f "$OC_JSON" ] || continue
       python3 "$REPO_DIR/clients/oc-point-default.py" --name-only "$OC_JSON" qwen4-35b "$CHOICE" 1048576 \
         || echo "NOTE: could not name the Qwen4 35B-A3B entry in $OC_JSON (hand-edited?)"
@@ -2252,7 +2260,7 @@ if [ "$CHOICE" = "qwen4-35b" ] || [ "$CHOICE" = "qwen4-35b-uncensored" ]; then
       # The compaction block is global: sized from this lane's window as every text switch sizes
       # it from its own. pi's keepRecentTokens follows (pi-gen).
       QWEN4_35B_KEEP="$("$REPO_DIR/clients/oc-limits.sh" --preserve "${QWEN4_35B_LIMITS%% *}")" || QWEN4_35B_KEEP=""
-      for OC_JSON in "$CONFIG_DIR/opencode.json" "$HOME/.config/opencode/opencode.json"; do
+      for OC_JSON in "$CONFIG_DIR/opencode.json" "$OC_USER_CFG"; do
         [ -f "$OC_JSON" ] || continue
         python3 "$REPO_DIR/clients/oc-merge-limits.py" "$OC_JSON" --add-providers "$QWEN4_35B_SRC" >/dev/null || true
         # and an entry already there takes the limits of the OpenCode this box serves (2026-12-06: on
@@ -2398,7 +2406,7 @@ if [ "$CHOICE" = "qwen4-35b-fp8" ] || [ "$CHOICE" = "cyber-frost-35b" ]; then
       # The compaction block is global: sized from this lane's window as every text switch sizes
       # it from its own. pi's keepRecentTokens follows (pi-gen).
       TF_KEEP="$("$REPO_DIR/clients/oc-limits.sh" --preserve "$TF_CTX")" || TF_KEEP=""
-      for OC_JSON in "$CONFIG_DIR/opencode.json" "$HOME/.config/opencode/opencode.json"; do
+      for OC_JSON in "$CONFIG_DIR/opencode.json" "$OC_USER_CFG"; do
         [ -f "$OC_JSON" ] || continue
         python3 "$REPO_DIR/clients/oc-merge-limits.py" "$OC_JSON" --add-providers "$TF_SRC" >/dev/null || true
         # and an entry already there takes the lane's pair: --add-providers adds a missing provider only
@@ -2534,7 +2542,7 @@ if [ "$CHOICE" = "deepseek-v41" ]; then
       # The compaction block is global: sized from this lane's window as every text switch sizes
       # it from its own. pi's keepRecentTokens follows (pi-gen).
       DSV_KEEP="$("$REPO_DIR/clients/oc-limits.sh" --preserve "$DSV_CTX")" || DSV_KEEP=""
-      for OC_JSON in "$CONFIG_DIR/opencode.json" "$HOME/.config/opencode/opencode.json"; do
+      for OC_JSON in "$CONFIG_DIR/opencode.json" "$OC_USER_CFG"; do
         [ -f "$OC_JSON" ] || continue
         python3 "$REPO_DIR/clients/oc-merge-limits.py" "$OC_JSON" --add-providers "$DSV_SRC" >/dev/null || true
         # and an entry already there takes the limits of its window for the OpenCode this box serves (on OpenCode 2 the
@@ -2649,9 +2657,7 @@ if [ "$CHOICE" = "mistral-5-nano" ]; then
     if [ "$CLIENTS_ONLY" -eq 1 ] && [ "$NANO_SELECT" -eq 0 ]; then NANO_NAME_ONLY=(--name-only); fi
     # The merge helpers already process a managed .jsonc beside a .json.
     # When .jsonc stands alone, pass it directly and preserve its comments.
-    NANO_USER_CFG="$HOME/.config/opencode/opencode.json"
-    if [ ! -f "$NANO_USER_CFG" ]; then NANO_USER_CFG="$HOME/.config/opencode/opencode.jsonc"; fi
-    for OC_JSON in "$CONFIG_DIR/opencode.json" "$NANO_USER_CFG"; do
+    for OC_JSON in "$CONFIG_DIR/opencode.json" "$OC_USER_CFG"; do
       [ -f "$OC_JSON" ] || continue
       python3 "$NANO_EDIT" "$OC_JSON" --add-providers "$NANO_SRC" >/dev/null || { [ $? -eq 3 ] || echo "Check the Nano provider in $OC_JSON"; continue; }
       python3 "$NANO_EDIT" "$OC_JSON" mistral-5-nano mistral-5-nano "$NANO_CONTEXT" "$NANO_OUTPUT" --input "$NANO_INPUT" >/dev/null \
@@ -3153,7 +3159,7 @@ if read -r SW_CTX SW_OUT _SW_LABEL \
   # preserve_recent_tokens behind would compact the new lane against the old
   # lane's window. Same table, same call as install.sh.
   SW_KEEP="$("$REPO_DIR/clients/oc-limits.sh" --preserve "$SW_CTX")" || SW_KEEP=""
-  for OC_JSON in "$CONFIG_DIR/opencode.json" "$HOME/.config/opencode/opencode.json"; do
+  for OC_JSON in "$CONFIG_DIR/opencode.json" "$OC_USER_CFG"; do
     [ -f "$OC_JSON" ] || continue
     python3 "$REPO_DIR/clients/oc-merge-limits.py" "$OC_JSON" "$SW_PROV" "$SW_MODEL" "$SW_CTX" "$SW_OUT" \
       || echo "NOTE: could not update the limits in $OC_JSON; check them by hand ($SW_CTX/$SW_OUT)"
@@ -3163,7 +3169,7 @@ if read -r SW_CTX SW_OUT _SW_LABEL \
 else
   echo "NOTE: oc-limits.sh gave no limits for $CHOICE; the opencode limits were left as they were"
 fi
-for OC_JSON in "$CONFIG_DIR/opencode.json" "$HOME/.config/opencode/opencode.json"; do
+for OC_JSON in "$CONFIG_DIR/opencode.json" "$OC_USER_CFG"; do
   [ -f "$OC_JSON" ] || continue
   # The window is read from the INVOCATION, not from the unit: on the flash lane
   # the unit is a thin pointer at the launcher and carries no --context-length,

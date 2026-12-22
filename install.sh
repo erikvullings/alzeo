@@ -4485,7 +4485,25 @@ OC_USER_CFG="$HOME/.config/opencode/opencode.json"
 # into and nothing of the user's to keep, and nothing else points opencode at the file
 # above: without this, a first install left opencode, oc and the Agent tab with no
 # provider for the model the box serves, and a printed cp command to find.
+# A lone JSONC is already a global config. Update it only if it opted into this
+# box. OpenCode 1 also reads config.json. Leave that legacy file to its owner.
+OC_PERSONAL_ONLY=""
 if [ ! -e "$OC_USER_CFG" ]; then
+  if [ -L "$OC_USER_CFG" ]; then
+    OC_PERSONAL_ONLY="$OC_USER_CFG"
+  elif [ -e "${OC_USER_CFG}c" ] || [ -L "${OC_USER_CFG}c" ]; then
+    if python3 "$REPO_DIR/clients/oc-merge-limits.py" "$OC_USER_CFG" --managed-jsonc; then
+      OC_USER_CFG="${OC_USER_CFG}c"
+    else
+      OC_PERSONAL_ONLY="${OC_USER_CFG}c"
+    fi
+  elif [ "${OC_MAJOR:-1}" = 1 ] && [ -e "$HOME/.config/opencode/config.json" ]; then
+    OC_PERSONAL_ONLY="$HOME/.config/opencode/config.json"
+  fi
+fi
+if [ -n "$OC_PERSONAL_ONLY" ]; then
+  echo "  kept your $OC_PERSONAL_ONLY. To add this box to plain opencode, see docs/opencode.md."
+elif [ ! -e "$OC_USER_CFG" ]; then
   mkdir -p "$HOME/.config/opencode"
   install -m 644 "$CONFIG_DIR/opencode.json" "$OC_USER_CFG"
   echo "  no opencode config yet: installed this repo's at $OC_USER_CFG"
@@ -6301,7 +6319,7 @@ except Exception as e:
       elif [ "$(command -v oc || true)" != "$HOME/.local/bin/oc" ]; then
         OC_START="$HOME/.local/bin/oc"
       fi
-      OC_READS="${OC_USER_CFG:-$HOME/.config/opencode/opencode.json}"
+      OC_READS="${OC_PERSONAL_ONLY:-${OC_USER_CFG:-$HOME/.config/opencode/opencode.json}}"
       if [ -z "$OC_NOW" ]; then
         echo "  opencode   : NOT installed (see step 7). Its config is ready at $OC_READS;"
         echo "               re-run ./install.sh to install it, or get it from https://opencode.ai"

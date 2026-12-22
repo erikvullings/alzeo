@@ -11,6 +11,7 @@ Usage: oc-merge-limits.py <target opencode.json> <provider> <model id> <context>
        oc-merge-limits.py <target opencode.json> --remove-permissions
        oc-merge-limits.py <target opencode.json> --remove-provider-deny
        oc-merge-limits.py <target opencode.json> --remove-compaction-v2
+       oc-merge-limits.py <target opencode.json> --managed-jsonc (0 if the JSONC beside it has a provider of this box, else 3)
        oc-merge-limits.py --agent-auto-permission
        oc-merge-limits.py --agent-auto-config-content
        oc-merge-limits.py --deny-permission
@@ -1284,19 +1285,28 @@ def nano_permitted(doc):
 
 
 def global_configs(path, doc):
-    """OpenCode merges both user files, including a preferences-only JSONC."""
+    """Include preferences and provider rules from every file this version reads."""
     cfg = _pl.Path(os.path.abspath(path))
-    if cfg.parent == _pl.Path.home() / ".config/opencode" and cfg.name in ("opencode.json", "opencode.jsonc"):
-        peer = cfg.with_suffix(".jsonc" if cfg.suffix == ".json" else ".json")
-        if os.path.lexists(peer):
-            if not peer.is_file():
-                return ()
-            try:
-                other = _reread(str(peer))
-            except ValueError:
-                return ()
-            return (doc, other) if isinstance(other, dict) else ()
-    return (doc,)
+    if cfg.parent != _pl.Path.home() / ".config/opencode" or cfg.name not in ("opencode.json", "opencode.jsonc"):
+        return (doc,)
+    names = ["opencode.json", "opencode.jsonc"]
+    if _major() == "1":  # 1.19.6 still reads the legacy file before these two. 2.5.1 ignores it.
+        names.insert(0, "config.json")
+    configs = [doc]
+    for name in names:
+        peer = cfg.with_name(name)
+        if cfg == peer or not os.path.lexists(peer):
+            continue
+        if not peer.is_file():
+            return ()
+        try:
+            other = _reread(str(peer))
+        except ValueError:
+            return ()
+        if not isinstance(other, dict):
+            return ()
+        configs.append(other)
+    return tuple(configs)
 
 
 def manages_selection(path, doc, key="model", expected=None):
@@ -1329,7 +1339,7 @@ def manages_selection(path, doc, key="model", expected=None):
 
 
 def nano_available(path, doc):
-    """Respect exclusions in either global file, even a preferences-only JSONC."""
+    """Respect exclusions in any global file, even a preferences-only JSONC."""
     configs = global_configs(path, doc)
     return bool(configs) and all(nano_permitted(item) for item in configs)
 
@@ -1626,10 +1636,14 @@ def shadow(path: str):
     except (OSError, ValueError):
         return None
     ours = doc.get("provider") if isinstance(doc, dict) else None
-    return beside if isinstance(ours, dict) and set(OURS) & set(ours) else None
+    if isinstance(ours, dict) and any(p in ours and (p != NANO or nano_managed(ours[p])) for p in OURS):
+        return beside
+    return None
 
 
 def main(argv: list[str]) -> int:
+    if len(argv) == 3 and argv[2] == "--managed-jsonc":
+        return 0 if shadow(argv[1]) else 3
     mirrors = (len(argv) in (6, 7) or (len(argv) in (8, 9) and argv[-2] == "--input")
                or (len(argv) >= 3 and argv[2] in ("--compaction", "--add-providers", "--remove-compaction-v2")))
     beside = shadow(argv[1]) if mirrors else None

@@ -319,6 +319,24 @@ esac''')
                 self.assertTrue(peer.read_text().startswith("// preferences\n"))
                 self.assertFalse(list(self.config.glob(".nano-buffer-*")))
 
+    def test_legacy_config_exclusions_apply_to_opencode_1_only(self):
+        target = self.home / ".config/opencode/opencode.json"
+        target.parent.mkdir()
+        legacy = target.with_name("config.json")
+        original = json.dumps({"model": "qwen38/qwen3.8-27b", "provider": {"qwen38": {}}})
+        rules = json.dumps({"disabled_providers": [NAME], "model": "other/remote"})
+        legacy.write_text(rules)
+        for major in ("1", "2"):
+            with self.subTest(major=major):
+                (self.config / "opencode.major").write_text(major + "\n")
+                target.write_text(original)
+                self.invoke("switch-model.sh", NAME, "--select")
+                if major == "1":
+                    self.assertEqual(target.read_text(), original)
+                else:
+                    self.assertEqual(json.loads(target.read_text())["model"], f"{NAME}/{NAME}")
+                self.assertEqual(legacy.read_text(), rules)
+
     def test_opencode_2_native_nano_provider_is_personal(self):
         (self.config / "opencode.major").write_text("2\n")
         target = self.home / ".config/opencode/opencode.json"

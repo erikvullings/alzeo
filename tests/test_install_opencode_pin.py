@@ -1286,19 +1286,46 @@ class AFreshBoxGetsAConfigOpencodeCanUse(unittest.TestCase):
         return text[start:end]
 
     def run_it(self, existing=None,
-               generated='{"provider": {"qwen38": {}}, "model": "qwen38/qwen3.8-27b"}\n'):
+               generated='{"provider": {"qwen38": {}}, "model": "qwen38/qwen3.8-27b"}\n',
+               filename="opencode.json", major="2"):
         home = pathlib.Path(tempfile.mkdtemp(prefix="oc-cfg-"))
+        self.addCleanup(shutil.rmtree, home)
         cfg_dir = home / ".config" / "qwen38"
         cfg_dir.mkdir(parents=True)
         (cfg_dir / "opencode.json").write_text(generated)
-        user = home / ".config" / "opencode" / "opencode.json"
+        user = home / ".config" / "opencode" / filename
         if existing is not None:
             user.parent.mkdir(parents=True)
             user.write_text(existing)
-        prelude = f'CONFIG_DIR="{cfg_dir}"; REPO_DIR="{REPO}"\n'
+        prelude = f'CONFIG_DIR="{cfg_dir}"; REPO_DIR="{REPO}"; export OC_MAJOR="{major}"\n'
         r = subprocess.run(["bash", "-c", "set -euo pipefail\n" + prelude + self.block()],
                            capture_output=True, text=True, env={"HOME": str(home), "PATH": "/usr/bin:/bin"})
         return r.returncode, r.stdout + r.stderr, user
+
+    def test_personal_jsonc_or_legacy_config_is_not_an_empty_home(self):
+        personal = '// Mine\n{"provider":{"other":{}},"model":"other/mine"}\n'
+        for filename, major in (("opencode.jsonc", "2"), ("opencode.jsonc", "1"), ("config.json", "1")):
+            with self.subTest(filename=filename, major=major):
+                rc, out, user = self.run_it(existing=personal, filename=filename, major=major)
+                self.assertEqual(rc, 0, out)
+                self.assertEqual(user.read_text(), personal)
+                self.assertFalse(user.with_name("opencode.json").exists(), out)
+                self.assertIn("docs/opencode.md", out)
+
+    def test_v2_ignores_the_v1_config_filename(self):
+        rc, out, user = self.run_it(existing="{}", filename="config.json")
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(user.read_text(), "{}")
+        self.assertIn("qwen38", json.loads(user.with_name("opencode.json").read_text())["provider"])
+
+    def test_a_managed_jsonc_alone_gets_the_new_lane(self):
+        rc, out, user = self.run_it(existing='// Mine\n{"provider":{"qwen38":{}}}\n',
+                                    generated='{"provider":{"qwen38":{}, "flashnext":{}}}',
+                                    filename="opencode.jsonc")
+        self.assertEqual(rc, 0, out)
+        self.assertIn("flashnext", json.loads(user.read_text().removeprefix("// Mine\n"))["provider"])
+        self.assertTrue(user.read_text().startswith("// Mine\n"))
+        self.assertFalse(user.with_name("opencode.json").exists())
 
     def test_no_config_gets_this_repos(self):
         rc, out, user = self.run_it()

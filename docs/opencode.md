@@ -36,6 +36,12 @@ to its free hosted model there. That fallback is what a fresh box got before v1.
 no provider for the box, opencode answered with `big-pickle`, a cloud model). Plain
 `opencode` reads only your own config.
 
+If your only global file is `~/.config/opencode/opencode.jsonc`, Alzeo leaves it
+alone unless you already added a provider for this box. Managed entries update
+in that file, keeping your comments. With both files present, check the JSONC
+too when adjusting a setting. Its values take precedence. OpenCode 1 also
+reads the older `config.json` first. Alzeo leaves that file alone.
+
 ## Which opencode: one pinned version, on every box
 
 Four things this repo does were read out of one opencode binary and checked against its
