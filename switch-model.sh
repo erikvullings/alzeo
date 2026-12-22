@@ -196,8 +196,9 @@ dl_free_gb(){ { df -BG --output=avail "$(existing "${1:-$HF_CACHE}")" 2>/dev/nul
 . "$REPO_DIR/lanes/lanes.sh"
 # A target a 64 GB DGX Spark cannot hold is refused there before any download (boxmem.py).
 [ "$(box_mem_class)" != 64 ] || target_fits "$CHOICE" || die "The $CHOICE target needs a 128 GB DGX Spark, and this box is a 64 GB one."
-# A terminal opened before the account joined the docker group: the run goes on with it (lanes.sh).
-docker_session bash "$REPO_DIR/${BASH_SOURCE[0]##*/}" "$@"
+# A terminal opened before the account joined Docker can relaunch with the
+# group (lanes.sh). Client settings never need Docker or a new group session.
+[ "$CLIENTS_ONLY" -eq 1 ] || docker_session bash "$REPO_DIR/${BASH_SOURCE[0]##*/}" "$@"
 [ "$FETCH_ONLY" -eq 1 ] || [ "$CLIENTS_ONLY" -eq 1 ] || text_lane_migrate
 
 # ── The Kolibri lane: a text lane on vLLM, switched to the way the image lane is ────

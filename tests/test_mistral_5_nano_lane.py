@@ -317,6 +317,21 @@ esac''')
         self.assertEqual(json.loads(config.read_text())["compaction"], {"auto": False})
         self.assertFalse(list(self.config.glob(".nano-buffer-*")))
 
+    def test_client_edits_do_not_require_a_new_docker_group_session(self):
+        # The account joined Docker after this shell opened. An OpenCode-only
+        # refresh must not fail or try to relaunch the shell through sg.
+        self.fake("getent", 'echo "getent $*" >>"$LOG"\necho docker:x:987:tester')
+        self.fake("id", 'case "$1" in -G) echo 1000;; -nG) echo "tester docker";; '
+                        '-un) echo tester;; *) exec /usr/bin/id "$@";; esac')
+        self.fake("sg", 'echo sg >>"$LOG"\nexit 1')
+        (self.config / "opencode.off").touch()
+        for option in ("--clients", "--select"):
+            with self.subTest(option=option):
+                log = self.invoke("switch-model.sh", NAME, option)
+                self.assertNotIn("getent group docker", log)
+                self.assertNotIn("sg", log.splitlines())
+                self.assertNotIn("sudo ", log)
+
     def test_opencode_off_protects_personal_files_on_switch_and_lane_removal(self):
         (self.config / "opencode.off").touch()
         user = self.home / ".config/opencode"
