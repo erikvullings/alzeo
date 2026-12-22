@@ -2603,15 +2603,15 @@ if [ "$CHOICE" = "mistral-5-nano" ]; then
     NANO_CHANGED=0
     NANO_BACK=""
     nano_rollback(){
-      local rc=$? lane failed=0
+      local rc=$? NANO_BACK_UNIT failed=0
       trap - EXIT INT TERM HUP
       set +e
       if [ "$NANO_CHANGED" = 1 ]; then
         mv -f -- "$NANO_PREVIOUS" "$NANO_STAGE" \
           && sudo install -m 644 "$NANO_STAGE" "$MISTRAL_5_NANO_UNIT" || failed=1
       fi
-      for lane in "${NANO_REMOVED[@]}"; do
-        sudo systemctl enable "$lane" || failed=1
+      for NANO_BACK_UNIT in "${NANO_REMOVED[@]}"; do
+        sudo systemctl enable "$NANO_BACK_UNIT" || failed=1
       done
       if [ "$NANO_ADDED" = 1 ] && systemctl is-enabled --quiet "$MISTRAL_5_NANO_UNIT_NAME" 2>/dev/null; then
         sudo systemctl disable "$MISTRAL_5_NANO_UNIT_NAME" || failed=1
@@ -2643,7 +2643,14 @@ if [ "$CHOICE" = "mistral-5-nano" ]; then
     # startup-only action must leave a live Agent and its files untouched.
     if [ ! -f "$CONFIG_DIR/opencode.off" ]; then
       NANO_MARK="$(mktemp "$CONFIG_DIR/.nano-start.XXXXXXXX")"
-      printf '%s\n' "$REPO_DIR" "$NANO_BOOT_ONLY" > "$NANO_MARK"
+      # 1 whenever Nano is the boot lane once this is done (oc-on-start.py points the clients at it again at its start):
+      # a 0 for a Load that also gave it the boot, or for a Load on a box that boots it already, let the start of another
+      # lane take the clients for good (code review of v1.70.0)
+      nano_at_boot="$NANO_BOOT_ONLY"
+      if [ "$NANO_KEEP_BOOT" -eq 0 ] || systemctl is-enabled --quiet "$MISTRAL_5_NANO_UNIT_NAME" 2>/dev/null; then
+        nano_at_boot=1
+      fi
+      printf '%s\n' "$REPO_DIR" "$nano_at_boot" > "$NANO_MARK"
     fi
     if [ "$NANO_KEEP_BOOT" -eq 0 ]; then
       for TEXT_UNIT_NAME in $TEXT_LANE_UNITS; do
@@ -2660,6 +2667,16 @@ if [ "$CHOICE" = "mistral-5-nano" ]; then
         if systemctl is-enabled --quiet "$TEXT_UNIT_NAME" 2>/dev/null; then
           NANO_REMOVED+=("$TEXT_UNIT_NAME")
           sudo systemctl disable "$TEXT_UNIT_NAME"
+        fi
+      done
+      # OvisOCR3 and Clipstral never run beside Nano (their units refuse while it is up or starting): left at boot, they
+      # failed after it at every boot. They leave the boot with the text lane, and come back with it on a rollback
+      # (code review of v1.70.0).
+      for NANO_SIDE_UNIT in qwen38-ocr.service qwen38-clipstral.service; do
+        if systemctl is-enabled --quiet "$NANO_SIDE_UNIT" 2>/dev/null; then
+          NANO_REMOVED+=("$NANO_SIDE_UNIT")
+          sudo systemctl disable "$NANO_SIDE_UNIT"
+          echo "$NANO_SIDE_UNIT no longer starts at boot: it never runs beside Nano. Load it from the cockpit while Nano is stopped."
         fi
       done
     fi

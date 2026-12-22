@@ -2389,7 +2389,7 @@ SIDE_WAITED=" "
 # Clients are initially generated before the side units exist. Add the
 # provider only after the new unit has landed, leaving the active model alone.
 nano_clients_follow(){
-  [ "${OPENCODE:-0}" -eq 1 ] && [ "${OC_MISTRAL_5_NANO:-0}" -eq 0 ] || return 0
+  [ "${OPENCODE:-0}" -eq 1 ] && [ "${OC_MISTRAL_5_NANO:-0}" -eq 0 ] && [ "${NANO_UNIT_OWN:-0}" -eq 0 ] || return 0
   [ -f "$MISTRAL_5_NANO_UNIT_PATH" ] || return 0
   bash "$REPO_DIR/switch-model.sh" mistral-5-nano --clients
 }
@@ -4015,9 +4015,16 @@ if [ -f "$MISTRAL_5_NANO_UNIT_PATH" ]; then
   fi
 fi
 OC_MISTRAL_5_NANO_CTX=""; OC_MISTRAL_5_NANO_OUT=""; OC_MISTRAL_5_NANO_NAME=""; OC_MISTRAL_5_NANO_WINDOW=""
+NANO_UNIT_OWN=0
+# A unit edited by hand, outside the profiles, is read for no window: its generated client entry stays as it is, and the
+# update goes on. It stopped here, before the cockpit and every other lane were updated (code review of v1.70.0).
+if [ "$OC_MISTRAL_5_NANO" -eq 1 ] \
+   && ! _nano_settings="$(python3 -IB "$REPO_DIR/clients/oc-mistral-5-nano.py" --installed "$MISTRAL_5_NANO_UNIT_PATH")"; then
+  echo "NOTE: the Mistral 5 Nano unit has settings of its own, outside its profiles: its client settings are kept as they are."
+  echo "      Pick a profile with Load in the cockpit, or ./switch-model.sh mistral-5-nano --nano-load <window> <budget>."
+  OC_MISTRAL_5_NANO=0; OC_KEEP_NANO=1; NANO_UNIT_OWN=1
+fi
 if [ "$OC_MISTRAL_5_NANO" -eq 1 ]; then
-  _nano_settings="$(python3 -IB "$REPO_DIR/clients/oc-mistral-5-nano.py" --installed "$MISTRAL_5_NANO_UNIT_PATH")" \
-    || die "cannot determine the installed Nano window"
   OC_MISTRAL_5_NANO_WINDOW="${_nano_settings%% *}"
   OC_MISTRAL_5_NANO_PAIR="$("$REPO_DIR/clients/oc-limits.sh" mistral-5-nano "$OC_MISTRAL_5_NANO_WINDOW")" \
     || die "oc-limits.sh refused mistral-5-nano (repo bug: please open an issue)"

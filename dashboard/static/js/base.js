@@ -1425,6 +1425,13 @@ const BESIDE_ROUTE = {[EMBED_UNIT]: 'the proxy’s /v1/embeddings', [CLIPSTRAL_U
                       [OCR_UNIT]: 'the OCR view and the proxy’s /v1/ocr'};
 const BESIDE_WORK = {[EMBED_UNIT]: 'an embedding it is computing', [CLIPSTRAL_UNIT]: 'an embedding it is computing',
                      [OCR_UNIT]: 'a document it is reading'};
+// OvisOCR3 and Clipstral never run beside Nano: giving Nano the boot takes the ones enabled at boot off it
+// (switch-model.sh), said before the click (code review of v1.70.0)
+function nanoBootSides(){
+  const off = [OCR_UNIT, CLIPSTRAL_UNIT].filter(u => (F.units?.[u] || {}).enabled === 'enabled').map(u => LANE_NAME[u]);
+  return off.length ? ` ${off.join(' and ')} ${off.length > 1 ? 'no longer start' : 'no longer starts'} at boot, `
+    + `since ${off.length > 1 ? 'they never run' : 'it never runs'} beside Nano.` : '';
+}
 function besideJourneySteps(unit){
   const target = LANE_TARGETS[unit][0], steps = [], e = engines()[unit];
   const pendAll = (F.pending || {})[unit];
@@ -1538,12 +1545,12 @@ function laneJourneySteps(target, nano = null){
     // a sample after a restart. A measured mismatch above still forces a Load.
     if (same && nano.nano_boot === 'select')
       return [{name:'switch', params:{target, nano_boot:'only'}, title:'Start Nano at boot',
-        desc:'Verifies the checkpoint and keeps the current engine and Agent running.'}];
+        desc:'Verifies the checkpoint and keeps the current engine and Agent running.' + nanoBootSides()}];
     steps.push({name:'switch', params:{target, ...nano},
       title:'Set Nano to ' + nano.nano_window.toUpperCase() + ' · ' + nanoBudgetLabel[nano.nano_budget],
       desc:(F.ocEnabled === false ? 'Verifies the checkpoint and leaves OpenCode alone. '
         : 'Verifies the checkpoint and updates managed clients. ')
-        + (nano.nano_boot === 'keep' ? 'Keeps the current startup settings.' : 'Makes Nano the model that starts at boot.')
+        + (nano.nano_boot === 'keep' ? 'Keeps the current startup settings.' : 'Makes Nano the model that starts at boot.' + nanoBootSides())
         + (F.ocEnabled === false ? '' : ' ' + AGENT_RESTART)});
   } else if (enabled !== unit || (curTarget && curTarget !== target) || (!curTarget && LANE_TARGETS[unit].length > 1 && target !== LANE_TARGETS[unit][0])
       || !whole || (pend && pendAsked && !applies))

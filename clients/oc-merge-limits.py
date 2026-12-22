@@ -636,11 +636,14 @@ def remove_compaction_v2(path: str) -> int:
     want = copy.deepcopy(doc)
     cur = doc.get("compaction")
     gone = [k for k in COMPACTION_V2_KEYS if isinstance(cur, dict) and k in cur]
-    if gone and not manages_selection(path, doc):
-        # written under a default of the user's, they are the user's: merge_compaction_v2 writes them only under this
-        # box's. 1.19.6 decodes its config ignoring keys it does not know and reads keep.tokens as
-        # preserve_recent_tokens (config/parse.ts, config/v2-compat.ts), so they cannot stop it (review of the Nano
-        # lane, R13: a JSONC with a provider of this box and a model of the user's lost them on the way back).
+    files = global_files(path, doc)
+    if gone and any(d.get("model") is not None for _, d in files) and not manages_selection(path, doc):
+        # written under a default model of the user's, they are the user's: merge_compaction_v2 writes them only under
+        # this box's (review of the Nano lane, R13: a JSONC with a provider of this box and a model of the user's lost
+        # them on the way back). With no default set anywhere they are what install.sh's --compaction wrote before
+        # v1.70.0 into any global file, and they go as they always did. 1.19.6 decodes its config ignoring keys it does
+        # not know and reads keep.tokens as preserve_recent_tokens (config/parse.ts, config/v2-compat.ts), so the ones
+        # kept cannot stop it.
         print(f"NOTE: {', '.join(gone)} kept in {path}: its default model is your own. OpenCode 1 ignores background "
               f"and reads keep.tokens as preserve_recent_tokens.")
         gone = []
@@ -1387,15 +1390,18 @@ def manages_selection(path, doc, key="model", expected=None, writing=False):
     if not files:
         return False
     configs = [d for _, d in files]
+    current = [d for d in configs if d.get(key) is not None]
     setters = [d for d in configs if d.get(key) is not None or (writing and d is doc)]
     if not setters:
         return any(holds_ours(d) for d in configs)
     if not holds_ours(setters[-1]):
         return False
-    for cfg in setters:
+    # The choice opencode keeps now is the last file's: when it is the user's it is never taken over, even by a file
+    # read after it that names none yet, and a file's own choice is never written over. An earlier file that names a
+    # model of the user's is masked, and no reason to leave the last one on a lane that no longer serves (code review
+    # of v1.70.0: a config.json or a JSON of the user's kept the managed JSONC from following a switch).
+    for cfg in {id(d): d for d in (*current[-1:], doc) if d.get(key) is not None}.values():
         value = cfg.get(key)
-        if value is None:            # the file about to get it
-            continue
         if not isinstance(value, str):
             return False
         provider, _, model = value.partition("/")

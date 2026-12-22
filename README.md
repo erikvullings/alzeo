@@ -44,7 +44,7 @@ own desk: a DGX Spark with 128 GB of unified memory, a 64 GB DGX Spark with the 
 box such as the ASUS Ascent GX10, the box it is measured on.
 
 - **Twenty-three lanes** of text, vision, images, video with sound, speech, OCR and embeddings. The engine lanes take
-  turns on the GPU. Choose **Load** in the cockpit to change models. Check the lane guide for which other services can stay up.
+  turns on the GPU. Choose **Load** in the cockpit to change models. [Each lane's guide](docs/models/README.md) says which other services can stay up.
 - **OpenAI- and Anthropic-compatible APIs** for every text lane, through a keepalive proxy built for agent clients:
   opencode, Claude Code, pi, Hermes, LiteLLM and the SDKs point at the box instead of a cloud.
 - **A cockpit** in the browser, from a laptop or a phone: what holds the memory, the lanes, an Agent view, and views
@@ -80,12 +80,13 @@ GitHub: to trust GitHub alone, run `curl -fsSL https://raw.githubusercontent.com
 
 <a id="your-choices-and-how-they-combine"></a>Every requirement, what a run installs, what an update does and every choice: [Install and update](docs/install.md).
 
-## Now building
+<a id="now-building"></a>
+## New in v1.70.0: Mistral 5 Nano on GB10
 
-[**Mistral 5 Nano on GB10**](docs/mistral-5-nano-lane.md) · [Stock vs Alzeo, task scores and fidelity checks](docs/mistral-5-nano-evidence.md#stock-and-alzeo-at-a-glance)
+[**Mistral 5 Nano with the Alzeo GB10 Engine**](docs/mistral-5-nano-lane.md) · [Stock vs Alzeo, task scores and fidelity checks](docs/mistral-5-nano-evidence.md#stock-and-alzeo-at-a-glance)
 
-On a 128 GB Spark, open **Lanes → Mistral 5 Nano → Load**. Choose the context for each request and the memory
-budget shared by all requests. The boot model stays as it was unless you tick the startup option.
+On a 128 GB Spark, update Alzeo, then open **Lanes → Mistral 5 Nano → Load**. Choose the context for each request
+and the memory budget shared by all requests. The boot model stays as it was unless you tick the startup option.
 
 ## Coming next
 

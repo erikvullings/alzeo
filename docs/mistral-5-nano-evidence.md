@@ -14,7 +14,7 @@
 - [Speed](#decode-speed). On one GB10 at temperature 1, the median of three single-stream
   six-task averages was 29.49 tok/s for stock and 60.68 for Alzeo. A second start
   gave 29.35 and 58.95. At a [limit of 32 streams](#aggregate-output-time-to-first-token-and-pauses),
-  the best total throughput for 36 tasks was 223.93 and 325.58 tok/s.
+  the best total throughput for 36 requests was 223.93 and 325.58 tok/s.
   With [exactly 32 simultaneous requests](#exactly-32-requests-at-a-time) and no refills,
   the selected configurations reached 254.31 and 325.49 tok/s across the whole machine.
   Median first content arrived in 8.27 and 5.12 seconds, respectively.

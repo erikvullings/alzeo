@@ -58,7 +58,7 @@ Free disk for the whole box: about **1976 GB** (2009 with the cache on another d
 | the Qwen4 35B-A3B FP8 lane | 69 (61 checkpoint and draft, 8 counted for its image, whose size is measured once it is published) ([tensorfold-lanes.md](tensorfold-lanes.md)) | its image, with the Cyber-Frost 35B FP8 lane |
 | the Cyber-Frost 35B FP8 lane | 62 (its checkpoint, its draft and Qwen's tokenizer) ([tensorfold-lanes.md](tensorfold-lanes.md)) | it runs the Qwen4 35B-A3B FP8 lane's image, 70 without it |
 | the DeepSeek V4.1 Flash 1214 lane | 322 (in beta: 317.6 for its files, the model 113.6 and DeepSeek's two Engram tables 203.1 among them, 3.7 for its image), and one part of the model more (2.8) while its install assembles it ([deepseek-v41-lane.md](deepseek-v41-lane.md)) | nothing |
-| the Mistral 5 Nano lane | 99 (64 for the checkpoint and 32 GiB of Docker space for the first build) | Around 80 GB after assembly, before caches. The engine package contains no weights. |
+| the Mistral 5 Nano lane | 99 (64 for the checkpoint and 32 GiB of Docker space for the first build), about 79 once built (63.3 checkpoint, 15.7 image) | nothing (its engine package holds no weights) |
 | the embeddings lane | 3 (its model) ([embed-lane.md](embed-lane.md)) | it runs on the 27B lane's image, 57 without it |
 | the Mistral Multimodal Embed 1B lane | 3 (its model) ([clipstral-lane.md](clipstral-lane.md)) | it runs on the 27B lane's image, 57 without it |
 | the OvisOCR3 lane | 2 (its model and its PDF reader in the Hugging Face cache) ([ocr-lane.md](ocr-lane.md)) | it runs on the 27B lane's image, 56 without it |

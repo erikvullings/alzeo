@@ -17,7 +17,9 @@ applications while keeping a long window per conversation. Reloading clears the 
   an empty working directory. Reading a project's instructions requires an explicit command.
 - With `--no-opencode`, Nano skips OpenCode warmup and Settings leaves personal profiles
   unread. Removing an individual lane leaves those profiles alone. Updating just the client
-  settings works without a Docker session.
+  settings works without a Docker session. With OpenCode off, by the flag or as an earlier
+  run remembered it, an update now stops the managed Agent (OpenCode Web) and keeps it off
+  at boot.
 - Your own OpenCode settings stay yours across `opencode.json`, `opencode.jsonc` and the
   generated file, which OpenCode reads together. A compaction reserve or `auto: false` of
   yours, a model of your own, even under a provider ID this box uses, and a preferences
@@ -31,7 +33,7 @@ applications while keeping a long window per conversation. Reloading clears the 
   vLLM version reported by the API.
 - On one ASUS Ascent GX10 with a 2,000 MHz GPU ceiling, stock and Alzeo reached
   29.49 and 60.68 tok/s at temperature 1 (median of three six-task averages,
-  one stream). A second start gave 29.35 and 58.95. Across 36 tasks with up to 32
+  one stream). A second start gave 29.35 and 58.95. Across 36 requests with up to 32
   running, the best median totals were 223.93 and 325.58 tok/s.
   The [offline checker](https://github.com/hasso5703/alzeo/blob/v1.70.0/bench/check-nano-speed.py)
   recalculates the rankings, including a column for the selected package.
@@ -39,7 +41,8 @@ applications while keeping a long window per conversation. Reloading clears the 
   and no refills, the two selected engines delivered 254.31 and 325.49 tok/s in total.
   Median decode per stream was 9.650 and 12.915 tok/s.
   The first content arrived after a median 8.27 seconds on stock and 5.12 on Alzeo.
-  Both retrieved all five requested codes from 1,047,552 tokens of input.
+- In [one run per engine at temperature 0](https://github.com/hasso5703/alzeo/blob/v1.70.0/docs/mistral-5-nano-evidence.md#long-context-and-prefix-sharing),
+  both retrieved all five requested codes from 1,047,552 tokens of input.
 - The [first numerical study](https://github.com/hasso5703/alzeo/blob/v1.70.0/docs/mistral-5-nano-evidence.md#initial-study-21-december-2026)
   missed both KL bounds. A follow-up passed all ten checks on fresh excerpts and all ten
   with the first study included. The measurements do not establish identical outputs.
@@ -49,8 +52,8 @@ applications while keeping a long window per conversation. Reloading clears the 
   Alzeo 89.37%. At 16,384 tokens, stock led 506 to 494. That run alone cannot rule out
   a loss of more than three points.
 
-Updates can restart the cockpit and proxy to pick up changed code. Finish active requests
-before updating. A running model can keep its previous settings until its next Load.
+Updates can restart the cockpit, the proxy and the Agent (OpenCode Web) to pick up changed
+code. Finish active requests before updating. A running model can keep its previous settings until its next Load.
 Thanks to [Kirill Morozov](https://github.com/hasso5703/alzeo/pull/101) for the initial lane integration.
 
 ## v1.69.0 (2026-12-17): BETA, the DeepSeek V4.1 Flash 1214 lane: DeepSeek's mixture of experts on one DGX Spark, images and 524,288 tokens

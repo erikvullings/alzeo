@@ -212,8 +212,13 @@ while :; do
     if [[ -z $MODE && $EUID -ne 0 && -n ${HOME:-} ]]; then
       marker="$HOME/.config/qwen38/nano-client-on-start"
       if [[ -f $marker && ! -L $marker && -O $marker && ! -f $HOME/.config/qwen38/opencode.off ]]; then
-        if ! IFS= read -r repo < "$marker" || [[ $repo != /* ]] ||
-           ! timeout 60 python3 -IB "$repo/clients/oc-on-start.py" "$LANE" >/dev/null 2>&1; then
+        # within systemd's start timeout (90 s, no lane sets another) once the wait above is counted: past it, the
+        # start failed and looped (code review of v1.70.0). The marker stays for the next start when there is no time.
+        left=$(( ${QWEN38_PREFLIGHT_START_S:-85} - SECONDS )); (( left <= 60 )) || left=60
+        if (( left < 5 )); then
+          echo "preflight: no time left to refresh client defaults. The next start does it, or use the cockpit." >&2
+        elif ! IFS= read -r repo < "$marker" || [[ $repo != /* ]] ||
+           ! timeout -k 2 "$left" python3 -IB "$repo/clients/oc-on-start.py" "$LANE" >/dev/null 2>&1; then
           echo "preflight: could not refresh client defaults. Use the cockpit to check the Agent model." >&2
         fi
       fi

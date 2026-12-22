@@ -1105,6 +1105,9 @@ jobs:
                              "qwen38-mistral-5-nano.service"}
           values = {
               "TEXT_UNIT_NAME": engines, "TARGET_UNIT_NAME": units, "OTHER_UNIT_NAME": engines,
+              # the units a switch to Nano at boot takes off the boot, and gives back on a rollback
+              "NANO_SIDE_UNIT": {"qwen38-ocr.service", "qwen38-clipstral.service"},
+              "NANO_BACK_UNIT": engines | {"qwen38-ocr.service", "qwen38-clipstral.service"},
               "IMAGE_UNIT_NAME": {"qwen38-image.service"},
               "VIDEO_UNIT_NAME": {"qwen38-video.service"},
               "KOLIBRI_UNIT_NAME": {"qwen38-kolibri.service"},

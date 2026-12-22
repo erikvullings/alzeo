@@ -36,8 +36,9 @@ prevents both text embeddings and speech from starting.
 [Clipstral](clipstral-lane.md) needed more memory than our test allowed.
 It runs separately from Nano at every window size.
 
-Allow 99 GB of free space for the first build, including 32 GiB on Docker's disk. The runtime
-and checkpoint take about 80 GB before caches. When the disks differ, check each one.
+Allow 99 GB of free space for the first build, including 32 GiB on Docker's disk. Once built, the
+runtime image and the checkpoint take about 79 GB before caches (15.7 GB and 63.3 GB, measured on
+the reference box). When the disks differ, check each one.
 The installer uses the Hugging Face cache. Set `MISTRAL_5_NANO_HF_CACHE` to an absolute directory
 on a larger drive **before installation** to choose a separate cache for Nano.
 Use letters from the English alphabet, digits, slashes, dots, underscores, plus signs and
@@ -50,9 +51,11 @@ check the named file. You can point Nano at a fresh cache without deleting a sha
 # In the Alzeo checkout, prepare the runtime while the current model runs.
 ./lanes/prepare-lane.sh mistral-5-nano
 
-# Stop the current model, OCR and Clipstral before choosing the window and budget.
-# This verifies all eight files, applies any pending update and keeps the boot choice.
+# Still while the current model runs: choose the window and budget. On first use this
+# downloads about 63 GB and verifies all eight files; it applies any pending update and
+# keeps the boot choice.
 ./switch-model.sh mistral-5-nano --nano-load 1m dedicated
+# Then stop OCR and Clipstral if they run. Starting Nano stops the current model itself.
 sudo systemctl start qwen38-mistral-5-nano
 journalctl -fu qwen38-mistral-5-nano
 ```
@@ -60,7 +63,7 @@ journalctl -fu qwen38-mistral-5-nano
 Leave the log with Ctrl+C and wait for the model to answer through the proxy.
 `--nano-load` updates the managed defaults. Replace `1m dedicated` with your
 [preferred settings](#context-and-memory) to keep them on an upgrade.
-`--fetch` alone checks the files. `--select` alone points clients at the installed model.
+`--fetch` alone fetches what is missing and checks the files. `--select` alone points clients at the installed model.
 Neither command applies a pending service update.
 Open a fresh [OpenCode or claude-local session](clients.md). OpenCode lists
 `mistral-5-nano/mistral-5-nano` with low, high and max reasoning effort.
@@ -284,11 +287,14 @@ It cannot attest to the contents of an image built outside Alzeo. The API’s
 `/version` endpoint reports the underlying vLLM build, which the stock engine also uses.
 
 The [runtime recipe](../images/nano-gb10/Dockerfile) combines the Alzeo binaries with the NVIDIA
-arm64 base and pinned dependencies from [Mistral’s vLLM fork](https://github.com/mistral/Mistral5-NemoChonk-Preview/tree/16916ca8d880553d3fa46e40715654c1b6d2f2c3).
+arm64 base and pinned Python dependencies from [Mistral’s vLLM fork](https://github.com/mistral/Mistral5-NemoChonk-Preview/tree/16916ca8d880553d3fa46e40715654c1b6d2f2c3).
+The first build reaches GHCR and Docker Hub (the engine package and the CUDA base, by digest),
+the Ubuntu mirrors for its compilers, PyPI, codeload.github.com and wheels.vllm.ai, and checks
+each download it pins.
 The [installer](../lanes/install-mistral-5-nano.sh) fetches
 [the checkpoint](https://huggingface.co/mistralai/NemoChonk-Nano-95B-A7B-Preview/tree/8b1fcd46eae2d962c3ccdab0d1dc929990ac2a07)
 separately and verifies its [SHA-256 manifest](../lanes/mistral-5-nano.sha256).
-The service mounts it read-only and runs offline. Send image bytes through the client.
+The service mounts it read-only and loads the model without Hugging Face access. Send image bytes through the client.
 Remote image downloads are restricted.
 
 The original Alzeo components in the binary package are MIT licensed. Third-party notices

@@ -886,6 +886,31 @@ esac''')
                 self.assertFalse((self.config / "nano-client-on-start").exists())
                 self.assertNotIn("systemctl restart", self.preflight(lane))
 
+    def test_the_client_refresh_fits_in_what_is_left_of_the_start_timeout(self):
+        # code review of v1.70.0: after up to 60 s of waiting for the GPU, up to 60 s of client refresh could pass
+        # systemd's 90 s and fail the start in a loop; the refresh gets what is left, and none under 5 s
+        self.fake("timeout", '''echo "timeout $*" >>"$LOG"
+while [ "${1#-}" != "$1" ]; do [ "$1" = -k ] && shift; shift; done
+shift
+case "$1" in python3) exit 0 ;; esac
+exec "$@"''')
+        mark = self.config / "nano-client-on-start"
+        for limit, want in (("3", None), ("40", range(36, 41)), (None, range(60, 61))):
+            with self.subTest(limit=limit):
+                mark.write_text(f"{self.repo}\n0\n")
+                if limit is None:
+                    self.env.pop("QWEN38_PREFLIGHT_START_S", None)
+                else:
+                    self.env["QWEN38_PREFLIGHT_START_S"] = limit
+                log = self.preflight("qwen4-35b")
+                calls = [ln.split()[3] for ln in log.splitlines() if ln.startswith("timeout -k 2 ") and "oc-on-start.py" in ln]
+                if want is None:
+                    self.assertEqual(calls, [], log)
+                    self.assertIn("no time left to refresh client defaults", self.output)
+                else:
+                    self.assertEqual(len(calls), 1, log)
+                    self.assertIn(int(calls[0]), want, log)
+
     def test_nano_boot_only_defers_clients_and_web_until_the_next_start(self):
         self.fake("sudo", '''echo "sudo $*" >>"$LOG"
 case "$*" in
@@ -956,6 +981,89 @@ fi''')
         self.assertEqual(sorted(p.name for p in self.home.glob("on-*")), ["on-" + UNIT])
         self.assertNotEqual(self.unit.read_bytes(), prior)
         self.assertFalse(waiting.exists())
+
+    def test_nano_at_boot_takes_ocr_and_clipstral_off_the_boot_and_back_on_a_rollback(self):
+        # code review of v1.70.0: left enabled, OvisOCR3 and Clipstral failed after Nano at every boot
+        (self.config / "opencode.off").touch()
+        self.fake("systemctl", '''echo "systemctl $*" >>"$LOG"
+case "$1" in
+  is-enabled) [ -e "$HOME/on-$3" ] ;;
+  *) exit 1 ;;
+esac''')
+        self.fake("sudo", '''echo "sudo $*" >>"$LOG"
+case "$1" in
+  install) /usr/bin/install "$2" "$3" "$4" "$5" || exit 82 ;;
+  systemctl)
+    case "$2" in
+      enable) touch "$HOME/on-$3" ;;
+      disable) rm -f -- "$HOME/on-$3" ;;
+      daemon-reload) [ -z "$FAIL" ] || exit 85 ;;
+      *) exit 83 ;;
+    esac ;;
+  *) exit 84 ;;
+esac''')
+        start = ["on-qwen38-sglang.service", "on-qwen38-ocr.service", "on-qwen38-clipstral.service", "on-qwen38-embed.service"]
+        for fail in ("1", ""):
+            with self.subTest(fail=fail):
+                for f in self.home.glob("on-*"):
+                    f.unlink()
+                for name in start:
+                    (self.home / name).touch()
+                self.env["FAIL"] = fail
+                log = self.invoke("switch-model.sh", NAME, "--nano-profile", "128k", "compact", ok=not fail)
+                on = sorted(p.name for p in self.home.glob("on-*"))
+                if fail:
+                    self.assertIn("sudo systemctl enable qwen38-ocr.service", log)
+                    self.assertEqual(on, sorted(start))
+                else:
+                    self.assertIn("sudo systemctl disable qwen38-ocr.service", log)
+                    self.assertIn("sudo systemctl disable qwen38-clipstral.service", log)
+                    self.assertIn("no longer starts at boot", self.output)
+                    self.assertEqual(on, ["on-qwen38-embed.service", "on-" + UNIT])
+
+    def test_the_start_marker_says_nano_boots_whenever_it_does(self):
+        # code review of v1.70.0: a 0 written for a Load that gave Nano the boot, or on a box that boots it already,
+        # let the start of another lane take the clients for good
+        self.fake("systemctl", '''echo "systemctl $*" >>"$LOG"
+case "$1" in
+  is-enabled) [ -e "$HOME/on-$3" ] ;;
+  *) exit 1 ;;
+esac''')
+        self.fake("sudo", '''echo "sudo $*" >>"$LOG"
+case "$1" in
+  install) /usr/bin/install "$2" "$3" "$4" "$5" ;;
+  systemctl) case "$2" in enable) touch "$HOME/on-$3" ;; disable) rm -f -- "$HOME/on-$3" ;; esac ;;
+esac''')
+        (self.config / "opencode.json").write_text(json.dumps({"provider": {"qwen38": {}}, "model": "qwen38/qwen3.8-27b"}))
+        mark = self.config / "nano-client-on-start"
+        for boots, args, flag in ((False, ("--nano-load", "1m", "dedicated"), "0"),
+                                  (True, ("--nano-load", "1m", "dedicated"), "1"),
+                                  (False, ("--nano-profile", "1m", "dedicated"), "1")):
+            with self.subTest(boots=boots, args=args):
+                for f in self.home.glob("on-*"):
+                    f.unlink()
+                mark.unlink(missing_ok=True)
+                (self.home / ("on-" + (UNIT if boots else "qwen38-sglang.service"))).touch()
+                self.invoke("switch-model.sh", NAME, *args)
+                self.assertEqual(mark.read_text().splitlines()[1], flag)
+
+    def test_install_keeps_going_past_a_nano_unit_tuned_by_hand(self):
+        # code review of v1.70.0: settings outside the profiles stopped the whole update at step 7
+        install = (REPO / "install.sh").read_text()
+        start = install.index('OC_MISTRAL_5_NANO_CTX=""; OC_MISTRAL_5_NANO_OUT=""')
+        block = install[start:install.index("# The Qwen4 35B-A3B lane, its own provider", start)]
+        for flags, keeps in (("--max-model-len 1048576 --gpu-memory-utilization 0.78", True),
+                             ("--max-model-len 131072 --gpu-memory-utilization 0.615", False)):
+            with self.subTest(flags=flags):
+                self.unit.write_text(f"ExecStart=/bin/bash -c 'docker run x \\\n  {flags} \\\n  --port 30000'\n")
+                script = ('set -euo pipefail\ndie(){ echo "DIED: $*"; exit 1; }\n'
+                          f'REPO_DIR="{REPO}"; MISTRAL_5_NANO_UNIT_PATH="{self.unit}"; OC_MISTRAL_5_NANO=1; OC_KEEP_NANO=0\n'
+                          + block + '\necho "STATE $OC_MISTRAL_5_NANO $OC_KEEP_NANO $NANO_UNIT_OWN"\n')
+                r = subprocess.run(["bash", "-c", script], env=self.env, text=True, capture_output=True, timeout=20)
+                self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+                self.assertNotIn("DIED", r.stdout)
+                self.assertIn("STATE 0 1 1" if keeps else "STATE 1 0 0", r.stdout)
+                self.assertEqual("settings of its own" in r.stdout, keeps)
 
     def test_switch_stops_before_changing_clients_or_boot_on_failure(self):
         before = self.unit.read_bytes()
@@ -1317,6 +1425,21 @@ class GlobalFilesOwnership(unittest.TestCase):
                         self.assertEqual(saved, doc)
                     if key == "model":
                         self.assertEqual(saved["compaction"], doc["compaction"])
+
+    def test_the_last_file_read_decides_and_an_earlier_personal_choice_stays(self):
+        # code review of v1.70.0: a JSON of the user's before a managed JSONC (OpenCode 2), or a config.json of the
+        # user's before a managed JSON (OpenCode 1), kept the file opencode reads last from following a switch
+        legacy = self.main.with_name("config.json")
+        for major, early, late in (("2", self.main, self.peer), ("1", legacy, self.main)):
+            with self.subTest(major=major):
+                (self.config / "opencode.major").write_text(major + "\n")
+                for f in (self.main, self.peer, legacy):
+                    f.unlink(missing_ok=True)
+                early.write_text(json.dumps({"model": "anthropic/x"}))
+                late.write_text(json.dumps({"model": "qwen38/qwen3.8-27b", "provider": {"qwen38": {}}}))
+                self.invoke("switch-model.sh", NAME, "--select")
+                self.assertEqual(self.read(late)["model"], f"{NAME}/{NAME}", self.output)
+                self.assertEqual(self.read(early), {"model": "anthropic/x"})
 
     def test_a_personal_v1_reserve_survives_opencode_2_and_the_way_back(self):
         # R35: the move to OpenCode 2 took `reserved` out; a selection before it took it for a free buffer. Both orders,
