@@ -37,8 +37,9 @@ Leave the log with Ctrl+C. Wait for the model to answer through the proxy, then 
 `./switch-model.sh mistral-5-nano --select` to point Alzeo-managed defaults at it.
 Open a fresh [OpenCode or claude-local session](clients.md). OpenCode lists
 `mistral-5-nano/mistral-5-nano` with low, high and max reasoning effort.
-The selector preserves defaults belonging to other providers. A running OpenCode web service
-may restart to read its new settings. `claude-local` discovers the model through the proxy.
+The selector preserves personal defaults. It also checks for provider exclusions in both
+`opencode.json` and `opencode.jsonc`. If a different provider already uses the Nano ID,
+the selector leaves it alone. A running OpenCode web service may restart to read its new settings. `claude-local` discovers the model through the proxy.
 
 For a **persistent switch**, `./switch-model.sh mistral-5-nano` verifies the checkpoint, selects
 the lane for boot and prints the commands to change the running model. To refresh client limits

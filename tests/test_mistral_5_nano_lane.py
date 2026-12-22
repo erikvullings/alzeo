@@ -423,6 +423,67 @@ esac''')
                 self.assertFalse((self.config / "opencode.json").exists())
                 self.assertEqual(before, self.unit.read_bytes())
 
+    def test_select_leaves_excluded_nano_providers_alone(self):
+        (self.config / "opencode.major").write_text("2\n")
+        target = self.home / ".config/opencode/opencode.json"
+        target.parent.mkdir(exist_ok=True)
+        other = target.with_suffix(".jsonc")
+        for restriction in (
+            {"disabled_providers": [NAME]}, {"enabled_providers": ["qwen38"]}, {"enabled_providers": []},
+            {"policies": [{"action": "provider.use", "resource": "mistral-*", "effect": "deny"}]},
+            {"experimental": {"policies": [{"action": "provider.use", "resource": NAME, "effect": "deny"}]}},
+        ):
+            for overlay in (False, True):
+                with self.subTest(restriction=restriction, overlay=overlay):
+                    doc = {"model": "qwen38/qwen3.8-27b", "provider": {"qwen38": {}}}
+                    if not overlay:
+                        doc.update(restriction)
+                    original = json.dumps(doc)
+                    target.write_text(original)
+                    comment = "// User preferences\n" + json.dumps(restriction if overlay else {})
+                    other.write_text(comment)
+                    self.invoke("switch-model.sh", NAME, "--select")
+                    self.assertEqual(target.read_text(), original)
+                    self.assertEqual(other.read_text(), comment)
+                    self.assertFalse(list(self.config.glob(".nano-buffer-*")))
+
+    def test_select_obeys_a_more_specific_allow_after_a_general_deny(self):
+        (self.config / "opencode.major").write_text("2\n")
+        path = self.config / "opencode.json"
+        rules = [{"action": "provider.use", "resource": "*", "effect": "deny"},
+                 {"action": "provider.use", "resource": NAME, "effect": "allow"}]
+        path.write_text(json.dumps({"provider": {"qwen38": {}}, "policies": rules}))
+        self.invoke("switch-model.sh", NAME, "--select")
+        doc = json.loads(path.read_text())
+        self.assertEqual(doc["model"], f"{NAME}/{NAME}")
+        self.assertEqual(doc["policies"], rules)
+
+    def test_personal_nano_collision_survives_refresh_selection_and_lane_removal(self):
+        (self.config / "opencode.major").write_text("2\n")
+        path = self.home / ".config/opencode/opencode.jsonc"
+        path.parent.mkdir(exist_ok=True)
+        for key in ("my-nano", NAME):
+            with self.subTest(key=key):
+                provider = {"name": "Mine", "options": {"baseURL": "https://example.invalid/v1", "apiKey": "{env:PERSONAL}"},
+                            "models": {key: {"name": "Personal", "limit": {"context": 8192, "output": 2048}}}}
+                original = "// Custom provider\n" + json.dumps({"model": NAME + "/" + key,
+                            "provider": {NAME: provider, "qwen38": {}}})
+                path.write_text(original)
+                for option in ("--clients", "--select"):
+                    self.invoke("switch-model.sh", NAME, option)
+                    self.assertEqual(path.read_text(), original)
+                command = """
+                    set -eu
+                    HERE=$PWD
+                    CONFIG_DIR=$HOME/.config/qwen38
+                    text_lane_back(){ echo qwen38-vllm.service; }
+                    . "$HERE/lanes/vllm-lane.sh"
+                    VLANE=mistral-5-nano
+                    vlane_uninstall_clients
+                """
+                subprocess.run(["bash", "-c", command], cwd=self.repo, env=self.env, stdout=subprocess.PIPE, check=True)
+                self.assertEqual(path.read_text(), original)
+
     def test_foreign_clients_are_left_alone(self):
         config = self.config / "opencode.json"
         original = json.dumps({"model": "other/active", "provider": {"other": {"name": "Mine"}}})

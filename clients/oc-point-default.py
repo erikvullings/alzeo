@@ -159,6 +159,9 @@ def point(path: str, lane: str, choice: str, window: str, name_only: bool) -> No
         print(f"NOTE: provider '{prov}' is not in {path} (config predates this target);")
         print("      re-run ./install.sh once to regenerate it, keeping your choices.")
         return
+    if prov == ocm.NANO and not ocm.nano_available(path, cfg):
+        print(f"NOTE: the Nano provider in {path} is excluded or privately configured. Keeping your choice.")
+        return
     new = copy.deepcopy(cfg)
     new_text = text
     kept = []
@@ -166,7 +169,9 @@ def point(path: str, lane: str, choice: str, window: str, name_only: bool) -> No
         cur = cfg.get(key)
         if cur == want:
             continue
-        if isinstance(cur, str) and cur.split("/", 1)[0] not in ocm.OURS:
+        if isinstance(cur, str) and (cur.split("/", 1)[0] not in ocm.OURS
+                                     or (cur.startswith(ocm.NANO + "/") and ocm.NANO in cfg["provider"]
+                                         and not ocm.nano_managed(cfg["provider"][ocm.NANO]))):
             kept.append((key, cur))
             continue
         if cur is None and key == "small_model" and new.get("model") != want:

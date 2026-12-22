@@ -1213,6 +1213,82 @@ OURS = ("qwen38", "flashnext", "kolibri", "nemotron", "nemotron-super", "flash-l
         "lfm25", "lfm3", "inkling", "qwen4-35b", "qwen4-35b-fp8", "cyber-frost-35b", "deepseek-v41", "mistral-5-nano")
 
 
+NANO = "mistral-5-nano"
+
+
+def nano_managed(provider):
+    """The ID alone can belong to a user's own provider, including a remote one."""
+    if not isinstance(provider, dict) or provider.get("npm") != "@ai-sdk/openai-compatible":
+        return False
+    options = provider.get("options")
+    models = provider.get("models")
+    if not isinstance(options, dict) or not isinstance(models, dict) or set(models) != {NANO}:
+        return False
+    model = models[NANO]
+    if not isinstance(model, dict) or model.get("id", NANO) != NANO:
+        return False
+    local = re.fullmatch(r"http://127\.0\.0\.1:([1-9][0-9]{0,4})/v1", str(options.get("baseURL")))
+    key = _ref_path(options.get("apiKey"))
+    return (local is not None and int(local[1]) <= 65535
+            and key == os.path.expanduser("~/.config/qwen38/api-key")
+            and _dig(model, "options", "baseURL") is None and _dig(model, "options", "apiKey") is None)
+
+
+def nano_permitted(doc):
+    """Read the OpenCode 1 lists and the corresponding OpenCode 2 provider rules."""
+    if not isinstance(doc, dict):
+        return False
+    providers = doc.get("provider", {})
+    if not isinstance(providers, dict):
+        return False
+    if NANO in providers:
+        item = providers[NANO]
+        if not nano_managed(item) or _dig(item, "models", NANO, "disabled") is True:
+            return False
+        blocked = item.get("blacklist", [])
+        enabled = item.get("whitelist", [NANO])
+        if not isinstance(blocked, list) or not isinstance(enabled, list) or NANO in blocked or NANO not in enabled:
+            return False
+    allowed = True
+    v2 = _major() == "2"
+    for key, allow in (("enabled_providers", True), ("disabled_providers", False)):
+        if key not in doc:
+            continue
+        names = doc[key]
+        if not isinstance(names, list) or not all(isinstance(k, str) for k in names):
+            return False
+        matches = any(_wild(NANO, k) for k in names) if v2 else NANO in names
+        if allow:
+            allowed = matches
+        elif matches:
+            allowed = False
+    if v2:
+        # OpenCode 2.5.1 config/normalize.ts processes legacy lists first,
+        # then experimental and native policies. The last matching rule wins.
+        for rules in (_dig(doc, "experimental", "policies"), doc.get("policies")):
+            if isinstance(rules, list):
+                for rule in rules:
+                    if (isinstance(rule, dict) and rule.get("action") == "provider.use"
+                            and isinstance(rule.get("resource"), str) and _wild(NANO, rule["resource"])):
+                        allowed = rule.get("effect") == "allow"
+    return allowed
+
+
+def nano_available(path, doc):
+    """Respect exclusions in either global file, even a preferences-only JSONC."""
+    if not nano_permitted(doc):
+        return False
+    cfg = _pl.Path(os.path.abspath(path))
+    if cfg.parent == _pl.Path.home() / ".config/opencode" and cfg.name in ("opencode.json", "opencode.jsonc"):
+        peer = cfg.with_suffix(".jsonc" if cfg.suffix == ".json" else ".json")
+        if peer.is_file():
+            try:
+                return nano_permitted(load(read(str(peer))))
+            except (OSError, ValueError):
+                return False
+    return True
+
+
 def _added_ok(text: str, before: dict, blocks: dict) -> str:
     """'' when text is the document `before` plus exactly `blocks` in its provider object."""
     try:
@@ -1250,10 +1326,16 @@ def add_providers(path: str, source: str) -> int:
         print(f"{source} is not valid JSON: {e}")
         return 1
     have = doc.get("provider") if isinstance(doc.get("provider"), dict) else {}
-    if not any(p in have for p in OURS):
+    if not any(p in have and (p != NANO or nano_managed(have[p])) for p in OURS):
         print(f"none of this repo's providers in {path}: nothing to add to")
         return 3
     blocks = {p: b for p, b in (src.get("provider") or {}).items() if p in OURS and p not in have}
+    source_providers = src.get("provider") or {}
+    if NANO in source_providers and not nano_available(path, doc):
+        print(f"Leaving Nano alone in {path} (provider excluded or privately configured).", file=sys.stderr)
+        if set(source_providers) == {NANO}:
+            return 3
+        blocks.pop(NANO, None)
     if not blocks:
         print(f"{path} already lists this box's providers: unchanged")
         return 0
@@ -1304,7 +1386,7 @@ def nano_buffer(path, text, doc, *, remove=False):
     managed = stored is not None and block.get("buffer") == stored
     active = not remove and _major() == "2" and doc.get("model") == "mistral-5-nano/mistral-5-nano"
     desired = None
-    if active and (managed or "buffer" not in block) and block.get("auto") is not False:
+    if active and nano_available(path, doc) and (managed or "buffer" not in block) and block.get("auto") is not False:
         bounds = _dig(doc, "provider", "mistral-5-nano", "models", "mistral-5-nano", "limit")
         if isinstance(bounds, dict):
             spec = _ilu.spec_from_file_location("oc_nano", _pl.Path(__file__).with_name("oc-mistral-5-nano.py"))
@@ -1357,6 +1439,9 @@ def remove_provider(path: str, pid: str) -> int:
     if not isinstance(doc.get("provider"), dict) or pid not in doc["provider"]:
         print(f"no provider {pid!r} in {path}: unchanged")
         return 0
+    if pid == NANO and not nano_managed(doc["provider"][pid]):
+        print(f"Keeping the custom Nano provider in {path}.")
+        return 3
     cur = copy.deepcopy(doc)
     del cur["provider"][pid]
     steps = [(["provider", pid], copy.deepcopy(cur))]
@@ -1585,6 +1670,9 @@ def edit(argv: list[str]) -> int:
     if opened is None:
         return 1
     text, doc = opened
+    if provider == NANO and not nano_available(path, doc):
+        print(f"Keeping the existing Nano settings in {path}.")
+        return 3
     limit = _dig(doc, "provider", provider, "models", model, "limit")
     if limit is None:
         print(f"{provider}/{model} not in {path}: nothing to merge")

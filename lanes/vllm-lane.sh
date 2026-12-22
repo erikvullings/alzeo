@@ -93,8 +93,11 @@ vlane_uninstall_clients(){
     [ -f "$oc_json" ] || continue
     was_default=0
     grep -qsE '"model"[[:space:]]*:[[:space:]]*"'"$VLANE"'/' "$oc_json" && was_default=1
-    python3 "$HERE/clients/oc-merge-limits.py" "$oc_json" --remove-provider "$VLANE" \
-      || echo "NOTE: could not take the $VLANE provider out of $oc_json; remove it by hand"
+    python3 "$HERE/clients/oc-merge-limits.py" "$oc_json" --remove-provider "$VLANE" || {
+      # A personal provider with the same ID still owns its model and compaction.
+      [ "$?" -eq 3 ] || echo "NOTE: could not remove $VLANE from $oc_json. Keeping the current default."
+      continue
+    }
     [ "$was_default" -eq 1 ] || continue
     python3 "$HERE/clients/oc-point-default.py" "$oc_json" "$oc_lane" "" "" \
       || echo "NOTE: could not point $oc_json at the $oc_lane lane; set its \"model\" field yourself"

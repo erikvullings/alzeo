@@ -605,16 +605,19 @@ class ABoxBootingQwen4(unittest.TestCase):
 
 class ABoxWithMistralNano(unittest.TestCase):
     def _installed_limits(self, major, window, boot=True):
-        doc = generate("27b", "1m", unit_ctx=1010000, pair=("551000", "160000"), doc=True, major=major,
-                       mistral_unit=True, mistral_boot=boot, mistral_profile=(window, "compact"))
         installer = INSTALL.read_text()
         start = installer.index('OC_POINT_LANE="$LANE"; OC_POINT_CHOICE="$MODEL_CHOICE"; OC_POINT_WINDOW="$OC_WINDOW"')
         end = installer.index("\nOCLIMITS\n", start) + len("\nOCLIMITS\n")
         with tempfile.TemporaryDirectory() as work:
             cfg = pathlib.Path(work) / ".config/qwen38"
             cfg.mkdir(parents=True)
+            # Generate and select under the same box directory, as on install.
+            # A different provider key path denotes a personal configuration.
+            doc = _generate(cfg, "27b", "1m", unit_ctx=1010000, pair=("551000", "160000"), doc=True, major=major,
+                            mistral_unit=True, mistral_boot=boot, mistral_profile=(window, "compact"))
+            self.assertEqual(doc["provider"]["mistral-5-nano"]["options"]["apiKey"], "{file:" + str(cfg / "api-key") + "}")
             generated = cfg / "opencode.json"
-            generated.write_text(json.dumps(doc, indent=2))
+            self.assertEqual(json.loads(generated.read_text()), doc)
             disabled = " ".join(f"{name}_BOOT=0 OC_{name}=0" for name in (
                 "KOLIBRI", "NEMOTRON", "NEMOTRON_SUPER", "FLASH_LOCAL", "ORNITH_122B", "FLASH_UNSLOTH",
                 "LFM25", "LFM3", "INKLING", "QWEN4_35B", "QWEN4_35B_FP8", "CYBER_FROST_35B", "DEEPSEEK_V41"))
