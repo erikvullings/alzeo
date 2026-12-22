@@ -284,8 +284,10 @@ below (`0` turns a ceiling off).
   `max_tokens` gets the lane's, and an `ANTHROPIC_MODEL` naming a Claude model is
   said, as Claude Code then sizes the context for that model); the endpoint and the
   key come from the box. Set `CLAUDE_LOCAL_URL` to use another trusted proxy.
-  Model discovery accepts the installer's loopback address from the generated
-  provider file and rejects redirects. It reaches the box directly, bypasses
+  Model discovery uses a loopback address from the generated provider file
+  only when its provider references the box's API key file. With no match or
+  conflicting addresses it uses the proxy port saved in the launcher.
+  It rejects redirects, reaches the box directly, bypasses
   any HTTP proxy your shell names, and tells
   Claude Code to do the same. The installer leaves any other `claude-local` where it is, but
   for the one the reply to discussion #59 gave to copy there (2026-10-22): that

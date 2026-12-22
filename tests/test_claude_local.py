@@ -129,7 +129,7 @@ class EndToEnd(unittest.TestCase):
         self.cfg.mkdir()
         (self.cfg / "api-key").write_text(KEY + "\n")
         (self.cfg / "opencode.json").write_text(json.dumps({"provider": {"flash-local": {
-            "options": {"baseURL": self.base + "/v1"},
+            "options": {"baseURL": self.base + "/v1", "apiKey": f"{{file:{self.cfg}/api-key}}"},
             "models": {"qwen3.8-flash-next-fp4": {"limit": {"context": 205_000, "input": 205_000, "output": 32_000}}}}}}))
         self.bin = self.d / "bin"
         self.bin.mkdir()
@@ -412,7 +412,9 @@ class EndToEnd(unittest.TestCase):
         self.assertIsNone(saw)
 
     def test_no_proxy_at_the_configured_address_is_said(self):
-        (self.cfg / "opencode.json").write_text(json.dumps({"provider": {"x": {"options": {"baseURL": "http://127.0.0.1:1/v1"}}}}))
+        (self.cfg / "opencode.json").write_text(json.dumps({"provider": {"x": {"options": {
+            "baseURL": "http://127.0.0.1:1/v1", "apiKey": f"{{file:{self.cfg}/api-key}}",
+        }}}}))
         r, saw = self.launch()
         self.assertEqual(r.returncode, 1)
         self.assertIn("nothing of this box answers at http://127.0.0.1:1", r.stderr)
@@ -457,12 +459,39 @@ class TheProxyItReaches(unittest.TestCase):
                         "http://127.0.0.1:12/prefix/v1", "http://localhost:61001/v1",
                         "http://127.0.0.1:65536/v1", "http://127.0.0.1:0/v1"):
                 with self.subTest(url=url):
-                    cfg = {"provider": {"custom": {"options": {"baseURL": url}}}}
+                    key = f"{{file:{cl.CONFIG_DIR}/api-key}}"
+                    cfg = {"provider": {"custom": {"options": {"baseURL": url, "apiKey": key}}}}
                     self.assertEqual(cl.proxy_base(cfg), proxy)
-                    cfg["provider"]["local"] = {"options": {"baseURL": "http://127.0.0.1:31002/v1"}}
+                    cfg["provider"]["local"] = {"options": {"baseURL": "http://127.0.0.1:31002/v1", "apiKey": key}}
                     self.assertEqual(cl.proxy_base(cfg), "http://127.0.0.1:31002")
             with patch.dict(os.environ, {"CLAUDE_LOCAL_URL": "https://box.invalid/v1"}):
                 self.assertEqual(cl.proxy_base({}), "https://box.invalid")
+
+    def test_another_loopback_provider_never_receives_the_box_key(self):
+        from unittest.mock import patch
+        proxy = "http://127.0.0.1:31001"
+        home = pathlib.Path("/work/test-home")
+        with patch.dict(os.environ, {"HOME": str(home), "CLAUDE_LOCAL_URL": "", "QWEN38_PROXY_URL": proxy}), \
+                patch.object(cl, "CONFIG_DIR", home / ".config/qwen38"):
+            external = "http://127.0.0.1:31009/v1"
+            for key in (None, "other-key", {}, "{env:PRIVATE_KEY}", "{file:~/.config/other/api-key}"):
+                with self.subTest(key=key):
+                    custom = {"baseURL": external}
+                    if key is not None:
+                        custom["apiKey"] = key
+                    cfg = {"provider": {"custom": {"options": custom}}}
+                    self.assertEqual(cl.proxy_base(cfg), proxy)
+                    cfg["provider"]["nano"] = {"options": {
+                        "baseURL": "http://127.0.0.1:31002/v1/",
+                        "apiKey": "{file:~/.config/qwen38/api-key}",
+                    }}
+                    self.assertEqual(cl.proxy_base(cfg), "http://127.0.0.1:31002")
+            # Two inconsistent entries must not pick a destination by insertion order.
+            cfg["provider"]["old"] = {"options": {
+                "baseURL": "http://127.0.0.1:31003/v1",
+                "apiKey": f"{{file:{home}//.config/qwen38/api-key}}",
+            }}
+            self.assertEqual(cl.proxy_base(cfg), proxy)
 
     def test_with_no_opencode_config_the_launchers_port(self):
         # with --no-opencode there is no opencode.json, and the default port missed a box whose
@@ -473,8 +502,10 @@ class TheProxyItReaches(unittest.TestCase):
                         else os.environ.pop("QWEN38_PROXY_URL", None))
         os.environ["QWEN38_PROXY_URL"] = "http://127.0.0.1:31001"
         self.assertEqual(cl.proxy_base({}), "http://127.0.0.1:31001")
-        self.assertEqual(cl.proxy_base({"provider": {"x": {"options": {"baseURL": "http://127.0.0.1:30001/v1"}}}}),
-                         "http://127.0.0.1:30001")
+        cfg = {"provider": {"x": {"options": {"baseURL": "http://127.0.0.1:30001/v1"}}}}
+        self.assertEqual(cl.proxy_base(cfg), "http://127.0.0.1:31001")
+        cfg["provider"]["x"]["options"]["apiKey"] = f"{{file:{cl.CONFIG_DIR}/api-key}}"
+        self.assertEqual(cl.proxy_base(cfg), "http://127.0.0.1:30001")
 
 
 class TheInstallerWritesIt(unittest.TestCase):

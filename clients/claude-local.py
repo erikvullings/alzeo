@@ -89,15 +89,28 @@ def proxy_base(cfg: dict) -> str:
     if os.environ.get("CLAUDE_LOCAL_URL"):
         # as the OpenAI clients write the same address, too
         return os.environ["CLAUDE_LOCAL_URL"].rstrip("/").removesuffix("/v1")
-    # Only infer the loopback address that install.sh generates. An unrelated
-    # provider added to the file must never receive this box's key.
+    # A local OpenAI-compatible provider can be a different application.
+    # Only trust providers explicitly configured to use this box's key.
+    candidates = set()
     for prov in _mapping(cfg.get("provider")).values():
-        url = _mapping(_mapping(prov).get("options")).get("baseURL")
+        options = _mapping(_mapping(prov).get("options"))
+        ref = options.get("apiKey")
+        if not isinstance(ref, str) or not ref.startswith("{file:") or not ref.endswith("}"):
+            continue
+        key = ref[6:-1]
+        if key.startswith("~/"):
+            key = os.path.expanduser(key)
+        if os.path.normpath(key) != str(CONFIG_DIR / "api-key"):
+            continue
+        url = options.get("baseURL")
         if not isinstance(url, str):
             continue
         local = re.fullmatch(r"(http://127\.0\.0\.1:([1-9][0-9]{0,4}))/v1/?", url)
         if local and int(local[2]) <= 65535:
-            return local[1]
+            candidates.add(local[1])
+    if len(candidates) == 1:
+        return candidates.pop()
+    # Conflicting ports can survive a migration. Use the launcher's port.
     return (os.environ.get("QWEN38_PROXY_URL") or DEFAULT_BASE).rstrip("/")
 
 
