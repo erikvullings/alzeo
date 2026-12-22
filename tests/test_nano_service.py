@@ -17,6 +17,43 @@ def wave(elapsed, first):
 
 
 class TestNanoService(unittest.TestCase):
+    def test_select_prefix_by_paired_first_turns(self):
+        measurements = {}
+        for scene, queries in (("web", 4759), ("project", 4749)):
+            measurements[scene] = {}
+            for mode in ("short", "clean", "both"):
+                ttft = 1000 if mode == "clean" else 1050 if scene == "web" else 920
+                measurements[scene][mode] = [dict(queries=queries, prefix=1392 if mode == "short" else 1427,
+                                                  hits=1344, warm_ms=2500 if mode == "both" else 1000,
+                                                  ttft=ttft, worst_gap=65, end_ms=1600, output=28)
+                                              for _ in range(6)]
+        check = CHECK["warmup"]
+        medians, choice = check(measurements)
+        self.assertEqual(choice, "short")
+        self.assertEqual(len(medians), 6)
+        for i in (0, 1):
+            measurements["project"]["short"][i]["ttft"] = 1000
+            self.assertEqual(check(measurements)[1], "both" if i else "short")
+        measurements["web"]["both"][1]["hits"] = 0
+        self.assertEqual(check(measurements)[1], "clean")
+        measurements["web"]["both"][1]["hits"] = 1408
+        for row in measurements["web"]["both"]:
+            row["warm_ms"] = 2500.1
+        self.assertEqual(check(measurements)[1], "clean")
+        for row in measurements["web"]["both"]:
+            row.update(warm_ms=2440, ttft=1050.1)
+        self.assertEqual(check(measurements)[1], "clean")
+        row = measurements["project"]["short"][1]
+        for field in ("ttft", "hits", "queries", "prefix", "output", "warm_ms", "worst_gap"):
+            previous = row[field]
+            row[field] = -1
+            with self.subTest(field=field), self.assertRaises(ValueError):
+                check(measurements)
+            row[field] = previous
+        measurements["project"]["both"].pop()
+        with self.assertRaisesRegex(ValueError, "Missing"):
+            check(measurements)
+
     def test_equal_share_is_separate_from_individual_rates(self):
         waves = [wave(4_000_000_000, 1), wave(1_000_000_000, 33), wave(2_000_000_000, 65)]
         self.assertEqual(CHECK["simultaneous"](waves), {

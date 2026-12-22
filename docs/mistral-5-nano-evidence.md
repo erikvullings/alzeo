@@ -399,7 +399,7 @@ warming 704 reusable tokens did not shorten the measured first turn on
 claude-local with Alzeo. Warming the project takes longer yet can move
 most of the work ahead of the first request. It requires explicit opt-in.
 
-### Exactly 32 requests at a time
+## Exactly 32 requests at a time
 
 We use the selected stock configuration with one probabilistic draft token and
 the Alzeo package with three, as in the first-turn comparison. Three separate
@@ -442,6 +442,48 @@ python3 -I bench/check-nano-service.py /path/to/downloaded/files
 ```
 
 `nano-first.json` SHA-256 `94f8397a4b13f489cf7c96c72c05ad6d9c03e54a1a738ec58faa24cb30c8584f`.
+
+## First turn in a folder with instructions
+
+We compared three ways of preparing OpenCode's common prefix. Two empty
+sessions shared 1,427 tokens. Adding a disposable `AGENTS.md` to one of them
+let us stop at 1,392, before the project instructions. The third option
+prepares both lengths, shorter first. The replay uses the same two Agent
+and project inputs as above. No user's project or history enters this test.
+
+Each pair is **stock / Alzeo**, medians over all six orders with a separate
+cache namespace per treatment. Prep covers tokenization and the warmup calls
+before the first turn. First ends at the first nonempty reasoning,
+text or tool event. The clock excludes client startup and screen rendering.
+
+| OpenCode | Tokens prepared | Cache hits | Prep ms | First ms |
+| --- | --- | --- | --- | --- |
+| Agent | 1,427 | 1,408 / 1,408 | 1115.10 / 1085.60 | 1861.85 / 1679.95 |
+| Agent | 1,392 | 1,344 / 1,344 | 1070.65 / 1023.25 | 1880.45 / 1772.85 |
+| Agent | 1,392 then 1,427 | 1,408 / 1,408 | 1610.90 / 1456.20 | 1851.65 / 1677.15 |
+| Project | 1,427 | 1,280 / 0 | 1097.30 / 1061.55 | 1733.35 / 1964.40 |
+| Project | 1,392 | 1,344 / 1,344 | 1066.05 / 935.65 | 1858.75 / 1735.95 |
+| Project | 1,392 then 1,427 | 1,344 / 1,344 | 1564.85 / 1465.35 | 1854.35 / 1720.25 |
+
+On this project, preparing both prefixes saved 244.15 ms on the first Alzeo
+turn compared with the clean prefix alone, with a shorter wait in
+all six rounds. It added 403.80 ms of median preparation before the request.
+The regular lane does this work during startup. The extra capture in a
+disposable directory runs alongside model loading and is outside these timings.
+
+Our rule for Alzeo selects **1,392 and then 1,427 tokens** on these measurements. We
+prefer the shorter prefix if both inputs reuse tokens in every trial and
+the project gains at least 80 ms at the median with five or more wins in
+six rounds. Agent's median may increase by up to 5%. The second choice
+warms both lengths under the same conditions with at most 1,500 ms extra
+median preparation per input. Otherwise we keep the original prefix.
+These criteria cover two inputs. The results can change with the project
+and client version.
+
+Recompute the table and choice with the same service checker and the
+additional file in the download directory. Use the option `--warmup`.
+
+`nano-warmup.json` SHA-256 `eddd642d8b3eccc338fe5449f2ce6614d052dbb2765c1a41b88d0744b6f6b601`
 
 ## What the binary preserves
 

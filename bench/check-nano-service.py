@@ -9,6 +9,7 @@ from pathlib import Path
 from statistics import mean, median
 
 PINS = {
+    "nano-warmup.json": "eddd642d8b3eccc338fe5449f2ce6614d052dbb2765c1a41b88d0744b6f6b601",
     "nano-context.json": "6ef3e57530dcc5b9fec046daae75853a731ec01b112d6b0d5ad84159a30287c9",
     "nano-first.json": "94f8397a4b13f489cf7c96c72c05ad6d9c03e54a1a738ec58faa24cb30c8584f",
 }
@@ -112,6 +113,54 @@ def archive(data):
                 raw_shared=counts["strict"], final_shared=counts["visible_exact"], foreign=counts["foreign"])
 
 
+def warmup(data):
+    """Check all six treatment orders and compare paired first-content times."""
+    measurements = {}
+    for scene, target in (("web", 4759), ("project", 4749)):
+        for mode, prefix in (("clean", 1427), ("short", 1392), ("both", 1427)):
+            rows = data[scene][mode]
+            require(len(rows) == 6, "Missing warmup trial")
+            for r in rows:
+                require(r["queries"] == target and r["prefix"] == prefix, "Unexpected input or prefix length")
+                require(0 <= r["hits"] <= prefix and 1 <= r["output"] <= 64, "Invalid token count")
+                require(0 < r["ttft"] <= r["end_ms"] and 0 < r["warm_ms"] and
+                        0 <= r["worst_gap"] <= r["end_ms"] + .1, "Invalid warmup timing")
+            measurements[scene, mode] = {
+                k: median(r[k] for r in rows) for k in ("hits", "warm_ms", "ttft")
+            }
+    selected = "clean"
+    for mode in ("short", "both"):
+        if any(not r["hits"] for scene in ("web", "project") for r in data[scene][mode]):
+            continue
+        lead = measurements["project", "clean"]["ttft"] - measurements["project", mode]["ttft"]
+        pairs = zip(data["project"][mode], data["project"]["clean"])
+        if round(lead, 2) < 80 or sum(a["ttft"] < b["ttft"] for a, b in pairs) < 5:
+            continue
+        if round(100 * measurements["web", mode]["ttft"] - 105 * measurements["web", "clean"]["ttft"], 2) > 0:
+            continue
+        if mode == "both" and any(round(measurements[s, mode]["warm_ms"] - measurements[s, "clean"]["warm_ms"], 2)
+                                  > 1500 for s in ("web", "project")):
+            continue
+        selected = mode
+        break
+    return measurements, selected
+
+
+def warmup_report(folder):
+    record = read(folder, "nano-warmup.json")
+    require(record["package"] == "0dda15b22bbdbfdefc7ce8cee96b8b2cc6b6a09584e755714fb01e09070f73bb",
+            "Wrong package")
+    lines = []
+    for side in ("stock", "alzeo"):
+        cells, selected = warmup(record[side])
+        for (scene, mode), m in cells.items():
+            lines.append(f"{side:<6} {scene:<7} {mode:<5} {m['hits']:>5,g} hits "
+                         f"{m['warm_ms']:7.2f} ms preparation {m['ttft']:7.2f} ms first content")
+        if side == "alzeo":
+            lines.append(f"Selected Alzeo warmup: {selected}")
+    return "\n".join(lines)
+
+
 def report(folder):
     first = read(folder, "nano-first.json")
     context = read(folder, "nano-context.json")
@@ -131,7 +180,11 @@ def report(folder):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("folder", type=Path, help="Directory holding nano-context.json and nano-first.json")
+    parser.add_argument("--warmup", action="store_true", help="Check nano-warmup.json as well")
+    args = parser.parse_args()
     try:
-        print(report(parser.parse_args().folder))
+        print(report(args.folder))
+        if args.warmup:
+            print(warmup_report(args.folder))
     except (OSError, ValueError, KeyError, TypeError, IndexError) as exc:
         parser.error(str(exc))

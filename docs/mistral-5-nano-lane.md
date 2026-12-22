@@ -97,7 +97,9 @@ While the service starts, the optional warmup captures two clean first turns per
 client in separate local sandboxes. It tokenizes them and warms their common prefix with a
 short generation. For OpenCode, a third sandbox creates a disposable `AGENTS.md` containing
 one fixed sentence. If the shared prefix ends earlier with that file, Nano warms the shorter
-prefix first. That lets projects with their own instructions reuse more of the cache.
+prefix first. On our [OpenCode project request](mistral-5-nano-evidence.md#first-turn-in-a-folder-with-instructions),
+this changed the cache hit from zero to 1,344 tokens and cut the median wait by 244 ms.
+Preparing the extra prefix took another 404 ms during startup, excluding client capture.
 
 Automatic warmup reads no chat history or files from your projects. If the extra capture
 fails, the two clean sessions still work. Missing clients or Bubblewrap skip the corresponding
