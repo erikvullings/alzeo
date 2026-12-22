@@ -4099,13 +4099,17 @@ def nano_settings(text):
 
 def switch_command(params):
     cmd = ["bash", str(REPO_DIR / "switch-model.sh"), params["target"]]
-    if "nano_window" in params:
+    if params.get("nano_boot") == "only":
+        cmd.append("--nano-boot-only")
+    elif "nano_window" in params:
         cmd.extend(["--nano-load" if params["nano_boot"] == "keep" else "--nano-profile",
                     params["nano_window"], params["nano_budget"]])
     return cmd
 
 
 def nano_options(params):
+    if params == {"target": "mistral-5-nano", "nano_boot": "only"}:
+        return {"nano_boot": "only"}
     names = {"nano_window", "nano_budget", "nano_boot"}
     if not any(isinstance(k, str) and k.startswith("nano_") for k in params):
         return {}

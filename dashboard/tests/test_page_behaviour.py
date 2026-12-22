@@ -3416,15 +3416,19 @@ class TheNewLaneOpensBothViews(unittest.TestCase):
         lastAges.engine_info = 1;
         F.liveEngine.window = 1048576;
         const boot = verbs({nano_boot:'select'}), budget = verbs({nano_boot:'select', nano_budget:'shared'});
-        const timing = journeyTime(laneJourneySteps(target, {...cfg, nano_boot:'select'}), unit, target);
+        const only = laneJourneySteps(target, {...cfg, nano_boot:'select'});
+        const timing = journeyTime(only, unit, target);
+        const loadNote = laneJourneySteps(target, {...cfg, nano_budget:'shared'})[0].desc;
         F.update = {stale_engines:{[unit]:'unit updated'}};
-        report({wrong, wrongBoot, old, boot, budget, timing, update:verbs({nano_boot:'select'})});
+        report({wrong, wrongBoot, old, boot, budget, timing, intent:only[0].params, loadNote, update:verbs({nano_boot:'select'})});
         """)
         for key in ("wrong", "wrongBoot", "budget", "update"):
             self.assertEqual(r[key], ["switch", "restart"], key)
         self.assertEqual(r["old"], [])
         self.assertEqual(r["boot"], ["switch"])
         self.assertIn("without restarting", r["timing"])
+        self.assertEqual(r["intent"], {"target":"mistral-5-nano", "nano_boot":"only"})
+        self.assertIn("Agent", r["loadNote"])
 
     def test_nano_name_requires_its_image_even_when_the_version_matches(self):
         r = run(self, """

@@ -87,7 +87,8 @@ function laneCard(unit){
   // serves (visual audit, 2026-11-30). To another lane it is the switch, alone; away from this one, systemd's disable
   boot_.addEventListener('click', () => BESIDE_UNITS.has(unit) ? askAction('unit', {verb: (F.units[unit] || {}).enabled === 'enabled' ? 'disable' : 'enable', unit}, [])
     : (F.units[unit] || {}).enabled === 'enabled' ? askAction('boot_off', {unit}, [])
-    : askAction('switch', {target: c.target || LANE_TARGETS[unit][0]}, (servingEngine() || [unit])[0] !== unit ? [`Nothing stops: ${laneLabel(servingEngine()[0])} goes on serving until the next boot, or a Load.`] : []));
+    : askAction('switch', unit === MISTRAL_5_NANO_UNIT ? {target:'mistral-5-nano', nano_boot:'only'}
+      : {target: c.target || LANE_TARGETS[unit][0]}, (servingEngine() || [unit])[0] !== unit ? [`Nothing stops: ${laneLabel(servingEngine()[0])} goes on serving until the next boot, or a Load.`] : []));
   logs.addEventListener('click', () => { LOGS_WANT.src = unit; showView('logs'); });
   LCARDS.set(unit, c); $('lanes-list').append(root);
   return c;

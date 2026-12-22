@@ -109,6 +109,12 @@ class Prepare(unittest.TestCase):
         self.assertTrue(cp.nano_settings(raw + " --max-model-len 131072")["unknown"])
         target = "mistral-5-nano"
         base = {"target": target, "nano_window": "128k", "nano_budget": "compact", "nano_boot": "keep"}
+        only = {"target": target, "nano_boot": "only"}
+        self.assertEqual(cp.nano_options(only), {"nano_boot": "only"})
+        self.assertEqual(cp.switch_command(only)[-1], "--nano-boot-only")
+        for invalid in ({**only, "target":"stock"}, {**base, "nano_boot":"only"}, {**only, "other":True}):
+            with self.assertRaises(ValueError):
+                cp.nano_options(invalid)
         for k, meta in cfg["windows"].items():
             for budget in meta["memory"]:
                 for startup, flag in (("keep", "--nano-load"), ("select", "--nano-profile")):

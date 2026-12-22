@@ -716,6 +716,91 @@ esac''')
         self.assertEqual(before, self.unit.read_bytes())
         self.assertFalse((self.config / "nano-warmup.py").exists())
 
+    def preflight(self, target):
+        self.fake("nvidia-smi", "exit 0")
+        mem = self.root / "meminfo"
+        mem.write_text("MemTotal: 125829120 kB\nMemFree: 119537664 kB\n")
+        self.env["QWEN38_PREFLIGHT_MEMINFO"] = str(mem)
+        self.env["QWEN38_PREFLIGHT_WAIT_S"] = "0"
+        self.env["QWEN38_PREFLIGHT_REGISTRY"] = str(REPO / "lanes/lane_registry.py")
+        return self.invoke("lanes/engine-preflight.sh", f"qwen38-{target}.service")
+
+    def test_preflight_restores_default_keep_pi_and_agent_after_temporary_nano(self):
+        self.fake("sudo", '''echo "sudo $*" >>"$LOG"
+case "$*" in
+  "systemctl daemon-reload"|"systemctl restart opencode-web.service"|"-n systemctl restart opencode-web.service") ;;
+  *) exit 83 ;;
+esac''')
+        self.fake("systemctl", '''echo "systemctl $*" >>"$LOG"
+[ "$*" = "is-active --quiet opencode-web.service" ]''')
+        config = self.config / "opencode.json"
+        global_cfg = self.home / ".config/opencode/opencode.jsonc"
+        global_cfg.parent.mkdir()
+        (self.config / "opencode.major").write_text("2\n")
+        (self.config / "pi").mkdir()
+        for lane, prov, model, ctx, inp, ans, keep in (
+            ("sglang", "qwen38", "qwen3.8-27b", 259000, 200000, 32000, 45000),
+            ("qwen4-35b", "qwen4-35b", "qwen4-35b-a3b", 1038000, 900000, 200000, 200000),
+        ):
+            with self.subTest(lane=lane):
+                previous = prov + "/" + model
+                bounds = {"context":ctx, "input":inp, "output":ans}
+                provider = {"npm":"@ai-sdk/openai-compatible", "models":{model:{"name":model, "limit":bounds}},
+                            "options":{"baseURL":"http://127.0.0.1:30001/v1", "apiKey":"{file:" + str(self.key) + "}"}}
+                current = json.dumps({"provider":{prov:provider}, "model":previous, "small_model":previous})
+                config.write_text(current)
+                global_cfg.write_text("// retained\n" + current)
+                self.invoke("switch-model.sh", NAME, "--nano-load", "1m", "dedicated")
+                self.assertEqual(json.loads(config.read_text())["model"], f"{NAME}/{NAME}")
+                self.assertIn("buffer", json.loads(config.read_text())["compaction"])
+                self.preflight(NAME)
+                self.assertIn("buffer", json.loads(config.read_text())["compaction"])
+                # Starting OCR and an opt-out must not trigger the return.
+                self.preflight("ocr")
+                off = self.config / "opencode.off"
+                off.touch()
+                self.preflight(lane)
+                self.assertEqual(json.loads(config.read_text())["model"], f"{NAME}/{NAME}")
+                off.unlink()
+                log = self.preflight(lane)
+                self.assertIn("systemctl restart opencode-web.service", log, self.output)
+                for path in (config, global_cfg):
+                    doc = json.loads(path.read_text().removeprefix("// retained\n"))
+                    self.assertEqual(doc["model"], previous)
+                    self.assertEqual(doc["small_model"], previous)
+                    self.assertEqual(doc["provider"][prov]["models"][model]["limit"], bounds)
+                    self.assertNotIn("buffer", doc["compaction"])
+                    self.assertEqual(doc["compaction"]["keep"]["tokens"], keep)
+                self.assertIn("// retained", global_cfg.read_text())
+                self.assertEqual(json.loads((self.config / "pi/settings.json").read_text())["defaultProvider"], prov)
+                self.assertIn(previous, (self.config / "omp/config.yml").read_text())
+                self.assertFalse((self.config / "nano-client-on-start").exists())
+                self.assertNotIn("systemctl restart", self.preflight(lane))
+
+    def test_nano_boot_only_defers_clients_and_web_until_the_next_start(self):
+        self.fake("sudo", '''echo "sudo $*" >>"$LOG"
+case "$*" in
+  "systemctl daemon-reload"|"systemctl enable qwen38-mistral-5-nano.service") ;;
+  *) exit 83 ;;
+esac''')
+        self.fake("systemctl", '''echo "systemctl $*" >>"$LOG"
+[ "$*" = "is-active --quiet opencode-web.service" ]''')
+        config = self.config / "opencode.json"
+        current = json.dumps({"provider": {"qwen38": {}}, "model": "qwen38/qwen3.8-27b"})
+        config.write_text(current)
+        before = self.unit.read_bytes()
+        log = self.invoke("switch-model.sh", NAME, "--nano-boot-only")
+        self.assertIn("sudo systemctl enable " + UNIT, log)
+        self.assertNotRegex(log, r"sudo systemctl (?:restart|start|stop) ")
+        self.assertEqual(config.read_text(), current)
+        self.assertEqual(self.unit.read_bytes(), before)
+        self.assertTrue((self.config / "nano-client-on-start").is_file())
+        self.invoke("switch-model.sh", "stock", "--nano-boot-only", ok=False)
+        self.invoke("switch-model.sh", NAME, "--nano-boot-only", "extra", ok=False)
+        self.fake("sudo", 'echo "sudo $*" >>"$LOG"')
+        self.preflight(NAME)
+        self.assertEqual(json.loads(config.read_text())["model"], f"{NAME}/{NAME}", self.output)
+
     def test_boot_selection_rolls_back_after_any_failed_step(self):
         old = "qwen38-sglang.service"
         (self.config / "opencode.off").touch()

@@ -205,6 +205,17 @@ while :; do
     fi
   fi
   if [ -z "$reason" ]; then
+    # Nano can be loaded temporarily while a different lane remains the
+    # startup choice. A direct Start or reboot bypasses switch-model.sh.
+    if [[ -z $MODE && $EUID -ne 0 && -n ${HOME:-} ]]; then
+      marker="$HOME/.config/qwen38/nano-client-on-start"
+      if [[ -f $marker && ! -L $marker && -O $marker && ! -f $HOME/.config/qwen38/opencode.off ]]; then
+        if ! IFS= read -r repo < "$marker" || [[ $repo != /* ]] ||
+           ! timeout 60 python3 -IB "$repo/clients/oc-on-start.py" "$LANE" >/dev/null 2>&1; then
+          echo "preflight: could not refresh client defaults. Use the cockpit to check the Agent model." >&2
+        fi
+      fi
+    fi
     echo "preflight: $LANE starts: no GPU memory held from before, $(avail_gib) GiB available" \
          "($((SECONDS - start)) s)${oth:+; other programs hold GPU memory: ${oth%; }}"
     exit 0

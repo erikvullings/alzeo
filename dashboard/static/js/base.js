@@ -1013,7 +1013,8 @@ const EXPLAIN = {
     return `systemd starts ${lane}: it loads its weights and answers in ${readyIn(p.unit)}. Follow the boot in the dock and on the Now view.`;
   },
   boot_off: p => `systemd no longer starts ${LANE_NAME[p.unit]} with the box. It stays as it is now, serving or stopped, and after the next boot no lane serves until one is loaded here, or started on the box.`,
-  switch: p => (TARGET_NOTE[p.target] ? targetNote(p.target) + '\n\n' : '') +
+  switch: p => p.nano_boot === 'only' ? 'Verifies the checkpoint and selects Nano for startup. Active clients keep running with their current model.'
+    : (TARGET_NOTE[p.target] ? targetNote(p.target) + '\n\n' : '') +
     `switch-model.sh verifies the checkpoint, makes this lane the one enabled at boot and ${TARGET_UNIT(p.target) === VIDEO_UNIT || TARGET_UNIT(p.target) === IMAGE_H3_UNIT ? 'changes nothing else'
       : TARGET_UNIT(p.target) === TRANSCRIBE_UNIT ? 'fetches what its GGUF files lack and puts in its unit for them: the proxy and opencode, text clients, stay as they are'
       : TARGET_UNIT(p.target) === IMAGE_UNIT ? 'points its unit at this checkpoint'
@@ -1118,7 +1119,7 @@ const argvFor = (name, p) => name === 'unit' ? ['sudo', '-n', '/usr/bin/systemct
   : name === 'speech_boot' ? ['sudo', '-n', '/usr/bin/systemctl', p.verb, SPEECH_UNIT]
   : name === 'fit_opencode' ? ['python3', 'clients/oc-fit-limits.py', '--restart-agent']
   : name === 'boot_off' ? ['sudo', '-n', '/usr/bin/systemctl', 'disable', p.unit]
-  : name === 'switch' ? ['bash', 'switch-model.sh', p.target].concat(p.nano_window ? [p.nano_boot === 'keep' ? '--nano-load' : '--nano-profile', p.nano_window, p.nano_budget] : [])
+  : name === 'switch' ? ['bash', 'switch-model.sh', p.target].concat(p.nano_boot === 'only' ? ['--nano-boot-only'] : p.nano_window ? [p.nano_boot === 'keep' ? '--nano-load' : '--nano-profile', p.nano_window, p.nano_budget] : [])
   : name === 'fetch' ? ['bash', 'switch-model.sh', p.target, '--fetch']
   : name === 'clients' ? ['bash', 'switch-model.sh', p.target, '--clients']
   : name === 'prepare' ? ['bash', 'lanes/prepare-lane.sh', laneOfTarget(p.target)].concat(['flash', '27b'].includes(laneOfTarget(p.target)) ? [p.target] : [])
@@ -1510,12 +1511,15 @@ function laneJourneySteps(target, nano = null){
       && !updateOwed(unit) && !(live?.window && requested && live.window !== requested.tokens)
       && !(live?.share && share && live.share !== share);
     if (same && nano.nano_boot === 'keep') return [];
+    if (same && nano.nano_boot === 'select' && live?.window === requested?.tokens)
+      return [{name:'switch', params:{target, nano_boot:'only'}, title:'Start Nano at boot',
+        desc:'Verifies the checkpoint and keeps the current engine and Agent running.'}];
     steps.push({name:'switch', params:{target, ...nano},
       title:'Set Nano to ' + nano.nano_window.toUpperCase() + ' · ' + nanoBudgetLabel[nano.nano_budget],
       desc:(F.ocEnabled === false ? 'Verifies the checkpoint and leaves OpenCode alone. '
         : 'Verifies the checkpoint and updates managed clients. ')
-        + (nano.nano_boot === 'keep' ? 'Keeps the current startup settings.' : 'Makes Nano the model that starts at boot.')});
-    if (same && live?.window && live.window === requested?.tokens) return steps;
+        + (nano.nano_boot === 'keep' ? 'Keeps the current startup settings.' : 'Makes Nano the model that starts at boot.')
+        + (F.ocEnabled === false ? '' : ' ' + AGENT_RESTART)});
   } else if (enabled !== unit || (curTarget && curTarget !== target) || (!curTarget && LANE_TARGETS[unit].length > 1 && target !== LANE_TARGETS[unit][0])
       || !whole || (pend && pendAsked && !applies))
     // for a boot lane that lacks a file, the step fetches or copies it: up to 102 GB, not a check
@@ -1807,9 +1811,9 @@ function nanoSpaceWarning(plan, build){
     warnings.push(`The runtime build needs about ${NANO_BUILD_GIB} GiB. Docker has ${fmtGB(plan.docker_free)} free.`);
   return warnings.join(' ');
 }
-const nanoBootOnly = steps => steps.length === 1 && steps[0].name === 'switch' && steps[0].params?.nano_boot === 'select';
+const nanoBootOnly = steps => steps.length === 1 && steps[0].name === 'switch' && steps[0].params?.nano_boot === 'only';
 function journeyTime(steps, unit, target, plan){
-  if (nanoBootOnly(steps)) return 'Update startup settings and clients without restarting Nano.';
+  if (nanoBootOnly(steps)) return 'Update startup settings without restarting Nano or the Agent.';
   const boot = fmtMin(bootSeconds(unit) + 15), n = `${steps.length} step${steps.length > 1 ? 's' : ''}`, gb = targetGB(target);
   if (steps.some(s => s.name === 'prepare'))
     return `${n}: its first Load downloads first (the line under each step says how far it is), then it answers in about ${boot}`;
@@ -2649,7 +2653,9 @@ function wireShell(){
     if (!$('scrim').hidden){
       if (e.key === 'Escape' && !justBack()) closeSheet();
       if (e.key === 'Tab'){   // focus stays inside the sheet
-        const f = [...$('sheet').querySelectorAll('button')].filter(b => !b.disabled);
+        const f = [...$('sheet').querySelectorAll('button, select, input, textarea, a[href]')]
+          .filter(b => b.tabIndex >= 0 && !b.matches(':disabled') && !b.closest('[hidden], [inert]')
+            && b.getClientRects().length && getComputedStyle(b).visibility === 'visible');
         if (!f.length) return;
         const i = f.indexOf(document.activeElement);
         e.preventDefault(); f[(i + (e.shiftKey ? -1 : 1) + f.length) % f.length].focus();

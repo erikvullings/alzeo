@@ -108,10 +108,13 @@ case "$CHOICE" in stock|uncensored|fp8|uncensored-fp8|arete|daisyrose|flash|flas
 # at it, which no update asks for, and a window chosen with --units-only reached the engine and not the clients (review
 # of v1.48.0, 2026-11-13).
 FETCH_ONLY=0; CLIENTS_ONLY=0; NANO_SELECT=0
-NANO_SETTINGS=(); NANO_KEEP_BOOT=0
+NANO_SETTINGS=(); NANO_KEEP_BOOT=0; NANO_BOOT_ONLY=0
 case "${2:-}" in
   "") ;;
   --fetch) FETCH_ONLY=1 ;;
+  --nano-boot-only)
+    [ "$CHOICE" = mistral-5-nano ] && [ "$#" -eq 2 ] || die "--nano-boot-only is for the installed Nano profile"
+    NANO_BOOT_ONLY=1 ;;
   --nano-profile|--nano-load)
     [ "$CHOICE" = mistral-5-nano ] && [ "$#" -eq 4 ] || die "Nano needs a window and memory setting"
     NANO_SETTINGS=(--profile "$3" "$4")
@@ -2593,6 +2596,7 @@ if [ "$CHOICE" = "mistral-5-nano" ]; then
     fetched "Mistral 5 Nano"
     # Keep the last working unit until every systemd operation succeeds.
     # Record intent before each command, which may change state then fail.
+    NANO_MARK=""
     NANO_PREVIOUS=""
     NANO_REMOVED=()
     NANO_ADDED=0
@@ -2615,6 +2619,7 @@ if [ "$CHOICE" = "mistral-5-nano" ]; then
       if (( NANO_CHANGED || NANO_ADDED || ${#NANO_REMOVED[@]} )); then
         sudo systemctl daemon-reload || failed=1
       fi
+      if [ -n "$NANO_MARK" ]; then rm -f -- "$NANO_MARK"; fi
       if (( failed )); then
         echo "Nano rollback incomplete. Check the systemd units and previous boot selection before restarting." >&2
       else
@@ -2633,6 +2638,12 @@ if [ "$CHOICE" = "mistral-5-nano" ]; then
       diff "$NANO_STAGE" "$MISTRAL_5_NANO_UNIT" || true
       NANO_CHANGED=1
       sudo install -m 644 "$NANO_STAGE" "$MISTRAL_5_NANO_UNIT"
+    fi
+    # Reconcile the managed clients on a subsequent engine start. The
+    # startup-only action must leave a live Agent and its files untouched.
+    if [ ! -f "$CONFIG_DIR/opencode.off" ]; then
+      NANO_MARK="$(mktemp "$CONFIG_DIR/.nano-start.XXXXXXXX")"
+      printf '%s\n' "$REPO_DIR" "$NANO_BOOT_ONLY" > "$NANO_MARK"
     fi
     if [ "$NANO_KEEP_BOOT" -eq 0 ]; then
       for TEXT_UNIT_NAME in $TEXT_LANE_UNITS; do
@@ -2653,6 +2664,7 @@ if [ "$CHOICE" = "mistral-5-nano" ]; then
       done
     fi
     sudo systemctl daemon-reload
+    if [ -n "$NANO_MARK" ]; then mv -f -- "$NANO_MARK" "$CONFIG_DIR/nano-client-on-start"; fi
     trap - EXIT INT TERM HUP
     rm -f -- "$NANO_STAGE" ${NANO_PREVIOUS:+"$NANO_PREVIOUS"}
     if [ -n "$NANO_BACK" ]; then text_lane_note "$NANO_BACK"; fi
@@ -2682,6 +2694,7 @@ if [ "$CHOICE" = "mistral-5-nano" ]; then
       echo "Start now with sudo systemctl start $MISTRAL_5_NANO_UNIT_NAME"
     fi
   fi
+  if [ "$NANO_BOOT_ONLY" -eq 1 ]; then exit 0; fi
   if [ -f "$CONFIG_DIR/opencode.off" ]; then
     echo "OpenCode integration is off on this box. The default stays unchanged."
   else
