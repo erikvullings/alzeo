@@ -24,6 +24,26 @@
   stock still led 506 to 494 out of 541. The confidence interval at that budget
   includes losses larger than our three-point margin.
 
+## Stock and Alzeo at a glance
+
+Use the link below each chart for the underlying values and test conditions.
+
+<p align="center"><picture><source media="(prefers-reduced-motion: reduce)" srcset="img/nano-engine-still.svg"><img src="img/nano-engine.svg" width="720" alt="Stock and Alzeo decode rates by task, with one active stream."></picture></p>
+
+[Decode speed · full results](#decode-speed)
+
+<p align="center"><picture><source media="(prefers-reduced-motion: reduce)" srcset="img/nano-scale-still.svg"><img src="img/nano-scale.svg" width="720" alt="Aggregate output, first-token latency and pauses with 1 to 32 streams."></picture></p>
+
+[Throughput and latency · full results](#aggregate-output-time-to-first-token-and-pauses)
+
+<p align="center"><picture><source media="(prefers-reduced-motion: reduce)" srcset="img/nano-kernels-still.svg"><img src="img/nano-kernels.svg" width="720" alt="Optimizations for GB10, target comparisons and both KL studies."></picture></p>
+
+[Kernels and numerical agreement · full results](#numerical-agreement)
+
+<p align="center"><picture><source media="(prefers-reduced-motion: reduce)" srcset="img/nano-abilities-still.svg"><img src="img/nano-abilities.svg" width="720" alt="Six task scores, the initial IFEval miss and two new draws on the same instructions."></picture></p>
+
+[Task results · full results](#capability-results-22-december-2026)
+
 ## How we decide whether to ship
 
 We fixed the criteria below on 21 December 2026 at 08:29 CET, before reading confirmation

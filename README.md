@@ -82,7 +82,7 @@ GitHub: to trust GitHub alone, run `curl -fsSL https://raw.githubusercontent.com
 
 ## Now building
 
-[**Mistral 5 Nano on GB10**](docs/mistral-5-nano-lane.md) · [Stock vs Alzeo, task scores and fidelity checks](docs/mistral-5-nano-evidence.md)
+[**Mistral 5 Nano on GB10**](docs/mistral-5-nano-lane.md) · [Stock vs Alzeo, task scores and fidelity checks](docs/mistral-5-nano-evidence.md#stock-and-alzeo-at-a-glance)
 
 On a 128 GB Spark, open **Lanes → Mistral 5 Nano → Load**. Choose the context for each request and the memory
 budget shared by all requests. The boot model stays as it was unless you tick the startup option.
