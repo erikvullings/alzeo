@@ -145,7 +145,14 @@ python3 -IB ~/.config/qwen38/nano-warmup.py 30000 --client opencode --project "$
 python3 -IB ~/.config/qwen38/nano-warmup.py 30000 --client claude --project "$PWD"
 ```
 
-Run from the project root. Omit `--client` to warm both clients. Both clients mention Git in their system prompts. If
+Use a project folder under `/home`, `/mnt`, `/media`, `/tmp`, `/work`, `/workspace`
+or `/srv`. The home directory itself is excluded. Instructions are optional.
+An existing file must be a regular UTF-8 file of at most 128 KiB with no
+symbolic or hard links. Omit `--client` to warm both enabled clients.
+The manual command exits with an error if any requested warmup fails.
+Automatic warmup still lets the model start if a client is unavailable.
+
+Both clients mention Git in their system prompts. If
 `.git` is a directory or a regular file, the isolated copy gets an empty repository.
 The probe never reads your Git metadata, branch name, history or working tree changes.
 

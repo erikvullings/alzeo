@@ -46,6 +46,10 @@ def executable(client):
     return None
 
 
+class ProjectFolderError(ValueError):
+    """The resolved project root is outside the allowed locations."""
+
+
 def project_input(client, directory, *, include_home_path=False):
     """Explicit, one-shot opt-in. Read only the client's top-level instructions."""
     if directory is None:
@@ -61,7 +65,7 @@ def project_input(client, directory, *, include_home_path=False):
         not in {"home", "mnt", "media", "tmp", "work", "workspace", "srv"}
         or root == Path.home()
     ):
-        raise ValueError("choose a project folder, not the home or a system directory")
+        raise ProjectFolderError("choose an allowed project folder")
     name = "AGENTS.md" if client == "opencode" else "CLAUDE.md"
     fd = os.open(root, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
     try:
@@ -415,13 +419,23 @@ def main(port, project=None, *, include_home_path=False, client=None):
     for app in clients:
         try:
             scope = project_input(app, project, include_home_path=include_home_path)
+        except ProjectFolderError:
+            print(f"Nano {app} rejected this project folder. Check the allowed roots.", flush=True)
+            continue
+        except WARM_ERRORS:
+            print(f"Nano {app} requires a readable project folder and a UTF-8 instruction file "
+                  "without links, up to 128 KiB.", flush=True)
+            continue
+        try:
             pair = capture_pair(app, scope, parallel=manual, window=local.window)
             if all(pair):
                 samples[app] = pair
+                continue
         except WARM_ERRORS:
-            print("Nano isolated capture unavailable for", app, flush=True)
+            pass
+        print("Nano isolated capture unavailable for", app, flush=True)
     if not samples:
-        print("Nano warmup skipped. Isolated local clients unavailable.", flush=True)
+        print("Nano warmup skipped. No usable prefix captured.", flush=True)
         return int(manual)
     boundary = None
     if not manual and "opencode" in samples:
@@ -441,7 +455,7 @@ def main(port, project=None, *, include_home_path=False, client=None):
                 print("Nano warmup timed out waiting for the server.", flush=True)
                 return 0
             time.sleep(2)
-    warmed = False
+    warmed = 0
     for app, pair in samples.items():
         try:
             before = time.monotonic()
@@ -449,14 +463,17 @@ def main(port, project=None, *, include_home_path=False, client=None):
                 count = local.warm(app, pair, boundary=boundary)
             else:
                 count = local.warm(app, pair)
-            warmed |= count > 0
+            warmed += int(count > 0)
             print(
                 f"Nano {app} common prefix {count} tokens in {time.monotonic() - before:.2f} s",
                 flush=True,
             )
         except WARM_ERRORS:
             print("Nano warmup unavailable for", app, flush=True)
-    return int(manual and not warmed)
+    if manual and warmed < len(clients):
+        print(f"Nano warmed {warmed} of {len(clients)} requested clients.", flush=True)
+        return 1
+    return 0
 
 
 if __name__ == "__main__":

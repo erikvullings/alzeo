@@ -219,6 +219,38 @@ class Prefix(unittest.TestCase):
             local.return_value.warm.return_value = 0
             self.assertNotEqual(warm.main(30000, root, client="opencode"), 0)
 
+    def test_manual_warmup_reports_partial_and_refused_inputs_without_contents(self):
+        with tempfile.TemporaryDirectory(dir="/tmp") as work:
+            folder = Path(work)
+            (folder / "api-key").write_text("fixture")
+            note = folder / "AGENTS.md"
+            note.write_text("private" * 20000)
+            output = io.StringIO()
+            with (patch.object(warm, "ROOT", folder), patch.object(warm, "Local") as local,
+                  patch.object(warm, "capture_pair", return_value=(request("a"), request("b"))) as capture,
+                  patch.object(sys, "stdout", output)):
+                local.return_value.ready.return_value = True
+                local.return_value.warm.return_value = 1200
+                self.assertEqual(warm.main(30000, folder), 1)
+                self.assertEqual(capture.call_count, 1)
+                self.assertEqual(capture.call_args.args[0], "claude")
+                self.assertIn("128 KiB", output.getvalue())
+                self.assertIn("1 of 2", output.getvalue())
+                with patch.object(Path, "resolve", return_value=Path("/opt/example")):
+                    self.assertEqual(warm.main(30000, folder), 1)
+                self.assertIn("project folder", output.getvalue())
+                note.unlink()
+                note.symlink_to(folder / "api-key")
+                self.assertEqual(warm.main(30000, folder, client="opencode"), 1)
+                self.assertIn("instruction file", output.getvalue())
+                for text in (str(folder), "private", "fixture", "example"):
+                    self.assertNotIn(text, output.getvalue())
+                note.unlink()
+                local.return_value.warm.side_effect = [1000, 0]
+                self.assertEqual(warm.main(30000, folder), 1)
+                local.return_value.warm.side_effect = None
+                self.assertEqual(warm.main(30000, folder), 0)
+
     def test_automatic_warmup_keeps_waiting_and_skips_a_missing_client(self):
         def fake(client, variant, *, scope, window):
             if scope is not None:
