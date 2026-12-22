@@ -3237,6 +3237,16 @@ class TheNewLaneOpensBothViews(unittest.TestCase):
         self.assertEqual(r["verbs"], ["switch", "restart"])
         self.assertEqual(r["cmd"], ["bash", "switch-model.sh", "mistral-5-nano", "--nano-load", "128k", "compact"])
 
+    def test_nano_weights_and_build_need_room_for_the_hub_reserve(self):
+        r = run(self, r"""
+        const warn = (n, free, build=false) => nanoSpaceWarning({need_bytes:n, mount:'SSD', free, shared_disk:true}, build);
+        const n = 63329287345, need = n + 1e9 + 32*GIB;
+        report([warn(n, need-1, true), warn(n, need, true), warn(1000, 1049), warn(1000, 1050), warn(0, 0)]);
+        """)
+        self.assertIn("SSD", r[0])
+        self.assertIn("SSD", r[2])
+        self.assertEqual([r[1], r[3], r[4]], ["", "", ""])
+
     def test_nano_load_shows_each_memory_target_and_only_a_matching_live_pool(self):
         r = run(self, r"""
         const unit = MISTRAL_5_NANO_UNIT, target = 'mistral-5-nano';

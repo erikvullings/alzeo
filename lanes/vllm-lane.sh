@@ -338,18 +338,22 @@ vlane_room(){  # $1 the base image, then checkpoint repos or --snapshot DIR name
   DOCKER_ROOT="$(docker info --format '{{.DockerRootDir}}' 2>/dev/null || echo /var/lib/docker)"
   IMAGE_NEED="$IMAGE_GB"
   docker image inspect "$LOCAL_IMAGE" >/dev/null 2>&1 && IMAGE_NEED=0
-  docker image inspect "$base" >/dev/null 2>&1 && IMAGE_NEED=0
+  if [[ $VLANE != mistral-5-nano ]] && docker image inspect "$base" >/dev/null 2>&1; then IMAGE_NEED=0; fi
   [ "$MODE" = units ] && return 0
-  free_w="$(free_gb_at "$HF_CACHE")"; free_d="$(free_gb_at "$DOCKER_ROOT")"
   hf_dev="$(existing "$HF_CACHE")"; docker_dev="$(existing "$DOCKER_ROOT")"
-  if [ "$(stat -L -c %d "$hf_dev")" = "$(stat -L -c %d "$docker_dev")" ]; then
-    [ "${free_w:-0}" -ge "$((WEIGHTS_NEED + IMAGE_NEED))" ] \
-      || die "${free_w:-?} GiB free on the disk of $HF_CACHE and $DOCKER_ROOT, this needs about $((WEIGHTS_NEED + IMAGE_NEED)) GiB ($WEIGHTS_NEED for the $what, $IMAGE_NEED for the image). Free some space, or ./install.sh --no-$VLANE to leave this lane out."
+  if [[ $VLANE == mistral-5-nano ]]; then
+    nano_disk_room "$need" "$((IMAGE_NEED * 1073741824))" "$hf_dev" "$docker_dev"
   else
-    [ "${free_w:-0}" -ge "$WEIGHTS_NEED" ] \
-      || die "${free_w:-?} GiB free under HF_CACHE=$HF_CACHE, the $what need$([ "$what" = checkpoint ] && echo s) about $WEIGHTS_NEED GiB more. Free some space, or ./install.sh --no-$VLANE."
-    [ "${free_d:-0}" -ge "$IMAGE_NEED" ] \
-      || die "${free_d:-?} GiB free under $DOCKER_ROOT, the image needs about $IMAGE_NEED GiB. Free some space, or ./install.sh --no-$VLANE."
+    free_w="$(free_gb_at "$HF_CACHE")"; free_d="$(free_gb_at "$DOCKER_ROOT")"
+    if [ "$(stat -L -c %d "$hf_dev")" = "$(stat -L -c %d "$docker_dev")" ]; then
+      [ "${free_w:-0}" -ge "$((WEIGHTS_NEED + IMAGE_NEED))" ] \
+        || die "${free_w:-?} GiB free on the disk of $HF_CACHE and $DOCKER_ROOT, this needs about $((WEIGHTS_NEED + IMAGE_NEED)) GiB ($WEIGHTS_NEED for the $what, $IMAGE_NEED for the image). Free some space, or ./install.sh --no-$VLANE to leave this lane out."
+    else
+      [ "${free_w:-0}" -ge "$WEIGHTS_NEED" ] \
+        || die "${free_w:-?} GiB free under HF_CACHE=$HF_CACHE, the $what need$([ "$what" = checkpoint ] && echo s) about $WEIGHTS_NEED GiB more. Free some space, or ./install.sh --no-$VLANE."
+      [ "${free_d:-0}" -ge "$IMAGE_NEED" ] \
+        || die "${free_d:-?} GiB free under $DOCKER_ROOT, the image needs about $IMAGE_NEED GiB. Free some space, or ./install.sh --no-$VLANE."
+    fi
   fi
   echo "OK: $(uname -m), key present, $what $([ "$MODE" = prepare ] && echo "left to the Load's switch" || { [ "$WEIGHTS_NEED" -eq 0 ] && echo 'already cached'; } || echo "about $dl_gb GB to download") into $HF_CACHE, engine on $ENGINE_BIND:$PORT"
 }

@@ -1794,14 +1794,15 @@ function drawJourney(target, opts, nano, refresh){
 // over 133 GB of one (found 2026-11-30). plan: what the server says of the checkpoint (cockpit.py load_plan), once it did.
 const nanoBytes = n => n < 1e8 ? (n < 1e6 ? 'under 1 MB' : Math.ceil(n / 1e6) + ' MB') : fmtGB(n);
 function nanoSpaceWarning(plan, build){
-  const n = plan.need_bytes, image = build ? NANO_BUILD_GIB * GIB : 0;
+  const files = plan.need_bytes, image = build ? NANO_BUILD_GIB * GIB : 0;
+  const n = files + Math.min(Math.floor(files / 20), 1e9);
   if (image && plan.shared_disk && plan.free != null && plan.free < n + image)
-    return `Allow ${fmtGB(n + image)} for the weights and runtime on the same disk. Free space on ${plan.mount} is ${fmtGB(plan.free)}.`;
+    return `Allow ${fmtGB(n + image)} for the weights, download reserve and runtime on the same disk. Free space on ${plan.mount} is ${fmtGB(plan.free)}.`;
   const warnings = [];
   if (!n && plan.state === 'incomplete')
     warnings.push('The weight files are present but their index looks incomplete. Load will verify the files.');
   if (n > 0 && plan.free != null && plan.free < n)
-    warnings.push(`Nano needs ${nanoBytes(n)} of weights. Free space on ${plan.mount} is ${fmtGB(plan.free)}.`);
+    warnings.push(`Nano needs ${nanoBytes(n)} for weights and the download reserve. Free space on ${plan.mount} is ${fmtGB(plan.free)}.`);
   if (image && plan.docker_free != null && plan.docker_free < image)
     warnings.push(`The runtime build needs about ${NANO_BUILD_GIB} GiB. Docker has ${fmtGB(plan.docker_free)} free.`);
   return warnings.join(' ');

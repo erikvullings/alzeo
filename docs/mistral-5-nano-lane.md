@@ -34,19 +34,28 @@ Allow 99 GB of free space for the first build, including 32 GiB on Docker's disk
 and checkpoint take about 80 GB before caches. When the disks differ, check each one.
 The installer uses the Hugging Face cache. Set `MISTRAL_5_NANO_HF_CACHE` to an absolute directory
 on a larger drive **before installation** to choose a separate cache for Nano.
+Use letters from the English alphabet, digits, slashes, dots, underscores, plus signs and
+hyphens. Avoid spaces and template fields such as `__REV__` in the cache and home paths.
+Leave room for each missing file in full, even on a resumed download. The space check
+includes a 5% reserve for missing files, up to 1 GB. If a length or digest check fails,
+check the named file. You can point Nano at a fresh cache without deleting a shared blob.
 
 ```bash
-# From the Alzeo checkout, prepare the runtime and verify the eight pinned files.
+# In the Alzeo checkout, prepare the runtime while the current model runs.
 ./lanes/prepare-lane.sh mistral-5-nano
-./switch-model.sh mistral-5-nano --fetch
 
-# Once the previous engine has stopped, start Nano for this session.
+# After stopping the current model and OCR, choose the window and budget.
+# This verifies all eight files, applies any pending update and keeps the boot choice.
+./switch-model.sh mistral-5-nano --nano-load 1m dedicated
 sudo systemctl start qwen38-mistral-5-nano
 journalctl -fu qwen38-mistral-5-nano
 ```
 
-Leave the log with Ctrl+C. Wait for the model to answer through the proxy, then run
-`./switch-model.sh mistral-5-nano --select` to point Alzeo-managed defaults at it.
+Leave the log with Ctrl+C and wait for the model to answer through the proxy.
+`--nano-load` updates the managed defaults. Replace `1m dedicated` with your
+[preferred settings](#choosing-a-memory-profile) to keep them on an upgrade.
+`--fetch` alone checks the files. `--select` alone points clients at the installed model.
+Neither command applies a pending service update.
 Open a fresh [OpenCode or claude-local session](clients.md). OpenCode lists
 `mistral-5-nano/mistral-5-nano` with low, high and max reasoning effort.
 The selector preserves personal defaults and their compaction settings in your

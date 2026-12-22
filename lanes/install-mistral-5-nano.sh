@@ -64,6 +64,11 @@ INSTALLED="${LANES_UNIT_DIR:-/etc/systemd/system}/$UNIT"
 # A 64 GB DGX Spark cannot hold this lane with its runtime and KV cache.
 # Keep uninstall available for migrations and recovery.
 [ "$ACTION" = uninstall ] || [ "$(box_mem_class)" != 64 ] || lane_fits mistral-5-nano || die "The Mistral 5 Nano lane needs a 128 GB DGX Spark, and this box is a 64 GB one."
+# Rendering alone is also used for checks on non-Spark hosts.
+case "$MODE" in
+  stage|uninstall) ;;
+  *) lane_fits mistral-5-nano || die "Mistral 5 Nano requires a confirmed 128 GB DGX Spark. Check the memory class." ;;
+esac
 # shellcheck source=lanes/vllm-lane.sh
 . "$HERE/lanes/vllm-lane.sh"
 # Rendering and staging a service only use local files.
@@ -87,6 +92,16 @@ if [ "$ACTION" = uninstall ]; then
   rm -f "$CONFIG_DIR/nano-preflight.sh" "$CONFIG_DIR/nano-warmup.py" "$CONFIG_DIR/nano-prefix.py" "$CONFIG_DIR/nano-claude-local.py"
   exit 0
 fi
+for path in "$HOME" "$HF_CACHE"; do
+  [[ $path =~ ^/[a-zA-Z0-9_./+-]+$ ]] || die "use absolute home and cache paths without shell metacharacters"
+  # A later sed substitution must never match text inserted by an earlier one.
+  [[ ! $path =~ __[A-Z][A-Z0-9_]*__ ]] || die "home and cache paths cannot include unit template fields"
+done
+[[ $ENGINE_BIND =~ ^[0-9a-fA-F.:]+$ ]] || die "expected a numeric engine address"
+python3 -IB -c 'import ipaddress, sys
+ipaddress.ip_address(sys.argv[1])
+sys.exit(0 if 0 < int(sys.argv[2]) < 65536 else 1)' "$ENGINE_BIND" "$PORT" 2>/dev/null \
+  || die "set a valid IP address and an engine port from 1 through 65535"
 recipe="$HERE/images/nano-gb10/Dockerfile"
 [[ -s $recipe ]] || die "missing the Nano runtime recipe"
 build_id="$({ echo "$MISTRAL_5_NANO_IMAGE"; cat "$recipe"; } | sha256sum | cut -d' ' -f1)"
@@ -98,13 +113,6 @@ render_unit(){
   if (( ! ${#settings[@]} )); then settings=(--installed "$INSTALLED"); fi
   values="$(python3 -IB "$HERE/clients/oc-mistral-5-nano.py" "${settings[@]}")" || die "cannot resolve Nano settings"
   read -r MISTRAL_5_NANO_MAXLEN MISTRAL_5_NANO_GMU <<< "$values"
-  local path
-  for path in "$HOME" "$HF_CACHE"; do
-    [[ $path =~ ^/[a-zA-Z0-9_./+-]+$ ]] || die "use absolute home and cache paths without shell metacharacters"
-    # A later sed substitution must never match text inserted by an earlier one.
-    [[ ! $path =~ __[A-Z][A-Z0-9_]*__ ]] || die "home and cache paths cannot include unit template fields"
-  done
-  [[ $ENGINE_BIND =~ ^[0-9a-fA-F.:]+$ ]] || die "expected a numeric engine address"
   sed -e "s|__USER__|$(id -un)|g" -e "s|__GROUP__|$(id -gn)|g" \
       -e "s|__HOME__|$HOME|g" -e "s|__HF_CACHE__|$HF_CACHE|g" \
       -e "s|__IMAGE__|$LOCAL_IMAGE|g" -e "s|__BUILD__|$build_id|g" -e "s|__REV__|$MODEL_REV|g" \
@@ -142,6 +150,27 @@ if [ "$MODE" = stage ]; then
   render_unit "$STAGE_OUT"
   exit 0
 fi
+# Match the Hub download reserve even when the Hub cannot return file sizes.
+# The package is small. Its presence says nothing about space for the CUDA build.
+nano_disk_room(){
+  local need="$1" image="$2" hf="$3" engine="$4" reserve free
+  [ "$MODE" != prepare ] || need=0
+  reserve=$((need / 20))
+  (( reserve <= 1000000000 )) || reserve=1000000000
+  need=$((need + reserve))
+  if [ "$(stat -Lc %d -- "$hf")" = "$(stat -Lc %d -- "$engine")" ]; then
+    need=$((need + image))
+    image=0
+  fi
+  if (( need )); then
+    free="$(df -B1 --output=avail -- "$hf" | tail -1 | tr -d '[:space:]')"
+    [[ $free =~ ^[0-9]+$ && $free -ge $need ]] || die "Nano needs $need bytes free on $hf for missing files, the reserve and any build on this disk"
+  fi
+  if (( image )); then
+    free="$(df -B1 --output=avail -- "$engine" | tail -1 | tr -d '[:space:]')"
+    [[ $free =~ ^[0-9]+$ && $free -ge $image ]] || die "Nano needs $image bytes free for the build on $engine"
+  fi
+}
 step "Checking Mistral 5 Nano on GB10"
 vlane_preflight lanes/engine-preflight.sh lanes/engine-secrets.sh servers/vllm_engine_auth.py \
   servers/nano-preflight.sh servers/nano-warmup.py servers/nano-prefix.py clients/claude-local.py lanes/ckpt-fetch.py lanes/mistral-5-nano.sha256 images/nano-gb10/Dockerfile

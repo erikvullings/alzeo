@@ -59,6 +59,7 @@ class NanoBox(unittest.TestCase):
             "PATH": f"{self.bindir}:/usr/bin:/bin", "HOME": str(self.home),
             "LANES_UNIT_DIR": str(self.units), "LOG": str(self.log), "BUILD": self.build,
             "IMAGE_PRESENT": "yes", "FETCH": "yes", "ALLOW_ROOT": "1",
+            "QWEN38_MEMORY_CLASS": "128",
             "RECIPE": str(REPO / "images/nano-gb10/Dockerfile"),
             "PYTHONDONTWRITEBYTECODE": "1",
         }
@@ -67,7 +68,10 @@ class NanoBox(unittest.TestCase):
         self.fake("nvidia-smi", "exit 83")
         self.fake("docker", DOCKER)
         self.fake("uname", "echo aarch64")
-        self.fake("df", "printf 'Avail\\n1000G\\n'")
+        self.fake("df", r'''case "$*" in
+  *-B1*) printf 'Avail\n%s\n' "${DISK_FREE:-1099511627776}" ;;
+  *) printf 'Avail\n1000G\n' ;;
+esac''')
         self.fake("id", 'case "$1" in -Gn) echo "users docker";; *) exec /usr/bin/id "$@";; esac')
         self.render()
 
@@ -108,6 +112,37 @@ exit 1''')
             self.assertIn(f"qwen38-{service}.service runs on the CPU and uses shared memory", self.output)
         self.assertNotIn("Stop the extra service first", self.output)
         self.assertNotRegex(log, r"sudo systemctl (?:enable|disable|start|stop) ")
+
+    def test_nano_stops_before_pulling_on_an_unknown_or_small_machine(self):
+        for size in ("64", "", "bogus"):
+            with self.subTest(size=size):
+                self.env["QWEN38_MEMORY_CLASS"] = size
+                self.env["QWEN38_MEMINFO"] = str(self.root / "no-meminfo")
+                log = self.invoke(INSTALL, "--fetch", ok=False)
+                self.assertIn("not a memory class" if size == "bogus" else "128 GB", self.output)
+                self.assertNotIn("docker run", log)
+                self.assertNotIn("docker pull", log)
+
+    def test_invalid_endpoint_or_cache_never_starts_preparation(self):
+        for name, value in (("MISTRAL_5_NANO_HF_CACHE", "volume"), ("MISTRAL_5_NANO_HF_CACHE", "/x y"),
+                            ("MISTRAL_5_NANO_HF_CACHE", "/__REV__"), ("ENGINE_BIND", "999.1.1.1"),
+                            ("MISTRAL_5_NANO_PORT", "65536"), ("MISTRAL_5_NANO_PORT", "0")):
+            with self.subTest(name=name, value=value):
+                self.env[name] = value
+                log = self.invoke(INSTALL, "--fetch", ok=False)
+                self.env.pop(name)
+                self.assertNotRegex(log, r"docker (build|pull|run)")
+
+    def test_nano_counts_disk_room_in_bytes_including_the_reserve(self):
+        for mode, image_present, limit in (("--prepare", "no", 32 * 2**30),
+                                           ("--fetch", "yes", 63_329_287_345 + 10**9)):
+            self.env["IMAGE_PRESENT"] = image_present
+            self.env["DISK_FREE"] = str(limit - 1)
+            log = self.invoke(INSTALL, mode, ok=False)
+            self.assertIn("free", self.output)
+            self.assertNotRegex(log, r"docker (build|pull|run)")
+            self.env["DISK_FREE"] = str(limit)
+            self.invoke(INSTALL, mode)
 
     def test_assemble_only_sends_the_recipe_on_stdin(self):
         self.env["IMAGE_PRESENT"] = "no"
