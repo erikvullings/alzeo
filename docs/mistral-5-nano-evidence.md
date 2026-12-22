@@ -677,6 +677,28 @@ nine combinations, with stock on the rows and Alzeo on the columns. The main cap
 score continues to use points. A different outcome on a single sampled answer can also
 reflect random variation.
 
+In `nano-diagnostics.json`, open `tasks.tool.stock.benchmark.scenarios` and
+`tasks.tool.alzeo.benchmark.scenarios`. Match the IDs from `TC-01` to `TC-109` to compare
+points, turns, tool calls, input and output tokens, elapsed seconds, the benchmark's
+failure category and any safety warning. A missing `ttft_ms` means that the harness
+reported no first-token latency for that scenario. The export excludes tool arguments,
+prompts and model responses.
+
+The following command lists every difference in points and all warnings.
+
+```bash
+python3 -I - <<'PY'
+import json
+with open("nano-diagnostics.json") as source:
+    results = json.load(source)["tasks"]["tool"]
+for index in range(1, 110):
+    name = f"TC-{index:02}"
+    a, b = [results[side]["benchmark"]["scenarios"][name] for side in ("stock", "alzeo")]
+    if a["points"] != b["points"] or a["warning"] or b["warning"]:
+        print(name, [(r["points"], r["failure_kind"], r["warning"]) for r in (a, b)])
+PY
+```
+
 ### Recreate the 2,485 requests
 
 [The recipe](../bench/prepare-nano.py) runs offline and includes the synthetic image
