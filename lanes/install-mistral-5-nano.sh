@@ -88,7 +88,11 @@ if [[ $ACTION != uninstall && -z ${MISTRAL_5_NANO_HF_CACHE:-} && -f $pending && 
 fi
 VLANE_CACHE="${MISTRAL_5_NANO_HF_CACHE:-$(unit_hf_cache "$source_unit")}"
 [ -z "$VLANE_CACHE" ] || HF_CACHE="$VLANE_CACHE"
-vlane_engine_env "${MISTRAL_5_NANO_PORT:-}"
+if [ "$ACTION" = uninstall ]; then
+  vlane_engine_env 30000  # only the cache path is needed for removal
+else
+  vlane_engine_env "${MISTRAL_5_NANO_PORT:-}"
+fi
 HF_CACHE="$(tr -s / <<< "$HF_CACHE")"
 [[ $HF_CACHE == / ]] || HF_CACHE="${HF_CACHE%/}"
 
@@ -106,11 +110,15 @@ for path in "$HOME" "$HF_CACHE"; do
   # A later sed substitution must never match text inserted by an earlier one.
   [[ ! $path =~ __[A-Z][A-Z0-9_]*__ ]] || die "home and cache paths cannot include unit template fields"
 done
-[[ $ENGINE_BIND =~ ^[0-9a-fA-F.:]+$ ]] || die "expected a numeric engine address"
-python3 -IB -c 'import ipaddress, sys
-ipaddress.ip_address(sys.argv[1])
-sys.exit(0 if 0 < int(sys.argv[2]) < 65536 else 1)' "$ENGINE_BIND" "$PORT" 2>/dev/null \
-  || die "set a valid IP address and an engine port from 1 through 65535"
+# install.sh and all local probes rely on IPv4 loopback.
+case "$ENGINE_BIND" in
+  127.0.0.1|0.0.0.0) ;;
+  *) die "set ENGINE_BIND to 127.0.0.1 or 0.0.0.0 so Nano remains reachable via loopback" ;;
+esac
+[[ $PORT =~ ^[1-9][0-9]{0,4}$ && $PORT -le 65535 ]] || die "set an engine port from 1 through 65535"
+if [[ -n $UPSTREAM_PORT && $PORT != "$UPSTREAM_PORT" ]]; then
+  die "Nano port $PORT differs from the proxy upstream. Use $UPSTREAM_PORT."
+fi
 recipe="$HERE/images/nano-gb10/Dockerfile"
 [[ -s $recipe ]] || die "missing the Nano runtime recipe"
 build_id="$({ echo "$MISTRAL_5_NANO_IMAGE"; cat "$recipe"; } | sha256sum | cut -d' ' -f1)"

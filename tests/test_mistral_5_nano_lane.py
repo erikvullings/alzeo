@@ -123,6 +123,23 @@ exit 1''')
                 self.assertNotIn("docker run", log)
                 self.assertNotIn("docker pull", log)
 
+    def test_nano_endpoint_must_reach_the_installed_proxy(self):
+        for addr in ("127.0.0.1", "0.0.0.0"):
+            self.env["ENGINE_BIND"] = addr
+            self.env["MISTRAL_5_NANO_PORT"] = "65535"
+            self.render()
+            self.assertIn(f"--host {addr} --port 65535 ", self.unit.read_text())
+        self.env["ENGINE_BIND"] = "192.0.2.1"
+        self.invoke(INSTALL, "--switch-stage", ok=False)
+        self.env["ENGINE_BIND"] = "127.0.0.1"
+        (self.units / "qwen38-keepalive.service").write_text("Environment=UPSTREAM=http://127.0.0.1:31000\n")
+        log = self.invoke(INSTALL, "--fetch", ok=False)
+        self.assertIn("31000", self.output)
+        self.assertNotIn("docker run", log)
+        self.env.pop("MISTRAL_5_NANO_PORT")
+        self.render()
+        self.assertIn("--port 31000 ", self.unit.read_text())
+
     def test_invalid_endpoint_or_cache_never_starts_preparation(self):
         for name, value in (("MISTRAL_5_NANO_HF_CACHE", "volume"), ("MISTRAL_5_NANO_HF_CACHE", "/x y"),
                             ("MISTRAL_5_NANO_HF_CACHE", "/__REV__"), ("ENGINE_BIND", "999.1.1.1"),
