@@ -54,7 +54,7 @@ def _generate(t, lane, mode, unit_ctx=None, flash_unit=False, model="RadixArk/Qw
              inkling_unit=False, inkling_boot=False, qwen4_unit=False, qwen4_unc=False, qwen4_boot=False, major="1", serve_major=None,
              new_box=False, qwen4_want=True, qwen4_target="", recommended=False,
              tf_unit=False, tf_boot=False, cyber_unit=False, cyber_boot=False, deepseek_unit=False, deepseek_boot=False,
-             mistral_unit=False, mistral_boot=False, kept_window=None, mistral_profile=("1m", "dedicated")):
+             mistral_unit=False, mistral_boot=False, kept_window=None, mistral_profile=("1m", "dedicated"), skip_nano=False):
     kolibri = t / "qwen38-kolibri.service"
     if kolibri_unit:
         kolibri.write_text("ExecStart=... Aleph-Alpha/Kolibri-1 --revision 258cae8f ...\n")
@@ -138,7 +138,7 @@ def _generate(t, lane, mode, unit_ctx=None, flash_unit=False, model="RadixArk/Qw
               f'QWEN4_35B_FP8_UNIT_PATH="{tf}"; QWEN4_35B_FP8_BOOT={1 if tf_boot else 0}\n'
               f'CYBER_FROST_35B_UNIT_PATH="{cyber}"; CYBER_FROST_35B_BOOT={1 if cyber_boot else 0}\n'
               f'DEEPSEEK_V41_UNIT_PATH="{deepseek}"; DEEPSEEK_V41_BOOT={1 if deepseek_boot else 0}\n'
-              f'MISTRAL_5_NANO_UNIT_PATH="{m5n}"; MISTRAL_5_NANO_BOOT={1 if mistral_boot else 0}\n'
+              f'MISTRAL_5_NANO_UNIT_PATH="{m5n}"; MISTRAL_5_NANO_BOOT={1 if mistral_boot else 0}; NO_MISTRAL_5_NANO={int(skip_nano)}\n'
               # whether this run installs the Qwen4 lane, --recommended, and the checkpoint a caller hands its installer
               f'WANT_QWEN4_35B={1 if qwen4_want else 0}; RECOMMENDED={1 if recommended else 0}\n'
               + (f'export QWEN4_35B_TARGET={qwen4_target}\n' if qwen4_target else "")
@@ -604,6 +604,18 @@ class ABoxBootingQwen4(unittest.TestCase):
                 self.assertEqual(d["provider"]["qwen4-35b"]["models"]["qwen4-35b-a3b"]["limit"], want)
 
 class ABoxWithMistralNano(unittest.TestCase):
+    def test_skipping_an_old_nano_profile_keeps_its_provider_during_a_qwen4_upgrade(self):
+        with tempfile.TemporaryDirectory() as work:
+            folder = pathlib.Path(work)
+            first = _generate(folder, "27b", "native", mistral_unit=True, mistral_profile=("128k", "compact"), doc=True)
+            unit = folder / "qwen38-mistral-5-nano.service"
+            unit.write_text("ExecStart=engine --max-model-len 333333 --gpu-memory-utilization 0.79\n")
+            second = _generate(folder, "27b", "native", skip_nano=True, qwen4_unit=True, qwen4_boot=True, doc=True)
+            self.assertTrue(second["model"].startswith("qwen4-35b/"))
+            self.assertEqual(second["provider"]["mistral-5-nano"], first["provider"]["mistral-5-nano"])
+            with self.assertRaisesRegex(AssertionError, "cannot determine the installed Nano window"):
+                _generate(folder, "27b", "native", skip_nano=True, mistral_boot=True, doc=True)
+
     def _installed_limits(self, major, window, boot=True):
         installer = INSTALL.read_text()
         start = installer.index('OC_POINT_LANE="$LANE"; OC_POINT_CHOICE="$MODEL_CHOICE"; OC_POINT_WINDOW="$OC_WINDOW"')

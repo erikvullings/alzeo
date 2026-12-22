@@ -878,7 +878,8 @@ without a terminal.
   --with-deepseek-v41   install it whole now and prove it (in beta; it takes the box alone)
   --no-mistral-5-nano   leave the Mistral 5 Nano lane (Alzeo GB10 Engine, 64 GB) out of
                         this run, the same way (./lanes/install-mistral-5-nano.sh --uninstall)
-  --with-mistral-5-nano install and test it now (requires a 128 GB DGX Spark)
+  --with-mistral-5-nano prepare Nano now on a 128 GB Spark. Test it if this install
+                        can stop generation. Keeping a lane or the box idle defers the test.
   --no-embeddings       leave the pplx-embed v1 0.6B lane (PyTorch, 57 GB) out of
                         this run, the same way (./lanes/install-embeddings.sh --uninstall)
   --with-embeddings     install it whole now and prove it
@@ -2058,7 +2059,7 @@ if [ "$WITH_DEEPSEEK_V41" -eq 1 ] && { [ "$NO_START" -eq 1 ] || [ "$NO_SERVICE" 
   exit 1
 fi
 if [ "$WITH_MISTRAL_5_NANO" -eq 1 ] && { [ "$NO_START" -eq 1 ] || [ "$NO_SERVICE" -eq 1 ]; }; then
-  printf -- '--with-mistral-5-nano needs the full install: it installs a systemd unit and proves it serves.\n' >&2
+  printf -- '--with-mistral-5-nano needs the full install to prepare the engine and its systemd unit.\n' >&2
   printf -- 'Run ./install.sh without --no-start/--no-service, or ./lanes/install-mistral-5-nano.sh on its own.\n' >&2
   exit 1
 fi
@@ -2384,6 +2385,13 @@ side_begun(){  # $1 lane (image, video, kolibri, nemotron, nemotron-super, flash
 # for it, and it says so; when nothing waits, the rest of its update follows as before, with nothing to download.
 # --with-<lane> and --all-weights update it whole now, as asked.
 SIDE_WAITED=" "
+# Clients are initially generated before the side units exist. Add the
+# provider only after the new unit has landed, leaving the active model alone.
+nano_clients_follow(){
+  [ "${OPENCODE:-0}" -eq 1 ] && [ "${OC_MISTRAL_5_NANO:-0}" -eq 0 ] || return 0
+  [ -f "$MISTRAL_5_NANO_UNIT_PATH" ] || return 0
+  bash "$REPO_DIR/switch-model.sh" mistral-5-nano --clients
+}
 side_install(){  # $1 lane, $2 its mode (side_mode), $3 1 when named (--with-<lane>): runs its installer
   local unit="/etc/systemd/system/qwen38-$1.service"
   # the embed lane's unit is the short name (install-embeddings.sh), not its flag's name
@@ -3955,7 +3963,14 @@ if [ "$OC_DEEPSEEK_V41" -eq 1 ]; then
   OC_DEEPSEEK_V41_NAME="$(python3 "$REPO_DIR/clients/oc-point-default.py" --label deepseek-v41 "$OC_DEEPSEEK_V41_WINDOW" || true)"
 fi
 # The Nano provider shares its OpenCode limits with switch-model.sh.
-[ -f "$MISTRAL_5_NANO_UNIT_PATH" ] && OC_MISTRAL_5_NANO=1
+OC_KEEP_NANO=0
+if [ -f "$MISTRAL_5_NANO_UNIT_PATH" ]; then
+  if [ "${NO_MISTRAL_5_NANO:-0}" -eq 1 ] && [ "$MISTRAL_5_NANO_BOOT" -eq 0 ]; then
+    OC_KEEP_NANO=1
+  else
+    OC_MISTRAL_5_NANO=1
+  fi
+fi
 OC_MISTRAL_5_NANO_CTX=""; OC_MISTRAL_5_NANO_OUT=""; OC_MISTRAL_5_NANO_NAME=""; OC_MISTRAL_5_NANO_WINDOW=""
 if [ "$OC_MISTRAL_5_NANO" -eq 1 ]; then
   _nano_settings="$(python3 -IB "$REPO_DIR/clients/oc-mistral-5-nano.py" --installed "$MISTRAL_5_NANO_UNIT_PATH")" \
@@ -4179,7 +4194,7 @@ OC_CYBER_FROST_35B="$OC_CYBER_FROST_35B" OC_CYBER_FROST_35B_CTX="$OC_CYBER_FROST
 OC_CYBER_FROST_35B_NAME="$OC_CYBER_FROST_35B_NAME" OC_CYBER_FROST_35B_BOOT="$CYBER_FROST_35B_BOOT" \
 OC_DEEPSEEK_V41="$OC_DEEPSEEK_V41" OC_DEEPSEEK_V41_CTX="$OC_DEEPSEEK_V41_CTX" OC_DEEPSEEK_V41_OUT="$OC_DEEPSEEK_V41_OUT" \
 OC_DEEPSEEK_V41_NAME="$OC_DEEPSEEK_V41_NAME" OC_DEEPSEEK_V41_BOOT="$DEEPSEEK_V41_BOOT" \
-OC_MISTRAL_5_NANO="$OC_MISTRAL_5_NANO" OC_MISTRAL_5_NANO_CTX="$OC_MISTRAL_5_NANO_CTX" OC_MISTRAL_5_NANO_OUT="$OC_MISTRAL_5_NANO_OUT" \
+OC_KEEP_NANO="$OC_KEEP_NANO" OC_MISTRAL_5_NANO="$OC_MISTRAL_5_NANO" OC_MISTRAL_5_NANO_CTX="$OC_MISTRAL_5_NANO_CTX" OC_MISTRAL_5_NANO_OUT="$OC_MISTRAL_5_NANO_OUT" \
 OC_MISTRAL_5_NANO_NAME="$OC_MISTRAL_5_NANO_NAME" OC_MISTRAL_5_NANO_BOOT="$MISTRAL_5_NANO_BOOT" \
 OC_KEEP="$OC_KEEP" OC_PIN="$OPENCODE_PIN" OC_DENY="$(python3 "$REPO_DIR/clients/oc-merge-limits.py" --deny-permission)" \
 OC_DENY_V2="$(python3 "$REPO_DIR/clients/oc-merge-limits.py" --deny-permissions)" \
@@ -4384,6 +4399,16 @@ if os.environ.get("OC_MISTRAL_5_NANO") == "1":
     providers["mistral-5-nano"] = ocms.provider(base_url, f"{cfg_dir}/api-key",
                                                 int(os.environ["OC_MISTRAL_5_NANO_CTX"]), int(os.environ["OC_MISTRAL_5_NANO_OUT"]),
                                                 os.environ.get("OC_MISTRAL_5_NANO_NAME") or "Mistral 5 Nano (local, 1M)")
+elif os.environ.get("OC_KEEP_NANO") == "1":
+    # An excluded lane may have an older or custom unit. Keep its generated
+    # entry without interpreting that unit or importing personal providers.
+    try:
+        with open(f"{cfg_dir}/opencode.json") as f:
+            saved = json.load(f)["provider"]["mistral-5-nano"]
+        if isinstance(saved, dict) and (saved.get("options") or {}).get("apiKey") == key_ref:
+            providers["mistral-5-nano"] = saved
+    except (OSError, KeyError, TypeError, AttributeError, ValueError):
+        pass
 
 default = "flashnext/qwen3.8-flash-next" if lane == "flash" else "qwen38/qwen3.8-27b"
 if os.environ.get("OC_KOLIBRI_BOOT") == "1" and "kolibri" in providers:
@@ -5578,8 +5603,13 @@ else
       || echo "NOTE: the DeepSeek V4.1 Flash 1214 lane did not install or update; retry with ./lanes/install-deepseek-v41.sh --no-smoke"
   fi
   if [ "$WANT_MISTRAL_5_NANO" -eq 1 ]; then
-    side_install mistral-5-nano "$(side_mode mistral-5-nano "$WITH_MISTRAL_5_NANO")" "$WITH_MISTRAL_5_NANO" \
-      || echo "NOTE: the Mistral 5 Nano lane did not install or update; retry with ./lanes/install-mistral-5-nano.sh --no-smoke"
+    if ! side_install mistral-5-nano "$(side_mode mistral-5-nano "$WITH_MISTRAL_5_NANO")" "$WITH_MISTRAL_5_NANO" \
+       || ! nano_clients_follow; then
+      [ "$WITH_MISTRAL_5_NANO" -eq 0 ] || die "Nano installation failed. Check the engine preparation and client settings above."
+      echo "NOTE: the Mistral 5 Nano lane or its client settings did not update. Retry with ./install.sh --with-mistral-5-nano"
+    elif [ "$WITH_MISTRAL_5_NANO" -eq 1 ]; then
+      echo "Mistral 5 Nano prepared, test deferred to preserve the running or stopped lanes. Check it after Load."
+    fi
   fi
   if [ "$WANT_EMBEDDINGS" -eq 1 ]; then
     side_install embeddings "$(side_mode embeddings "$WITH_EMBEDDINGS")" "$WITH_EMBEDDINGS" \
@@ -6126,7 +6156,7 @@ except Exception as e:
     if [ "$WANT_MISTRAL_5_NANO" -eq 1 ]; then
       step "Mistral 5 Nano lane (with Alzeo GB10 Engine, text and images, up to 32 requests sharing the cache, up to 1,048,576 tokens in one request)"
       MISTRAL_5_NANO_MODE="$(side_mode mistral-5-nano "$WITH_MISTRAL_5_NANO")"
-      if side_install mistral-5-nano "$MISTRAL_5_NANO_MODE" "$WITH_MISTRAL_5_NANO"; then MISTRAL_5_NANO_STATE=installed; { [ "$MISTRAL_5_NANO_MODE" = --units-only ] || side_waited mistral-5-nano; } && MISTRAL_5_NANO_STATE=units; else
+      if side_install mistral-5-nano "$MISTRAL_5_NANO_MODE" "$WITH_MISTRAL_5_NANO" && nano_clients_follow; then MISTRAL_5_NANO_STATE=installed; { [ "$MISTRAL_5_NANO_MODE" = --units-only ] || side_waited mistral-5-nano; } && MISTRAL_5_NANO_STATE=units; else
         MISTRAL_5_NANO_STATE=failed
         echo "NOTE: the Mistral 5 Nano lane did not install (the lines above say why); the rest goes on."
       fi
@@ -6301,6 +6331,14 @@ except Exception as e:
       fi
     fi
 
+    # Report an explicit Nano failure after restoring the serving lane.
+    if [ "$WITH_MISTRAL_5_NANO" -eq 1 ]; then
+      case "$MISTRAL_5_NANO_STATE" in
+        proved) ;;
+        failed) die "Nano installation failed. See the preparation and client checks above." ;;
+        *) die "Nano test did not pass or could not start. Stop OCR and Clipstral and retry the Nano checks." ;;
+      esac
+    fi
     printf '\n'"${C_DONE-}${C_CHECK-}"'Installed, verified, and enabled at boot.'"${C_OFF-}"'\n'
     echo
     # the cockpit's address and a sign-in code come last (open_the_cockpit), after a first load of Bolt or Qwen4 that

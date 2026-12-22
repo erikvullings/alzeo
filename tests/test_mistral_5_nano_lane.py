@@ -602,6 +602,33 @@ esac''')
                 self.assertEqual(peer.read_text(), side)
                 self.assertFalse(list(self.config.glob(".nano-buffer-*")))
 
+    def test_fresh_install_registers_a_staged_nano_without_changing_the_default(self):
+        install = (REPO / "install.sh").read_text()
+        start = install.index('nano_clients_follow(){')
+        body = install[start:install.index("\n}\n", start) + 3]
+        config = self.config / "opencode.json"
+        script = ('set -euo pipefail\n' + body + 'nano_clients_follow\n')
+        env = dict(self.env, REPO_DIR=str(self.repo), MISTRAL_5_NANO_UNIT_PATH=str(self.unit), OC_MISTRAL_5_NANO="0")
+        subprocess.run(["bash", "-c", script], env=dict(env, OPENCODE="0"), check=True, timeout=10)
+        self.assertFalse(config.exists())
+        for major in ("1", "2"):
+            with self.subTest(major=major):
+                (self.config / "opencode.major").write_text(major + "\n")
+                other = {"options": {"baseURL": "http://127.0.0.1:30001/v1", "apiKey": "{file:" + str(self.key) + "}"}}
+                state = {"model": "qwen38/qwen3.8-27b", "provider": {"qwen38": other}}
+                config.write_text(json.dumps(state))
+                for installed in ("0", "1"):
+                    subprocess.run(["bash", "-c", script], env=dict(env, OPENCODE="1", OC_MISTRAL_5_NANO=installed),
+                                   check=True, timeout=10, capture_output=True)
+                    data = json.loads(config.read_text())
+                    self.assertEqual(data["model"], state["model"])
+                    self.assertEqual(data["provider"]["qwen38"], other)
+                    self.assertIn(NAME, data["provider"][NAME]["models"])
+                    if installed == "0":
+                        saved = config.read_bytes()
+                    else:
+                        self.assertEqual(config.read_bytes(), saved)
+
     def test_clients_only_resizes_history_when_nano_is_still_the_default(self):
         for major in ("1", "2"):
             with self.subTest(major=major):

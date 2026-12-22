@@ -349,7 +349,15 @@ processing and the time it takes for the last response to finish. It covers the 
 ## Maintenance
 
 - To install the service on demand, use the normal [installer](install.md). Pass
-  `--with-mistral-5-nano` for immediate setup and checks or `--no-mistral-5-nano` to skip this run.
+  `--with-mistral-5-nano` to prepare the engine and checkpoint immediately or
+  `--no-mistral-5-nano` to skip the lane on this run. Keeping another model in
+  service or preserving a stopped box defers the response and tool tests.
+  The installer reports the deferral. To run the checks separately, stop OCR
+  and Clipstral and run `./lanes/install-mistral-5-nano.sh` during a quiet period.
+  This temporarily interrupts generation.
+  An explicit request returns an error if preparation or an attempted test fails.
+  When OpenCode is enabled the installer adds Nano to the managed clients
+  after the unit is installed, keeping the selected model.
 - For a failed load, check `systemctl status qwen38-mistral-5-nano` and
   `journalctl -u qwen38-mistral-5-nano -b`. Check free memory and both disks before retrying.
   Rerun the prepare and fetch steps after an interrupted download.

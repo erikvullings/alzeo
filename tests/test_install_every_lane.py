@@ -1203,6 +1203,7 @@ class TheOtherLanesAndTheirProofs(unittest.TestCase):
             stub(mkfile(repo / where(name)), f'echo "{name} $*" >> "{log}"\n' + wait +
                               f'case "$*" in *--no-smoke*) exit {rc} ;; esac\nexit 0')
         (mkfile(repo / where("oc-fit-limits.py"))).write_text(f"open({str(log)!r}, 'a').write('oc-fit-limits\\n')\n")
+        mkfile(repo / "servers/nano-preflight.sh").write_bytes((REPO / "servers/nano-preflight.sh").read_bytes())
         bin_ = t / "bin"
         bin_.mkdir()
         stub(bin_ / "sudo", f'echo "sudo $*" >> "{log}"')
@@ -1215,6 +1216,9 @@ class TheOtherLanesAndTheirProofs(unittest.TestCase):
              'case "$u" in qwen38-embed.service|qwen38-clipstral.service|qwen38-ocr.service|qwen38-speech.service'
              '|qwen38-deepseek-v41.service) ;; *) exec env PATH=/usr/bin:/bin systemctl "$@" ;; esac\n'
              f'case " {" ".join(beside)} " in *" $u "*) on=1 ;; *) on=0 ;; esac\n'
+             'case "$*" in "show -p LoadState -p ActiveState -p ExecStart --no-pager "*) '
+             'echo LoadState=loaded; echo ExecStart=qwen38-mistral-5-nano; '
+             '[ "$on" = 1 ] && echo ActiveState=active || echo ActiveState=inactive; exit 0 ;; esac\n'
              'case "$1" in is-active) [ "$on" = 1 ] ;; show) [ "$on" = 1 ] && echo active || echo inactive ;;'
              ' *) exec env PATH=/usr/bin:/bin systemctl "$@" ;; esac')
         stub(bin_ / "sleep", "exit 0")
@@ -1282,6 +1286,7 @@ class TheOtherLanesAndTheirProofs(unittest.TestCase):
                   f"WANT_CYBER_FROST_35B={want_cyber}; WITH_CYBER_FROST_35B={with_cyber}\n"
                   f"WANT_DEEPSEEK_V41={want_deepseek}; WITH_DEEPSEEK_V41={with_deepseek}\n"
                   f"WANT_MISTRAL_5_NANO={want_nano}; WITH_MISTRAL_5_NANO={with_nano}\n"
+                  f'OC_MISTRAL_5_NANO={int("qwen38-mistral-5-nano.service" in units)}\n'
                   f"WANT_EMBEDDINGS={want_embed}; WITH_EMBEDDINGS={with_embed}\n"
                   f"WANT_CLIPSTRAL={want_clip}; WITH_CLIPSTRAL={with_clip}\n"
                   f"WANT_OCR={want_ocr}; WITH_OCR={with_ocr}\n"
@@ -1299,6 +1304,30 @@ class TheOtherLanesAndTheirProofs(unittest.TestCase):
                            env={"PATH": f"{bin_}:/usr/bin:/bin"})
         return r.returncode, r.stdout + r.stderr, log.read_text().splitlines()
 
+    def test_explicit_nano_installation_does_not_claim_a_deferred_or_failed_proof(self):
+        for other in ("qwen38-ocr.service", "qwen38-clipstral.service"):
+            rc, log, calls = self.end(want_nano=1, with_nano=1, beside=(other,))
+            self.assertNotEqual(rc, 0)
+            self.assertIn("Nano test did not pass", log)
+            self.assertNotIn("install-mistral-5-nano.sh ", calls)
+        start = TEXT.index('  if [ "$WANT_MISTRAL_5_NANO" -eq 1 ]; then\n    if ! side_install')
+        end = TEXT.index('  if [ "$WANT_EMBEDDINGS"', start)
+        for requested, rc in ((0, 1), (1, 0), (1, 1)):
+            for boot in ("qwen4-35b", "none"):
+                with self.subTest(requested=requested, rc=rc, boot=boot):
+                    script = ('set -euo pipefail\ndie(){ echo "$*"; exit 1; }\n'
+                              'CONFIG_DIR=/nonexistent; ALL_WEIGHTS=0; WANT_MISTRAL_5_NANO=1; OPENCODE=0\n'
+                              f'WITH_MISTRAL_5_NANO={requested}; STARTS_NONE={boot}; REPO_DIR=/nonexistent\n'
+                              f'MISTRAL_5_NANO_UNIT_PATH=/nonexistent; QWEN4_35B_BOOT={int(boot != "none")}\n'
+                              + self.MODES + f'\nside_install(){{ echo "$*"; return {rc}; }}\nside_begun(){{ return 1; }}\n'
+                              + TEXT[start:end] + 'echo FINISHED\n')
+                    r = subprocess.run(["bash", "-c", script], capture_output=True, text=True, timeout=5)
+                    self.assertEqual(r.returncode, requested * rc, (r.stderr, r.stdout))
+                    if requested:
+                        self.assertIn("--no-smoke", r.stdout)
+                        self.assertIn("Nano installation failed" if rc else "test deferred", r.stdout)
+                    self.assertEqual("FINISHED" in r.stdout, not (requested and rc))
+
     def test_nano_is_on_demand_then_updates_and_proves_only_a_prepared_install(self):
         unit = "qwen38-mistral-5-nano.service"
         for kwargs, expected, state in (
@@ -1310,8 +1339,11 @@ class TheOtherLanesAndTheirProofs(unittest.TestCase):
                 ({"with_nano": 1, "nano_rc": 1}, ["--no-smoke"], "failed")):
             with self.subTest(kwargs=kwargs):
                 rc, out, calls = self.end(want_nano=1, **kwargs)
-                self.assertEqual(rc, 0, out)
-                self.assertIn(f"nano={state}", out)
+                self.assertEqual(rc, 1 if state == "failed" else 0, out)
+                if state == "failed":
+                    self.assertIn("Nano installation failed", out)
+                else:
+                    self.assertIn(f"nano={state}", out)
                 prefix = "install-mistral-5-nano.sh "
                 self.assertEqual([call[len(prefix):] for call in calls if call.startswith(prefix)], expected)
 
