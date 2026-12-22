@@ -774,6 +774,48 @@ for index in range(1, 110):
 PY
 ```
 
+### Follow-up on instruction following
+
+We chose this follow-up after the initial miss. It has a separate decision and
+preserves the 17-prompt shortfall. Both engines use their original configurations.
+We reuse the same 541 prompts with new draws. The larger budget fits within the
+short-context OpenCode profile's maximum reply size. Real reply lengths vary by task.
+
+| Run | Output budget including reasoning | Base seed | Order |
+| --- | ---: | ---: | --- |
+| Initial | 4,096 | 71,000 | Stock then Alzeo |
+| A | 4,096 | 22,122,026 | Stock then Alzeo |
+| B | 16,384 | 22,132,026 | Alzeo then stock |
+
+To recreate A and B, use the [initial recipe](#recreate-the-2485-requests) and replace only
+`seed` and `max_tokens` on each IFEval request. Add the zero-based prompt index to the
+base seed. Use one fresh server per engine and run. The same seed need not give
+the same answer when one engine drafts one token and the other drafts three.
+
+We also count the replies in B that finished correctly within 4,096 tokens. We call
+this view B4. It has the same outputs as B, with every longer answer counted as a failure.
+B4 tells us how many correct answers needed more space along those exact generations.
+A native 4,096-token call could follow a different path. B4 adds no independent samples.
+
+We apply all eight original criteria separately to A, B, initial plus A, A plus B4 and
+initial plus A plus B4. Each group gives equal weight to its included runs. Every
+bootstrap draw keeps the runs on a given prompt together. The five other task sets
+use the original scores. We also check whether Alzeo cuts off more replies across
+A and B4. A one-sided 95% lower bound above zero would require investigation
+before release. For a claim of non-inferiority specific to IFEval, the relevant
+one-sided 95% lower bound must exceed minus three percentage points.
+
+The original plan for this follow-up has SHA-256
+`d59b883eeaa48da4a1593b89010a275836aa8eed133cb7866e60caaa68e619a6`.
+[The verifier](../bench/check-nano-instructions.py) reads the initial evidence and
+a numeric file for the follow-up. For each of `v1`, `a` and `b`, a row contains five
+pairs of integers, stock then Alzeo. In order they are the strict pass flag,
+cutoff flag, completion token count, reasoning token count and empty answer flag.
+
+```bash
+python3 -I bench/check-nano-instructions.py nano-evidence.json nano-instructions.json --sha256 "$INSTRUCTIONS_SHA256"
+```
+
 ### Recreate the 2,485 requests
 
 [The recipe](../bench/prepare-nano.py) runs offline and includes the synthetic image
