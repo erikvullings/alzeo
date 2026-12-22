@@ -4020,6 +4020,9 @@ NANO_UNIT_OWN=0
 # update goes on. It stopped here, before the cockpit and every other lane were updated (code review of v1.70.0).
 if [ "$OC_MISTRAL_5_NANO" -eq 1 ] \
    && ! _nano_settings="$(python3 -IB "$REPO_DIR/clients/oc-mistral-5-nano.py" --installed "$MISTRAL_5_NANO_UNIT_PATH")"; then
+  # Nano at boot: its clients would be pointed at the text lane this run installs, which does not serve (review of the
+  # v1.70.0 fix batch), so the update stops here, as it did before, with what to do
+  [ "$MISTRAL_5_NANO_BOOT" -eq 0 ] || die "the Mistral 5 Nano unit, the boot lane, has settings of its own, outside its profiles. Pick one with ./switch-model.sh mistral-5-nano --nano-profile <window> <budget>, then run the update again."
   echo "NOTE: the Mistral 5 Nano unit has settings of its own, outside its profiles: its client settings are kept as they are."
   echo "      Pick a profile with Load in the cockpit, or ./switch-model.sh mistral-5-nano --nano-load <window> <budget>."
   OC_MISTRAL_5_NANO=0; OC_KEEP_NANO=1; NANO_UNIT_OWN=1

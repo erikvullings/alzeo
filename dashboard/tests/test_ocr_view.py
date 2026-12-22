@@ -370,6 +370,23 @@ class InItsTurnWhenTheBoxCannotHoldBoth(unittest.TestCase):
         self.assertIn("separately", r["toasts"])
         self.assertNotIn("refused", r["toasts"])
 
+    def test_giving_nano_the_boot_from_its_card_says_ocr_and_clipstral_leave_it(self):
+        # review of the v1.70.0 fix batch: the Load sheet said so, the card's boot toggle did not
+        said = run(self, r"""
+        const ocr = 'qwen38-ocr.service', clip = 'qwen38-clipstral.service';
+        const said = [];
+        for (const on of [[], [ocr], [ocr, clip]]){
+          const units = {'qwen38-keepalive.service': {active: 'active', enabled: 'enabled'}};
+          for (const u of [ocr, clip]) units[u] = {active: 'inactive', enabled: on.includes(u) ? 'enabled' : 'disabled'};
+          feed({config: CONFIG, units: {units}, lifecycle: {engines: {}, events: [], blocked: {}}});
+          said.push(EXPLAIN.switch({target: 'mistral-5-nano', nano_boot: 'only'}));
+        }
+        report(said);
+        """)
+        self.assertNotIn("no longer start", said[0])
+        self.assertIn("OvisOCR3 no longer starts at boot", said[1])
+        self.assertIn("OvisOCR3 and Mistral Multimodal Embed 1B no longer start at boot", said[2])
+
     def test_in_its_turn_beside_the_qwen4_lane(self):
         # its share of 0.72 left the box 13.5 GiB under 24 agents, less than the 16 this lane starts with (2026-12-04): a box
         # that has 40 GiB available right after its start still has its Load stop it first

@@ -1031,7 +1031,7 @@ const EXPLAIN = {
     return `systemd starts ${lane}: it loads its weights and answers in ${readyIn(p.unit)}. Follow the boot in the dock and on the Now view.`;
   },
   boot_off: p => `systemd no longer starts ${LANE_NAME[p.unit]} with the box. It stays as it is now, serving or stopped, and after the next boot no lane serves until one is loaded here, or started on the box.`,
-  switch: p => p.nano_boot === 'only' ? 'Verifies the checkpoint and selects Nano for startup. Active clients keep running with their current model.'
+  switch: p => p.nano_boot === 'only' ? 'Verifies the checkpoint and selects Nano for startup. Active clients keep running with their current model.' + nanoBootSides()
     : (TARGET_NOTE[p.target] ? targetNote(p.target) + '\n\n' : '') +
     `switch-model.sh verifies the checkpoint, makes this lane the one enabled at boot and ${TARGET_UNIT(p.target) === VIDEO_UNIT || TARGET_UNIT(p.target) === IMAGE_H3_UNIT ? 'changes nothing else'
       : TARGET_UNIT(p.target) === TRANSCRIBE_UNIT ? 'fetches what its GGUF files lack and puts in its unit for them: the proxy and opencode, text clients, stay as they are'

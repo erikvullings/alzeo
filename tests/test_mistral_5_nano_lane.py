@@ -1052,14 +1052,20 @@ esac''')
         install = (REPO / "install.sh").read_text()
         start = install.index('OC_MISTRAL_5_NANO_CTX=""; OC_MISTRAL_5_NANO_OUT=""')
         block = install[start:install.index("# The Qwen4 35B-A3B lane, its own provider", start)]
-        for flags, keeps in (("--max-model-len 1048576 --gpu-memory-utilization 0.78", True),
-                             ("--max-model-len 131072 --gpu-memory-utilization 0.615", False)):
-            with self.subTest(flags=flags):
+        for flags, keeps, boot in (("--max-model-len 1048576 --gpu-memory-utilization 0.78", True, 0),
+                                   ("--max-model-len 131072 --gpu-memory-utilization 0.615", False, 0),
+                                   ("--max-model-len 1048576 --gpu-memory-utilization 0.78", None, 1)):
+            with self.subTest(flags=flags, boot=boot):
                 self.unit.write_text(f"ExecStart=/bin/bash -c 'docker run x \\\n  {flags} \\\n  --port 30000'\n")
                 script = ('set -euo pipefail\ndie(){ echo "DIED: $*"; exit 1; }\n'
                           f'REPO_DIR="{REPO}"; MISTRAL_5_NANO_UNIT_PATH="{self.unit}"; OC_MISTRAL_5_NANO=1; OC_KEEP_NANO=0\n'
+                          f'MISTRAL_5_NANO_BOOT={boot}\n'
                           + block + '\necho "STATE $OC_MISTRAL_5_NANO $OC_KEEP_NANO $NANO_UNIT_OWN"\n')
                 r = subprocess.run(["bash", "-c", script], env=self.env, text=True, capture_output=True, timeout=20)
+                if keeps is None:
+                    # Nano at boot: its clients cannot be set from a unit of the user's, and the update says what to do
+                    self.assertIn("DIED: the Mistral 5 Nano unit, the boot lane, has settings of its own", r.stdout)
+                    continue
                 self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
                 self.assertNotIn("DIED", r.stdout)
                 self.assertIn("STATE 0 1 1" if keeps else "STATE 1 0 0", r.stdout)
@@ -1348,6 +1354,15 @@ class GlobalFilesOwnership(unittest.TestCase):
                 r = self.tool(self.main, "--remove-compaction-v2", major="1")
                 self.assertEqual(self.read(self.peer), personal, r.stdout)
                 self.assertIn("kept", r.stdout)
+
+    def test_an_unreadable_file_beside_keeps_the_v2_keys_on_the_way_back(self):
+        # review of the v1.70.0 fix batch: a JSONC that does not parse read as no default anywhere, and the way back to
+        # OpenCode 1 took keep and background out of the JSON beside it
+        doc = {"provider": {"qwen38": {}}, "model": "other/remote", "compaction": {"keep": {"tokens": 4242}, "background": False}}
+        self.main.write_text(json.dumps(doc))
+        self.peer.write_text("{ not json")
+        self.tool(self.main, "--remove-compaction-v2", major="1")
+        self.assertEqual(self.read(self.main), doc)
 
     def test_a_private_homonym_or_a_name_in_a_comment_is_no_provider_of_this_box(self):
         # R14: the installer's grep took either for this box's, and wrote its permissions and retention in the file

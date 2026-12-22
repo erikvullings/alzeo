@@ -34,7 +34,8 @@ A temporary **Load** preserves your boot choice. If Qwen4 35B-A3B is enabled
 at boot, text embeddings cannot start. A DeepSeek V4.1 Flash boot choice
 prevents both text embeddings and speech from starting.
 [Clipstral](clipstral-lane.md) needed more memory than our test allowed.
-It runs separately from Nano at every window size.
+It runs separately from Nano at every window size. Making Nano the model that starts at boot takes OvisOCR3 and
+Clipstral off the boot. Once another lane has the boot, Load them again to start them at boot.
 
 Allow 99 GB of free space for the first build, including 32 GiB on Docker's disk. Once built, the
 runtime image and the checkpoint take about 79 GB before caches (15.7 GB and 63.3 GB, measured on

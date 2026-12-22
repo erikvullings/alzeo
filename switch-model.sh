@@ -2676,7 +2676,7 @@ if [ "$CHOICE" = "mistral-5-nano" ]; then
         if systemctl is-enabled --quiet "$NANO_SIDE_UNIT" 2>/dev/null; then
           NANO_REMOVED+=("$NANO_SIDE_UNIT")
           sudo systemctl disable "$NANO_SIDE_UNIT"
-          echo "$NANO_SIDE_UNIT no longer starts at boot: it never runs beside Nano. Load it from the cockpit while Nano is stopped."
+          echo "$NANO_SIDE_UNIT no longer starts at boot: it never runs beside Nano. Once another lane has the boot, Load it from the cockpit to start it at boot again."
         fi
       done
     fi

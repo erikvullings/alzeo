@@ -637,7 +637,7 @@ def remove_compaction_v2(path: str) -> int:
     cur = doc.get("compaction")
     gone = [k for k in COMPACTION_V2_KEYS if isinstance(cur, dict) and k in cur]
     files = global_files(path, doc)
-    if gone and any(d.get("model") is not None for _, d in files) and not manages_selection(path, doc):
+    if gone and (not files or any(d.get("model") is not None for _, d in files)) and not manages_selection(path, doc):
         # written under a default model of the user's, they are the user's: merge_compaction_v2 writes them only under
         # this box's (review of the Nano lane, R13: a JSONC with a provider of this box and a model of the user's lost
         # them on the way back). With no default set anywhere they are what install.sh's --compaction wrote before
