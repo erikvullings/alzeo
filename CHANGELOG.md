@@ -18,6 +18,13 @@ applications while keeping a long window per conversation. Reloading clears the 
 - With `--no-opencode`, Nano skips OpenCode warmup and Settings leaves personal profiles
   unread. Removing an individual lane leaves those profiles alone. Updating just the client
   settings works without a Docker session.
+- Your own OpenCode settings stay yours across `opencode.json`, `opencode.jsonc` and the
+  generated file, which OpenCode reads together. A compaction reserve or `auto: false` of
+  yours, a model of your own, even under a provider ID this box uses, and a preferences
+  file that picks the model are left as they are, through selections, the way back to
+  OpenCode 1 and lane removals. A v1 `reserved` survives the move to OpenCode 2. After a
+  change of the proxy's port, the providers this box wrote follow it. The cockpit's
+  capacity check now reads the compaction settings OpenCode actually merges.
 - Alzeo GB10 Engine builds on Mistral's vLLM fork. Our Nano kernels and speculative decoding
   changes ship as a pinned binary package. The model comes separately from Mistral AI,
   with the original MXFP4 weights. The cockpit identifies the package separately from the
