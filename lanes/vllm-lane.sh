@@ -91,8 +91,12 @@ vlane_uninstall_clients(){
   oc_sum_before="$({ cat "$CONFIG_DIR/opencode.json" "$HOME/.config/opencode/opencode.json" "$HOME/.config/opencode/opencode.jsonc" 2>/dev/null || true; } | sha256sum)"
   for oc_json in "$CONFIG_DIR/opencode.json" "$HOME/.config/opencode/opencode.json" "$HOME/.config/opencode/opencode.jsonc"; do
     [ -f "$oc_json" ] || continue
-    was_default=0
-    grep -qsE '"model"[[:space:]]*:[[:space:]]*"'"$VLANE"'/' "$oc_json" && was_default=1
+    # the root "model" as opencode reads it, and only with this file's own provider of the lane: a grep took an
+    # agent's model or a commented line for it, and the removal of nothing for a removal (review of the Nano lane, R16)
+    was_default=0; oc_def_rc=0
+    python3 "$HERE/clients/oc-merge-limits.py" "$oc_json" --names-default "$VLANE" >/dev/null || oc_def_rc=$?
+    [ "$oc_def_rc" -eq 0 ] && was_default=1
+    [ "$oc_def_rc" -eq 4 ] && echo "NOTE: $oc_json names $VLANE as its default model, a choice of yours left as it is: point its \"model\" at a model this box serves"
     python3 "$HERE/clients/oc-merge-limits.py" "$oc_json" --remove-provider "$VLANE" || {
       # A personal provider with the same ID still owns its model and compaction.
       [ "$?" -eq 3 ] || echo "NOTE: could not remove $VLANE from $oc_json. Keeping the current default."

@@ -169,7 +169,7 @@ def point(path: str, lane: str, choice: str, window: str, name_only: bool) -> No
         if (key == "small_model" and ("model" in kept or new.get("model") != want)
                 and cfg.get(key) is None):
             continue
-        if not ocm.manages_selection(path, cfg, key):
+        if not ocm.manages_selection(path, cfg, key, writing=True):
             kept.append(key)
             continue
         if cfg.get(key) == want:

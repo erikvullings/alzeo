@@ -4584,8 +4584,12 @@ elif [ ! -e "$OC_USER_CFG" ]; then
   install -m 644 "$CONFIG_DIR/opencode.json" "$OC_USER_CFG"
   echo "  no opencode config yet: installed this repo's at $OC_USER_CFG"
   # the copy carries the shell rules for the hosts of Cohere's report already (deny_permission)
-elif ! grep -qsE '"(qwen38|flashnext|kolibri|nemotron|nemotron-super|flash-local|ornith-122b|flash-unsloth|lfm25|lfm3|inkling|qwen4-35b|qwen4-35b-fp8|cyber-frost-35b|deepseek-v41|mistral-5-nano)"' "$OC_USER_CFG"; then
-  # the user's own config, with none of this repo's providers in it: theirs to merge
+elif OC_MANAGED_RC=0; python3 "$REPO_DIR/clients/oc-merge-limits.py" "$OC_USER_CFG" --managed-file >/dev/null || OC_MANAGED_RC=$?
+     [ "$OC_MANAGED_RC" -eq 1 ]; then
+  echo "  could not read $OC_USER_CFG: left as it is (docs/opencode.md)"
+elif [ "$OC_MANAGED_RC" -ne 0 ]; then
+  # the user's own config, with none of this repo's providers in it by their shape (oc-merge-limits.py --managed-file:
+  # a grep took a private homonym or a name in a comment for one): theirs to merge
   echo "  your $OC_USER_CFG has no provider for this box: merge the \"qwen38\" (or \"flashnext\")"
   echo "  block from $CONFIG_DIR/opencode.json into it (docs/opencode.md). oc and the Agent tab"
   echo "  read the box's shell rules from that file; plain opencode needs them in yours"

@@ -536,6 +536,11 @@ def merge_compaction(path: str, keep: int, expected=None) -> int:
 # preserve_recent_tokens and reserved are mapped to keep.tokens / buffer as deprecated
 # legacy, prune and tail_turns are dropped with a warning. A v2 write takes them out.
 COMPACTION_LEGACY = ("preserve_recent_tokens", "prune", "reserved", "tail_turns")
+# The ones a v2 write replaces: the retention install.sh and the switch write for 1.x (merge_compaction). `reserved` and
+# `tail_turns` are written by nobody here: the user's, kept. OpenCode 2 reads `reserved` as the buffer (normalize.ts,
+# where a `buffer` of the same document wins) and 1.19.6 as its own; taken out, a personal reserve was lost on the move
+# to OpenCode 2 and missing on the way back (review of the Nano lane, R35).
+COMPACTION_REPLACED = ("preserve_recent_tokens", "prune")
 
 
 def _major() -> str:
@@ -551,7 +556,7 @@ def compaction_v2_want(doc: dict, keep: int) -> dict:
     just-processed prefix from the prompt cache. The v1 keys come out of the block."""
     want = copy.deepcopy(doc)
     cur = want.get("compaction") if isinstance(want.get("compaction"), dict) else {}
-    cur = {k: v for k, v in cur.items() if k not in COMPACTION_LEGACY}
+    cur = {k: v for k, v in cur.items() if k not in COMPACTION_REPLACED}
     cur["keep"] = {"tokens": keep}
     cur["background"] = True
     want["compaction"] = cur
@@ -571,7 +576,7 @@ def _verify_compaction_v2(path: str, keep: int) -> str:
         return f"keep.tokens is {_dig(c, 'keep', 'tokens')!r}, expected {keep}"
     if c.get("background") is not True:
         return f"background is {c.get('background')!r}, expected true"
-    left = [k for k in COMPACTION_LEGACY if k in c]
+    left = [k for k in COMPACTION_REPLACED if k in c]
     return "" if not left else f"v1 keys left in the block: {', '.join(left)}"
 
 
@@ -594,7 +599,7 @@ def merge_compaction_v2(path: str, keep: int, expected=None) -> int:
         cur = doc.get("compaction")
         block = json.dumps({"keep": {"tokens": keep}, "background": True})
         if isinstance(cur, dict):
-            for k in COMPACTION_LEGACY:
+            for k in COMPACTION_REPLACED:
                 if k in cur:
                     new_text = remove_member(new_text, ["compaction", k])
             new_text = set_member(new_text, ["compaction"], "keep", json.dumps({"tokens": keep}))
@@ -631,6 +636,14 @@ def remove_compaction_v2(path: str) -> int:
     want = copy.deepcopy(doc)
     cur = doc.get("compaction")
     gone = [k for k in COMPACTION_V2_KEYS if isinstance(cur, dict) and k in cur]
+    if gone and not manages_selection(path, doc):
+        # written under a default of the user's, they are the user's: merge_compaction_v2 writes them only under this
+        # box's. 1.19.6 decodes its config ignoring keys it does not know and reads keep.tokens as
+        # preserve_recent_tokens (config/parse.ts, config/v2-compat.ts), so they cannot stop it (review of the Nano
+        # lane, R13: a JSONC with a provider of this box and a model of the user's lost them on the way back).
+        print(f"NOTE: {', '.join(gone)} kept in {path}: its default model is your own. OpenCode 1 ignores background "
+              f"and reads keep.tokens as preserve_recent_tokens.")
+        gone = []
     try:
         new_text, update = nano_buffer(path, text, want, remove=True)
         for k in gone:
@@ -1223,6 +1236,44 @@ OURS = ("qwen38", "flashnext", "kolibri", "nemotron", "nemotron-super", "flash-l
 
 
 NANO = "mistral-5-nano"
+# The one model each of this box's providers serves: install.sh writes one per provider, under its served-model-name.
+OURS_MODEL = {"qwen38": "qwen3.8-27b", "flashnext": "qwen3.8-flash-next", "kolibri": "kolibri-1",
+              "nemotron": "nemotron-3.5-bolt", "nemotron-super": "nemotron-3.5-super-vl",
+              "flash-local": "qwen3.8-flash-next-fp4", "ornith-122b": "ornith-1.5-122b",
+              "flash-unsloth": "qwen3.8-flash-next-unsloth", "lfm25": "lfm2.5-24b-a2b", "lfm3": "lfm3-1.7b",
+              "inkling": "inkling-2-mini", "qwen4-35b": "qwen4-35b-a3b", "qwen4-35b-fp8": "qwen4-35b-a3b-fp8",
+              "cyber-frost-35b": "cyber-frost-35b-fp8", "deepseek-v41": "deepseek-v4.1-flash",
+              "mistral-5-nano": "mistral-5-nano"}
+# The proxy as install.sh addresses it, http://127.0.0.1:<port>/v1, and the other spellings of this host's loopback.
+LOCAL_V1 = re.compile(r"http://(?:127\.0\.0\.1|localhost|\[::1\]):([1-9][0-9]{0,4})/v1/?")
+
+
+def provider_ours(pid, block):
+    """A block under one of this box's provider IDs that is this box's own. Nano's by its whole shape (nano_managed); any
+    other unless it names a server other than this host's loopback. A block that names none, an older or a partial copy,
+    is taken by its ID as it always was. A qwen38 block of the user's that reaches another machine got Nano added beside
+    it, its default moved and its retention rewritten (review of the Nano lane, R34); a model of the user's added to a
+    block of this box's is told by its ID (OURS_MODEL, manages_selection)."""
+    if pid not in OURS:
+        return False
+    if pid == NANO:
+        return nano_managed(block)
+    if not isinstance(block, dict):
+        return False
+    options = block.get("options", {})
+    if not isinstance(options, dict):
+        return False
+    base = options.get("baseURL")
+    if base is None:
+        return True
+    local = LOCAL_V1.fullmatch(base) if isinstance(base, str) else None
+    return local is not None and int(local[1]) <= 65535
+
+
+def holds_ours(doc):
+    """Whether a document lists a provider of this box (provider_ours)."""
+    blocks = doc.get("provider") if isinstance(doc, dict) else None
+    return isinstance(blocks, dict) and any(provider_ours(p, b) for p, b in blocks.items())
 
 
 def nano_managed(provider):
@@ -1284,56 +1335,77 @@ def nano_permitted(doc):
     return allowed
 
 
-def global_configs(path, doc):
-    """Include preferences and provider rules from every file this version reads."""
+def global_files(path, doc):
+    """[(file, document)] of every global file this version reads, in its order, `doc` standing for `path`; [] when one
+    of them cannot be read. A file outside ~/.config/opencode stands alone."""
     cfg = _pl.Path(os.path.abspath(path))
     if cfg.parent != _pl.Path.home() / ".config/opencode" or cfg.name not in ("opencode.json", "opencode.jsonc"):
-        return (doc,)
+        return [(cfg, doc)]
     names = ["opencode.json", "opencode.jsonc"]
     if _major() == "1":  # 1.19.6 still reads the legacy file before these two. 2.5.1 ignores it.
         names.insert(0, "config.json")
-    configs = [doc]
+    files = []
     for name in names:
         peer = cfg.with_name(name)
-        if cfg == peer or not os.path.lexists(peer):
+        if cfg == peer:
+            files.append((cfg, doc))
+            continue
+        if not os.path.lexists(peer):
             continue
         if not peer.is_file():
-            return ()
+            return []
         try:
             other = _reread(str(peer))
         except ValueError:
-            return ()
+            return []
         if not isinstance(other, dict):
-            return ()
-        configs.append(other)
-    return tuple(configs)
+            return []
+        files.append((peer, other))
+    return files
 
 
-def manages_selection(path, doc, key="model", expected=None):
+def global_configs(path, doc):
+    """Include preferences and provider rules from every file this version reads: `doc` first, then the others."""
+    files = global_files(path, doc)
+    return (doc, *(d for _, d in files if d is not doc)) if files else ()
+
+
+def manages_selection(path, doc, key="model", expected=None, writing=False):
     """Keep global defaults and compaction together across JSON and JSONC.
 
-    Alzeo writes provider/model strings. OpenCode 2 also accepts selection
-    objects and native providers. Those belong to the user.
+    Alzeo writes provider/model strings, the pair of one of this box's providers. OpenCode 2 also accepts selection
+    objects and native providers, and a file of the user's can name a model of their own under one of these IDs: those
+    belong to the user. So does the choice of a file that names no provider of this box, a preferences file that the
+    edits beside it never reach: when it is the last one read that sets the key, it is the choice opencode keeps, and
+    the retention of another lane written under it compacted the model it names (review of the Nano lane, R12). A key
+    set nowhere follows the lane only in files that list a provider of this box (R14). `writing`: the caller is about
+    to set the key in `doc`, which then counts among the files that set it.
     """
     if expected is not None and doc.get(key) != expected:
         return False
-    configs = global_configs(path, doc)
-    if not configs:
+    files = global_files(path, doc)
+    if not files:
         return False
-    for cfg in configs:
+    configs = [d for _, d in files]
+    setters = [d for d in configs if d.get(key) is not None or (writing and d is doc)]
+    if not setters:
+        return any(holds_ours(d) for d in configs)
+    if not holds_ours(setters[-1]):
+        return False
+    for cfg in setters:
         value = cfg.get(key)
-        if value is None:
+        if value is None:            # the file about to get it
             continue
         if not isinstance(value, str):
             return False
-        provider = value.partition("/")[0]
-        if provider not in OURS:
+        provider, _, model = value.partition("/")
+        if OURS_MODEL.get(provider) != model:
             return False
         for item in configs:
             legacy, native = item.get("provider", {}), item.get("providers", {})
             if not isinstance(native, dict) or not isinstance(legacy, dict) or provider in native:
                 return False
-            if provider == NANO and NANO in legacy and not nano_managed(legacy[NANO]):
+            if provider in legacy and not provider_ours(provider, legacy[provider]):
                 return False
     return True
 
@@ -1342,22 +1414,6 @@ def nano_available(path, doc):
     """Respect exclusions in any global file, even a preferences-only JSONC."""
     configs = global_configs(path, doc)
     return bool(configs) and all(nano_permitted(item) for item in configs)
-
-
-def _added_ok(text: str, before: dict, blocks: dict) -> str:
-    """'' when text is the document `before` plus exactly `blocks` in its provider object."""
-    try:
-        doc = load(text)
-    except ValueError as e:
-        return f"file no longer parses: {e}"
-    prov = doc.get("provider")
-    if not isinstance(prov, dict):
-        return "provider object vanished"
-    for name, block in blocks.items():
-        if prov.get(name) != block:
-            return f"provider {name} reads back differently"
-    rest = dict(doc, provider={k: v for k, v in prov.items() if k not in blocks})
-    return "" if rest == before else "something else in the file changed"
 
 
 def add_providers(path: str, source: str) -> int:
@@ -1381,7 +1437,9 @@ def add_providers(path: str, source: str) -> int:
         print(f"{source} is not valid JSON: {e}")
         return 1
     have = doc.get("provider") if isinstance(doc.get("provider"), dict) else {}
-    if not any(p in have and (p != NANO or nano_managed(have[p])) for p in OURS):
+    # this box's by their shape, not their ID alone: a qwen38 of the user's that reaches another machine is no
+    # invitation to add the others (provider_ours, review of the Nano lane R34)
+    if not holds_ours(doc):
         print(f"none of this repo's providers in {path}: nothing to add to")
         return 3
     blocks = {p: b for p, b in (src.get("provider") or {}).items() if p in OURS and p not in have}
@@ -1391,58 +1449,125 @@ def add_providers(path: str, source: str) -> int:
         if set(source_providers) == {NANO}:
             return 3
         blocks.pop(NANO, None)
-    if not blocks:
+    # A provider already there keeps everything but the proxy's local address, which follows the one the box writes
+    # now: after a change of the proxy's port, opencode outside the launcher still sent every prompt to the old one,
+    # whatever the next selection said (review of the Nano lane, R15). A block of the user's is never touched.
+    moved = {}
+    for p, b in source_providers.items():
+        url, mine = _dig(b, "options", "baseURL"), _dig(have.get(p), "options", "baseURL")
+        if (p in have and provider_ours(p, have[p]) and isinstance(url, str) and LOCAL_V1.fullmatch(url)
+                and isinstance(mine, str) and mine != url):
+            moved[p] = (mine, url)
+    if not blocks and not moved:
         print(f"{path} already lists this box's providers: unchanged")
         return 0
+    want = copy.deepcopy(doc)
+    want["provider"].update(copy.deepcopy(blocks))
     new_text = text
     for p, b in reversed(list(blocks.items())):    # each goes first, so the last one first
         new_text = set_member(new_text, ["provider"], p, json.dumps(b, indent=2))
-    bad = _added_ok(new_text, doc, blocks)
+    for p, (_, url) in moved.items():
+        want["provider"][p]["options"]["baseURL"] = url
+        new_text = set_member(new_text, ["provider", p, "options"], "baseURL", json.dumps(url))
+    try:
+        bad = "" if load(new_text) == want else "something else in the file changed"
+    except ValueError as e:
+        bad = f"file no longer parses: {e}"
     if bad:
-        print(f"{path}: refused, {bad}; copy the {', '.join(blocks)} provider by hand from {source}")
+        print(f"{path}: refused, {bad}; copy the {', '.join([*blocks, *moved])} provider by hand from {source}")
         return 1
-    want = copy.deepcopy(doc)
-    want["provider"].update(copy.deepcopy(blocks))
     saved, bad = commit(path, new_text, want)
     if bad:
         print(f"{path}: refused, {bad}; unchanged.")
         return 1
     try:
-        bad = _added_ok(read(path), doc, blocks)
-    except OSError as e:
+        bad = "" if _reread(path) == want else "it reads back differently"
+    except ValueError as e:
         bad = f"unreadable after write: {e}"
-    if not _landed(path, saved, bad, f"the {', '.join(blocks)} provider"):
+    if not _landed(path, saved, bad, f"the {', '.join([*blocks, *moved])} provider"):
         return 1
-    print(f"{', '.join(blocks)} provider added to {path}, for the lane installed since (backup {saved})")
+    if blocks:
+        print(f"{', '.join(blocks)} provider added to {path}, for the lane installed since (backup {saved})")
+    for p, (old, url) in moved.items():
+        print(f"{p} provider in {path} now reaches the proxy at {url} (was {old}) (backup {saved})")
     return 0
+
+
+def _buffer_mark(cfg):
+    return _pl.Path.home() / ".config" / "qwen38" / f".nano-buffer-{cfg.parent.name}-{cfg.suffix[1:]}"
+
+
+def _stored_buffer(cfg):
+    """The buffer Alzeo recorded writing in this file: None when none, False when its marker cannot be read."""
+    mark = _buffer_mark(cfg)
+    if not mark.is_file() or mark.is_symlink():
+        return None
+    try:
+        return int(mark.read_text(encoding="ascii"))
+    except (ValueError, OSError):
+        return False
+
+
+def personal_reserve(cfg, doc):
+    """A compaction choice of the user's in this document: automatic compaction off, a legacy `reserved` (Alzeo never
+    writes one: OpenCode 2 reads it as the buffer, config/normalize.ts), or a buffer other than the one Alzeo recorded."""
+    block = doc.get("compaction") if isinstance(doc, dict) else None
+    if not isinstance(block, dict):
+        return False
+    if block.get("auto") is False or "reserved" in block:
+        return True
+    if "buffer" not in block:
+        return False
+    stored = _stored_buffer(cfg)
+    return stored is None or stored is False or block["buffer"] != stored
+
+
+def reserve_elsewhere(cfg, doc):
+    """Whether a file read with this one holds a compaction choice of the user's: the other global files, or for the
+    generated file the global ones the Agent and the launcher load it over. OpenCode 2 applies each file's keys in turn
+    (config/plugin/observers.ts), so a buffer Alzeo put in one cancelled a personal one in the other, and `auto: false`
+    was respected only in its own file (review of the Nano lane, R11). A file that cannot be read counts as one."""
+    home = _pl.Path.home() / ".config" / "opencode"
+    if cfg.parent == home:
+        files = global_files(str(cfg), doc)
+        return not files or any(personal_reserve(p, d) for p, d in files if d is not doc)
+    for name in ("opencode.json", "opencode.jsonc"):
+        peer = home / name
+        if not os.path.lexists(peer):
+            continue
+        try:
+            other = _reread(str(peer)) if peer.is_file() else None
+        except ValueError:
+            other = None
+        if not isinstance(other, dict) or personal_reserve(peer, other):
+            return True
+    return False
 
 
 def nano_buffer(path, text, doc, *, remove=False):
     """Tie OpenCode 2's global buffer to the managed default on this box.
 
-    Only claim an absent key. A private marker records the number Alzeo put
-    there. Remove it on the next lane switch, or leave a user's edit alone.
-    No marker, credentials or unsupported keys go in the OpenCode document.
+    Only claim an absent key, and only when no file read with this one holds a compaction choice of the user's
+    (reserve_elsewhere). A private marker records the number Alzeo put there. Remove it on the next lane switch, or
+    leave a user's edit alone. No marker, credentials or unsupported keys go in the OpenCode document.
     """
     base = _pl.Path.home() / ".config"
     cfg = _pl.Path(os.path.abspath(path))
     if cfg.parent not in (base / "qwen38", base / "opencode") or cfg.name not in ("opencode.json", "opencode.jsonc"):
         return text, None
-    mark = base / "qwen38" / f".nano-buffer-{cfg.parent.name}-{cfg.suffix[1:]}"
+    mark = _buffer_mark(cfg)
     block = doc.get("compaction", {})
     if not isinstance(block, dict):
         return text, None
-    stored = None
-    if mark.is_file() and not mark.is_symlink():
-        try:
-            stored = int(mark.read_text(encoding="ascii"))
-        except (ValueError, OSError):
-            return text, None
+    stored = _stored_buffer(cfg)
+    if stored is False:
+        return text, None
     managed = stored is not None and block.get("buffer") == stored
     active = not remove and _major() == "2" and doc.get("model") == "mistral-5-nano/mistral-5-nano"
     desired = None
     if (active and nano_available(path, doc) and manages_selection(path, doc)
-            and (managed or "buffer" not in block) and block.get("auto") is not False):
+            and (managed or "buffer" not in block) and "reserved" not in block and block.get("auto") is not False
+            and not reserve_elsewhere(cfg, doc)):
         bounds = _dig(doc, "provider", "mistral-5-nano", "models", "mistral-5-nano", "limit")
         if isinstance(bounds, dict):
             spec = _ilu.spec_from_file_location("oc_nano", _pl.Path(__file__).with_name("oc-mistral-5-nano.py"))
@@ -1495,8 +1620,9 @@ def remove_provider(path: str, pid: str) -> int:
     if not isinstance(doc.get("provider"), dict) or pid not in doc["provider"]:
         print(f"no provider {pid!r} in {path}: unchanged")
         return 0
-    if pid == NANO and not nano_managed(doc["provider"][pid]):
-        print(f"Keeping the custom Nano provider in {path}.")
+    if not provider_ours(pid, doc["provider"][pid]):
+        # a block of the user's under that ID, Nano's or another's (provider_ours): theirs, with its default
+        print(f"Keeping the custom {pid} provider in {path}.")
         return 3
     cur = copy.deepcopy(doc)
     del cur["provider"][pid]
@@ -1635,15 +1761,29 @@ def shadow(path: str):
         doc = load(read(beside))
     except (OSError, ValueError):
         return None
-    ours = doc.get("provider") if isinstance(doc, dict) else None
-    if isinstance(ours, dict) and any(p in ours and (p != NANO or nano_managed(ours[p])) for p in OURS):
-        return beside
-    return None
+    return beside if holds_ours(doc) else None
 
 
 def main(argv: list[str]) -> int:
     if len(argv) == 3 and argv[2] == "--managed-jsonc":
         return 0 if shadow(argv[1]) else 3
+    if len(argv) == 3 and argv[2] == "--managed-file":
+        # 0 when the file lists a provider of this box by its shape (provider_ours), 3 when none, 1 unreadable: the
+        # installer's grep took a private homonym, or a name in a comment or another field, for this box's provider,
+        # and wrote the box's permissions into the file (review of the Nano lane, R14)
+        opened = _open(argv[1])
+        return 1 if opened is None else 0 if holds_ours(opened[1]) else 3
+    if len(argv) == 4 and argv[2] == "--names-default":
+        # 0 when the root "model", as the JSONC parser reads it, names this provider and the file lists it; 4 when it
+        # names it and the file does not, 3 when it does not name it, 1 unreadable. The uninstall's grep matched an
+        # agent's model and a commented line too, and pointed another lane's default elsewhere (R16)
+        opened = _open(argv[1])
+        if opened is None:
+            return 1
+        doc = opened[1]
+        named = isinstance(doc.get("model"), str) and doc["model"].partition("/")[0] == argv[3]
+        listed = isinstance(doc.get("provider"), dict) and argv[3] in doc["provider"]
+        return (0 if listed else 4) if named else 3
     mirrors = (len(argv) in (6, 7) or (len(argv) in (8, 9) and argv[-2] == "--input")
                or (len(argv) >= 3 and argv[2] in ("--compaction", "--add-providers", "--remove-compaction-v2")))
     beside = shadow(argv[1]) if mirrors else None

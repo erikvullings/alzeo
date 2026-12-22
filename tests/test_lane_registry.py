@@ -1126,8 +1126,9 @@ class InstallShSaysTheSame(unittest.TestCase):
                                          r'\s*default = "([a-z0-9-]+/[^"]+)"')
         p.table(f"{where} opencode's default on a box that boots a side lane", {LANE_OF_VAR.get(v, v): (pr, md) for v, pr, md in defaults},
                 {x: (LANES[x]["provider"], f"{LANES[x]['provider']}/{LANES[x]['served']}") for x in among(SIDE, TEXT)})
-        m, where = one(rel, sh, r"grep -qsE '\"\(([a-z0-9|-]+)\)\"' \"\$OC_USER_CFG\"")
-        p.same(f"{where} its grep of this repo's providers", m.group(1).split("|"), [LANES[x]["provider"] for x in TEXT])
+        # whether the user's config is this box's: oc-merge-limits.py --managed-file, by the shape of the providers of its
+        # OURS (test_opencode_and_pi), since a grep of their names took a private homonym for one (review of the Nano lane, R14)
+        one(rel, sh, r'python3 "\$REPO_DIR/clients/oc-merge-limits\.py" "\$OC_USER_CFG" --managed-file')
         p.check(self)
 
 
@@ -1311,6 +1312,9 @@ class TheOtherScriptsSayTheSame(unittest.TestCase):
         for rel in ("pi-gen.py", "oc-merge-limits.py"):
             got, where = py_at(rel, "OURS")
             p.same(f"{where} OURS", got, providers)
+        # the model each of them serves, the pair a selection of this box's names (oc-merge-limits.py, manages_selection)
+        got, where = py_at("oc-merge-limits.py", "OURS_MODEL")
+        p.table(f"{where} OURS_MODEL (provider: served)", got, {LANES[x]["provider"]: LANES[x]["served"] for x in TEXT})
         # each provider block of a text lane with an installer of its own (vLLM, llama.cpp, or SGLang for the Liquid AI
         # LFM2.5 24B-A2B lane), as its oc-<lane>.py prints it for install.sh and the switch
         got, scripts = {}, floor([s for s in sorted(glob("oc-*.py")) if "\ndef provider(" in s.read_text()], "oc-<lane>.py")

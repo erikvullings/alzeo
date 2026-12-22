@@ -1150,5 +1150,199 @@ if [ ! -e "$HOME/retried" ]; then touch "$HOME/retried"; exit 82; fi''')
         self.assertFalse((self.config / "nano-warmup.py").exists())
 
 
+class GlobalFilesOwnership(unittest.TestCase):
+    """The review of the Nano lane (R11 to R16, R34, R35): what the files OpenCode reads together say, and whose each key
+    is, before any of them is written. Each case is one the review described, on the real switch and editors. The box
+    is NanoBox's, its tests not run again here."""
+
+    box_setup, fake, invoke, render = NanoBox.setUp, NanoBox.fake, NanoBox.invoke, NanoBox.render
+
+    def setUp(self):
+        self.box_setup()
+        self.main = self.home / ".config/opencode/opencode.json"
+        self.main.parent.mkdir()
+        self.peer = self.main.with_suffix(".jsonc")
+        (self.config / "opencode.major").write_text("2\n")
+
+    def tool(self, *args, major="2", ok=(0,)):
+        r = subprocess.run(["python3", "-IB", "clients/oc-merge-limits.py", *map(str, args)], cwd=self.repo, text=True,
+                           env={**self.env, "OC_MAJOR": major}, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        self.assertIn(r.returncode, ok, r.stdout)
+        return r
+
+    def read(self, path):
+        return json.loads(re.sub(r"^\s*//.*$", "", path.read_text(), flags=re.M))
+
+    def test_a_personal_reserve_in_either_file_keeps_the_nano_buffer_out_of_both(self):
+        # R11: the buffer Alzeo put in the JSONC took over a reserve of the user's in the JSON, and auto: false counted in
+        # its own file only. Both orders, a count and a share, automatic compaction off, a legacy reserve (R35).
+        for owner in (self.main, self.peer):
+            for setting in ({"buffer": 7777}, {"buffer": "9%"}, {"auto": False}, {"reserved": 5000}):
+                with self.subTest(owner=owner.name, setting=setting):
+                    for p in (self.main, self.peer):
+                        doc = {"model": "qwen38/qwen3.8-27b", "provider": {"qwen38": {}}}
+                        if p == owner:
+                            doc["compaction"] = dict(setting)
+                        p.write_text(json.dumps(doc))
+                    self.invoke("switch-model.sh", NAME, "--select")
+                    for p in (self.main, self.peer):
+                        saved = self.read(p)
+                        self.assertEqual(saved["model"], f"{NAME}/{NAME}")
+                        block = saved.get("compaction", {})
+                        if p == owner:
+                            self.assertEqual({k: block.get(k) for k in setting}, setting)
+                        else:
+                            self.assertNotIn("buffer", block)
+                    self.assertFalse(list(self.config.glob(".nano-buffer-*")))
+
+    def test_an_older_managed_buffer_beside_is_no_personal_reserve(self):
+        # R11: the marker says the JSONC's buffer is Alzeo's own; it does not stop the JSON from getting the same one
+        for p in (self.main, self.peer):
+            p.write_text(json.dumps({"model": "qwen38/qwen3.8-27b", "provider": {"qwen38": {}}}))
+        self.invoke("switch-model.sh", NAME, "--select")
+        self.assertEqual({self.read(p)["compaction"]["buffer"] for p in (self.main, self.peer)}, {17192})
+        self.assertEqual(sorted(m.name for m in self.config.glob(".nano-buffer-*")),
+                         [".nano-buffer-opencode-json", ".nano-buffer-opencode-jsonc"])
+
+    def test_a_preferences_file_keeps_its_choice_and_its_compaction(self):
+        # R12: a JSONC with no provider names the model OpenCode keeps; the retention of Nano written beside it would
+        # compact that model. Each field on its own, and the uninstall of a lane such a file names.
+        for key in ("model", "small_model"):
+            with self.subTest(key=key):
+                for leftover in self.config.glob(".nano-buffer-*"):
+                    leftover.unlink()
+                base = {"model": "qwen38/qwen3.8-27b", "small_model": "qwen38/qwen3.8-27b", "provider": {"qwen38": {}},
+                        "compaction": {"keep": {"tokens": 33000}, "background": False}}
+                self.main.write_text(json.dumps(base))
+                self.peer.write_text("// mine\n" + json.dumps({key: "qwen38/qwen3.8-27b"}))
+                self.invoke("switch-model.sh", NAME, "--select")
+                saved = self.read(self.main)
+                self.assertEqual(saved[key], "qwen38/qwen3.8-27b", self.output)
+                self.assertIn(f"personal {key}", self.output)
+                if key == "model":
+                    self.assertEqual(saved["compaction"], base["compaction"])
+                else:
+                    self.assertEqual(saved["model"], f"{NAME}/{NAME}")
+                self.assertEqual(self.peer.read_text(), "// mine\n" + json.dumps({key: "qwen38/qwen3.8-27b"}))
+        self.peer.write_text(json.dumps({"model": f"{NAME}/{NAME}"}))
+        self.assertEqual(self.tool(self.peer, "--names-default", NAME, ok=(4,)).returncode, 4)
+
+    def test_the_way_back_to_opencode_1_keeps_the_keys_of_a_personal_default(self):
+        # R13: a JSONC with this box's provider and a model of the user's, alone and beside a JSON of this box's
+        personal = {"provider": {"qwen38": {}}, "model": "other/remote",
+                    "compaction": {"keep": {"tokens": 4242}, "background": False}}
+        for with_json in (False, True):
+            with self.subTest(with_json=with_json):
+                self.main.unlink(missing_ok=True)
+                if with_json:
+                    self.main.write_text(json.dumps({"provider": {"qwen38": {}}, "model": "qwen38/qwen3.8-27b"}))
+                self.peer.write_text("// mine\n" + json.dumps(personal))
+                r = self.tool(self.main, "--remove-compaction-v2", major="1")
+                self.assertEqual(self.read(self.peer), personal, r.stdout)
+                self.assertIn("kept", r.stdout)
+
+    def test_a_private_homonym_or_a_name_in_a_comment_is_no_provider_of_this_box(self):
+        # R14: the installer's grep took either for this box's, and wrote its permissions and retention in the file
+        cases = {
+            '{"provider": {"mistral-5-nano": {"options": {"baseURL": "https://example.invalid/v1"}}}}': 3,
+            '{\n  // "qwen38": the box, one day\n  "provider": {"mine": {}}, "agent": {"a": {"model": "qwen38/x"}}\n}': 3,
+            '{"provider": {"qwen38": {}}}': 0,
+            '{"provider": ': 1,
+        }
+        for body, rc in cases.items():
+            with self.subTest(body=body[:40]):
+                self.main.write_text(body)
+                self.tool(self.main, "--managed-file", ok=(rc,))
+        # nor does --compaction write the box's retention into a file with no provider of its and no default
+        self.main.write_text(json.dumps({"provider": {"mine": {}}}))
+        self.tool(self.main, "--compaction", "12000")
+        self.assertNotIn("compaction", self.read(self.main))
+
+    def test_the_proxy_address_follows_the_port_and_leaves_a_homonym_alone(self):
+        # R15: a provider already there was never written again, so a new proxy port never reached plain opencode
+        def source(port):
+            src = self.root / f"source-{port}.json"
+            block = {"npm": "@ai-sdk/openai-compatible", "options": {"baseURL": f"http://127.0.0.1:{port}/v1",
+                                                                     "apiKey": "{file:" + str(self.key) + "}"},
+                     "models": {"qwen3.8-27b": {}}}
+            src.write_text(json.dumps({"provider": {"qwen38": block}}))
+            return src
+        mine = {"options": {"baseURL": "https://elsewhere.invalid/v1"}, "models": {"qwen3.8-flash-next": {}}}
+        for p in (self.main, self.peer):
+            p.write_text(json.dumps({"provider": {"qwen38": json.loads(source(30001).read_text())["provider"]["qwen38"],
+                                                  "flashnext": mine}}))
+        for port in (30101, 30201):
+            self.tool(self.main, "--add-providers", source(port))
+            for p in (self.main, self.peer):
+                saved = self.read(p)
+                self.assertEqual(saved["provider"]["qwen38"]["options"]["baseURL"], f"http://127.0.0.1:{port}/v1")
+                self.assertEqual(saved["provider"]["flashnext"], mine)
+
+    def test_the_uninstall_reads_the_root_default_and_a_removal_that_happened(self):
+        # R16: a grep of "model" matched an agent's model and a commented line, and a removal of nothing passed for one
+        doc = ('{\n  // "model": "mistral-5-nano/mistral-5-nano",\n  "model": "qwen38/qwen3.8-27b",\n'
+               '  "agent": {"a": {"model": "mistral-5-nano/mistral-5-nano"}},\n  "provider": {"qwen38": {}}\n}\n')
+        self.peer.write_text(doc)
+        self.tool(self.peer, "--names-default", NAME, ok=(3,))
+        cmd = """
+            set -eu
+            HERE="$PWD"
+            VLANE=mistral-5-nano
+            CONFIG_DIR="$HOME/.config/qwen38"
+            text_lane_back(){ echo qwen38-flash.service; }
+            . "$HERE/lanes/vllm-lane.sh"
+            vlane_uninstall_clients
+        """
+        subprocess.run(["bash", "-c", cmd], cwd=self.repo, env=self.env, stdout=subprocess.PIPE, check=True)
+        self.assertEqual(self.peer.read_text(), doc)
+        self.peer.write_text(json.dumps({"model": f"{NAME}/{NAME}", "provider": {"qwen38": {}, NAME: {}}}))
+        self.tool(self.peer, "--names-default", NAME, ok=(0,))
+
+    def test_a_model_of_the_users_under_a_known_id_is_never_moved(self):
+        # R34: a qwen38 of the user's served elsewhere, then a model of the user's in this box's qwen38; each field alone
+        remote = {"options": {"baseURL": "https://elsewhere.invalid/v1"}, "models": {"personal": {}}}
+        local = {"options": {"baseURL": "http://127.0.0.1:30001/v1", "apiKey": "{file:" + str(self.key) + "}"},
+                 "models": {"qwen3.8-27b": {}, "personal": {}}}
+        for block in (remote, local):
+            for key in ("model", "small_model"):
+                with self.subTest(remote=block is remote, key=key):
+                    doc = {key: "qwen38/personal", "provider": {"qwen38": block},
+                           "compaction": {"keep": {"tokens": 21000}, "background": False}}
+                    self.main.write_text(json.dumps(doc))
+                    self.invoke("switch-model.sh", NAME, "--select")
+                    saved = self.read(self.main)
+                    self.assertEqual(saved[key], "qwen38/personal")
+                    self.assertEqual(saved["provider"]["qwen38"], block)
+                    if block is remote:
+                        self.assertEqual(saved, doc)
+                    if key == "model":
+                        self.assertEqual(saved["compaction"], doc["compaction"])
+
+    def test_a_personal_v1_reserve_survives_opencode_2_and_the_way_back(self):
+        # R35: the move to OpenCode 2 took `reserved` out; a selection before it took it for a free buffer. Both orders,
+        # with a `buffer` beside it, and with automatic compaction off.
+        for first in ("migrate", "select"):
+            for extra in ({}, {"buffer": "7%"}, {"auto": False}):
+                with self.subTest(first=first, extra=extra):
+                    for leftover in self.config.glob(".nano-buffer-*"):
+                        leftover.unlink()
+                    block = {"reserved": 6000, "preserve_recent_tokens": 9000, "prune": False, **extra}
+                    self.main.write_text(json.dumps({"model": "qwen38/qwen3.8-27b", "provider": {"qwen38": {}},
+                                                     "compaction": block}))
+                    steps = [lambda: self.tool(self.main, "--compaction", "50000"),
+                             lambda: self.invoke("switch-model.sh", NAME, "--select")]
+                    for step in steps if first == "migrate" else steps[::-1]:
+                        step()
+                    got = self.read(self.main)["compaction"]
+                    self.assertEqual(got["reserved"], 6000)
+                    self.assertEqual({k: got.get(k) for k in extra}, extra)
+                    self.assertNotIn("preserve_recent_tokens", got)
+                    if "buffer" not in extra:
+                        self.assertNotIn("buffer", got)
+                    self.assertFalse(list(self.config.glob(".nano-buffer-*")))
+                    self.tool(self.main, "--remove-compaction-v2", major="1")
+                    self.assertEqual(self.read(self.main)["compaction"]["reserved"], 6000)
+
+
 if __name__ == "__main__":
     unittest.main()
