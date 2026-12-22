@@ -103,3 +103,7 @@ class TestNanoService(unittest.TestCase):
                 (Path(work) / name).write_bytes(b"malformed")
                 with self.assertRaisesRegex(ValueError, "fingerprint"):
                     CHECK["read"](Path(work), name)
+
+
+if __name__ == "__main__":
+    unittest.main()

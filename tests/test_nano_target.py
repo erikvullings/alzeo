@@ -1,7 +1,6 @@
 """Audit the immutable first study and two-panel replication without GPU or network."""
 
 import hashlib
-import importlib.util
 import json
 import runpy
 import tempfile
@@ -67,7 +66,6 @@ class TestTarget(unittest.TestCase):
             with self.subTest(change=change), self.assertRaises(ValueError):
                 self.read(obj)
 
-    @unittest.skipUnless(importlib.util.find_spec("numpy"), "NumPy required for bootstrap")
     def test_preserve_failure_and_weight_panels_by_excerpt_count(self):
         first = {"original": panel("original", kl=0.001)["target"]}
         later = self.read(replication())

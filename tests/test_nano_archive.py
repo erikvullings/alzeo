@@ -99,3 +99,7 @@ class TestNanoArchive(unittest.TestCase):
                 self.assertEqual([p.name for p in out.iterdir()], ["archive.bin"])
                 with self.assertRaises(FileExistsError):
                     CTX["write"]({"archive.bin": b"x"}, out)
+
+
+if __name__ == "__main__":
+    unittest.main()

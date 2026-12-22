@@ -1505,6 +1505,8 @@ jobs:
           # a folder of its own on PYTHONPATH, which tests/run_suite.py hands each file on: this step moves HOME into
           # the witness below, where a user install is not seen.
           pip install --target "$RUNNER_TEMP/pillow" 'pillow==13.0.0'
+          pip install --target "$RUNNER_TEMP/numpy" 'numpy==2.5.5'
+          [ -z "${RUNNER_TEMP:-}" ] || export PYTHONPATH="$RUNNER_TEMP/numpy${PYTHONPATH:+:$PYTHONPATH}"
           [ -z "${RUNNER_TEMP:-}" ] || export PYTHONPATH="$RUNNER_TEMP/pillow${PYTHONPATH:+:$PYTHONPATH}"
           # This repo's tests are run on the box that serves production, so
           # "offline" has to be a checked property and not an intention. The
@@ -1592,6 +1594,7 @@ jobs:
           # so each of those has to be named by a step of its own.
           pip install 'jinja2==3.1.6'     # tests/test_lean_level.py renders with it
           pip install 'pillow==13.0.0'    # tests/test_ocr_server.py draws a TIFF with it (the OCR image's Pillow)
+          pip install 'numpy==2.5.5'     # Recompute Nano's bootstrap in the target test
           # tests/test_proxy_systemone.py's round trip through TypeSafe's own SDK. A failed
           # install is refused below on the runner, where the SDK is not optional.
           pip install 'typesafe-sdk==0.7.0' 2>/dev/null || echo "typesafe-sdk unavailable: the SDK round trip will skip"

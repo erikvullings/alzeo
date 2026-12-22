@@ -597,7 +597,7 @@ class WhatSystemdSaysOfALaneAtRest(unittest.TestCase):
     def stopped(self, *states, result="success", restart="always", at="127608705904"):
         with tempfile.TemporaryDirectory() as t:
             fake = pathlib.Path(t) / "systemctl"
-            fake.write_text(f"""#!/bin/bash
+            fake.write_text(rf"""#!/bin/bash
 case "$*" in
   *ActiveState*) set -- {' '.join(states)}; n=$(cat {t}/n 2>/dev/null || echo 0); echo $((n + 1)) > {t}/n
                  [ "$n" -lt $# ] && shift "$n" || shift $(($# - 1)); echo "$1" ;;

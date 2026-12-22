@@ -71,3 +71,7 @@ class TestInstructionStudy(unittest.TestCase):
         del passed["b"]
         with self.assertRaises(ValueError):
             CHECK["passes"](passed, 0)
+
+
+if __name__ == "__main__":
+    unittest.main()
