@@ -36,10 +36,11 @@ version its engine reports for the lane that serves).
 
 Speech (Qwen3-ASR, Kokoro) is installed with the rest, stopped, and runs on the CPU, see
 [docs/speech-lane.md](../speech-lane.md). The Nemotron Transcribe lane's page, its port and its
-measures: [docs/transcribe-lane.md](../transcribe-lane.md). The embeddings lanes', on the CPU beside
-every lane: [docs/embed-lane.md](../embed-lane.md) and [docs/clipstral-lane.md](../clipstral-lane.md). The OvisOCR3 lane's,
-on the GPU beside every lane with a share of its own: [docs/ocr-lane.md](../ocr-lane.md). The lanes share one pool of unified memory and take turns
-in it, and the [cockpit](../cockpit.md) loads one with a button.
+measures: [docs/transcribe-lane.md](../transcribe-lane.md). [Text embeddings](../embed-lane.md) and [Clipstral](../clipstral-lane.md)
+run on the CPU. The CPU and GPU share memory, so the active model determines which services fit.
+[OvisOCR3](../ocr-lane.md) uses the GPU. It runs separately from
+[Mistral 5 Nano](../mistral-5-nano-lane.md#load-it) at every context size.
+The [cockpit](../cockpit.md) shows the required stops before you confirm a load.
 
 The license of every model on this page, read at the source at the pinned revision, and what a
 business should check before it serves one: [docs/licenses.md](../licenses.md).

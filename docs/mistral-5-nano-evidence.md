@@ -572,6 +572,28 @@ the size of an array of token IDs from its JSON bytes and rejected a valid
 prompt. After changing it to count the IDs, we repeated both settings with
 the same window, memory target and engine.
 
+### Prompt counts with images and tools
+
+On 22 December 2026 we checked 24 requests through an isolated local proxy
+on the same GX10, using 128K Compact and the release engine. We used one
+tool definition with both Chat Completions and Messages at low, high and
+max reasoning. For each combination we sent the same short instruction
+alone and with three separate PNGs. The proxy guard, tokenizer endpoint
+and actual input usage agreed in all 24 cases. Each count includes the
+instruction and tool definition.
+
+| Input | Prompt tokens |
+| --- | ---: |
+| Text only | 81 |
+| 280 × 196 | 158 |
+| 1,600 × 900 | 1,817 |
+| 108 × 2,000 | 301 |
+
+The proxy estimates image size from headers. This check covers these PNGs
+and this message format. With an explicit 5,000-token proxy ceiling, two
+JSON encodings of the same flat token array both passed at 5,000 IDs and
+returned HTTP 400 at 5,001.
+
 ## Testing the shared cache
 
 ### Can 32 separate histories stay in cache?

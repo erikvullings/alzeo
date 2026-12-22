@@ -23,7 +23,8 @@ transient allocations in it, and a pool pushed to zero freezes the box until a p
 ## What the box serves
 
 Alzeo runs on a single DGX Spark. On a 128 GB box the cockpit lists 23 lanes. Twenty take turns on
-the GPU. The two embedding lanes and [OvisOCR3](ocr-lane.md) can run alongside the active model.
+the GPU. The two embedding services and [OvisOCR3](ocr-lane.md) can run beside compatible lanes.
+[Mistral 5 Nano](mistral-5-nano-lane.md#load-it) always takes turns with OCR, even at 128K.
 The installer normally prepares and checks the selected model first. Choosing **Load** in the cockpit
 prepares other lanes on demand. Use `--all-weights` to prepare and test the full set during installation.
 
@@ -54,7 +55,7 @@ a mixture of experts with vision and a 1M-token window (42 tok/s alone, 90 in al
 (87.7 tok/s alone and 3,912 in all at 128 requests, measured before its memory share was set), Thinking
 Machines' **Inkling 2 Mini** (a looped mixture of experts, its KV cache holding its whole 1M-token window, images in), Qwen's
 **Qwen4 35B-A3B** (a mixture of experts with 3B active and a DFlash2 draft, its KV cache holding its whole 1M-token window, text, images and video in),
-ATH-MaaS's **OvisOCR3**, which reads PDFs, scans and photos beside the lane that serves, **speech** on
+ATH-MaaS's **OvisOCR3**, which reads PDFs, scans and photos on the GPU, **speech** on
 the CPU (Qwen3-ASR hears 30 languages, Kokoro speaks seven), and a **System One** endpoint that answers with calibrated
 probabilities instead of text.
 
