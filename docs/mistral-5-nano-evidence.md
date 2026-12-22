@@ -505,6 +505,91 @@ additional file in the download directory. Use the option `--warmup`.
 
 `nano-warmup.json` SHA-256 `eddd642d8b3eccc338fe5449f2ce6614d052dbb2765c1a41b88d0744b6f6b601`
 
+## Testing the shared cache
+
+### Can 32 separate histories stay in cache?
+
+This Alzeo stress test gives each of 32 conversations a separate cache
+namespace and a different first page. Most of the text comes from the same
+archive. We fill the cache in eight groups of four requests. Then we release
+all 32 together with a 512-token answer cap. We repeat with 128 forced output
+tokens if at least 30 were hot and none were preempted on replay.
+
+| Target | Nominal | Filled | Reused | Hot | Hot again | Peak | Preemptions | Sample errors | Available GiB |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 82% | 4,930,363 | 4,011,648 | 4,009,984 | 32 | 32 | 32 | 0 | 0 | 12.66 |
+
+Nominal is the engine's reported pool. Filled counts the actual input
+tokens. Reused is the sum of cache hits on the first replay. Hot counts
+prompts with at most 64 uncached tokens. Hot again repeats that count on
+the forced wave. Peak counts requests running at once during that wave.
+Available is the lowest sampled host memory available during the probe.
+The same [two scoring rules](#long-context-and-prefix-sharing) apply as in the shared archive.
+
+- At 82%, each prompt had 125,364 tokens. Median time to the first token was 1.944 s on replay. 0 of 32 answers matched the original raw last-line check. 32 of 32 matched the entire visible answer (0 unknown). 32 ended with their assigned code and 0 included another branch’s code in the last 800 characters.
+
+These are observations at a fixed prompt length. They do not establish a
+guaranteed capacity for arbitrary mixtures of images, tools and text.
+
+For each budget, rebuild the requests with the archive generator above.
+The number of pages per history was 89 at 82%. Use a fresh cache namespace
+by starting each test with a newly launched server.
+
+```bash
+python3 -I bench/prepare-nano-context.py /path/to/tekken.json nano-separate --separate-pages 89
+```
+
+Send the JSON files in `nano-separate/requests/` to `POST /v1/completions`.
+Send each group of four numbered `fill` requests together, starting with
+00 through 03, and wait between groups. The `replay` wave starts all 32 at
+once, as does the conditional `hold` wave. Within a history, only the output
+limit and forced stopping policy change.
+
+`nano-residency.json` SHA-256 `353bc46b5c50d9fd33e1a0888e549b4ce67bc2c20a6a009ac0c0aca4b6924c07`.
+
+### What the separate histories test measures
+
+Loading the 32 histories took 1,505.932 seconds. Once they were in memory,
+Nano reused 99.96% of the input on replay. The 1.944 s median measures the
+first streamed token, which can be a reasoning token. In all 32 cases the
+closing `[/THINK]` tag touched the first digit. That explains why the raw
+line check and the exact visible answer check differ.
+
+Forcing 128 output tokens per request on the next pass produced 4,096 tokens
+in 17.6294 seconds, or **232.34 tok/s in total**. The clock starts when the
+clients release all requests together and ends with the last reply. This
+Alzeo capacity test has no matched stock run. For a paired comparison on
+shorter inputs, see [exactly 32 requests at a time](#exactly-32-requests-at-a-time).
+
+The 82% run reached 85.7 °C on the hottest sensor and 12.66 GiB of available
+memory at its lowest point. Testing a higher target required staying below
+84 °C with at least 14 GiB available. We kept Maximum at 82%.
+
+### Using CPU services while Nano reads a long prompt
+
+We tried text embeddings and speech together with Nano at **1M, Maximum**.
+We required the full window and at least 95% of the cache capacity reported
+without them. This run **met** that threshold. Both sessions accepted
+1,048,560 input tokens and generated 16. With both CPU services, Nano reused
+1,048,512 input tokens on repeat. Both sessions refused one extra token
+and then served another request.
+
+| Running on the GX10 | Engine cache capacity (tokens) | Share of solo capacity | Lowest sampled MemAvailable |
+| --- | ---: | ---: | ---: |
+| Nano | 4,779,587 | 100% | 14,043 MiB |
+| Nano, text embeddings and speech | 4,771,363 | 99.83% | 13,749 MiB |
+
+While Nano was processing the prompt, the embedding service returned vectors of
+1,024 numbers. Speech synthesized a sentence and transcribed 5 out of 5 target
+words. We found no OOM event or swap use in the sampled service counters.
+This single test checks capacity. It cannot establish the impact on latency.
+
+In separate CPU runs the largest sampled drops in system memory available were
+865 MiB for text embeddings, 1,993 MiB for speech and
+5,783 MiB for Clipstral. These are whole-system observations.
+Clipstral did not meet our preflight memory margin for this test.
+We ran no concurrent test with Clipstral. OCR runs separately.
+
 ## What the binary preserves
 
 We tested [this GB10 package](../images/nano-gb10/Dockerfile) on 21 December 2026.

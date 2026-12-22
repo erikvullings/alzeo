@@ -3315,6 +3315,29 @@ class TheNewLaneOpensBothViews(unittest.TestCase):
         self.assertIn("shared memory", r["speech"])
         self.assertEqual((r["none"], r["idle"], r["quiet"]), ("", "", ""))
 
+    def test_nano_load_distinguishes_image_embeddings_from_the_tested_cpu_pair(self):
+        r = run(self, r"""
+        const nano = MISTRAL_5_NANO_UNIT, clip = CLIPSTRAL_UNIT;
+        const start = unit => ({name:'unit',params:{unit,verb:'start'}});
+        const warn = (unit, name) => roomWarns(unit, name, [start(unit)]).join(' ');
+        feed({config: CONFIG, units: UNITS, lifecycle: life({[clip]:eng('ready')})});
+        const active = warn(nano, 'mistral-5-nano');
+        const stopping = roomWarns(nano, 'mistral-5-nano', [
+            {name:'unit',params:{unit:clip,verb:'stop'}}, start(nano)]).join(' ');
+        feed({lifecycle: life({[nano]:eng('ready',{target:'mistral-5-nano'})})});
+        const reverse = warn(clip, 'clipstral');
+        const departing = roomWarns(clip, 'clipstral', [
+            {name:'unit',params:{unit:nano,verb:'stop'}}, start(clip)]).join(' ');
+        const text = warn(EMBED_UNIT, 'embed');
+        report({active,stopping,reverse,departing,text});
+        """)
+        for key in ("active", "reverse"):
+            self.assertIn("Clipstral", r[key])
+            self.assertIn("1M test", r[key])
+        self.assertNotIn("1M test", r["departing"])
+        self.assertNotIn("1M test", r["text"])
+        self.assertNotIn("1M test", r["stopping"])
+
     def test_nano_load_respects_opencode_opt_out(self):
         r = run(self, r"""
         const unit = MISTRAL_5_NANO_UNIT, target = 'mistral-5-nano';

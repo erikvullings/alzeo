@@ -18,6 +18,12 @@ during a test. OCR needs 16 GiB to start. The cockpit shows which lane it will s
 before you confirm. Let any active requests finish first. For a terminal start,
 stop OCR with `sudo systemctl stop qwen38-ocr` if it is running.
 
+[Text embeddings](embed-lane.md) and [speech](speech-lane.md) can stay on the
+CPU. On the [1M Maximum test](mistral-5-nano-evidence.md#using-cpu-services-while-nano-reads-a-long-prompt)
+Nano kept 99.83% of its solo cache capacity with both services active.
+[Clipstral](clipstral-lane.md) needed more memory than our test allowed.
+Stop Clipstral first to leave room for long conversations.
+
 Allow 99 GB of free space for the first build, including 32 GiB on Docker's disk. The runtime
 and checkpoint take about 80 GB before caches. When the disks differ, check each one.
 The installer uses the Hugging Face cache. Set `MISTRAL_5_NANO_HF_CACHE` to an absolute directory

@@ -1634,7 +1634,9 @@ function tightLane(beside){
   const s = servingEngine(), b = bootUnit();
   return s && leavesLittle(s[0], beside) ? s[0] : b && b !== UFLASH && leavesLittle(b, beside) ? b : null;
 }
+const NANO_CLIPSTRAL_NOTE = 'Nano’s 1M test covered text embeddings and speech. For long requests, run Multimodal Embed (Clipstral) separately.';
 function roomWarns(unit, target, steps){
+  const stopping = u => steps.some(s => s.name === 'unit' && s.params.unit === u && s.params.verb === 'stop');
   const does = verbs => steps.some(s => s.name === 'unit' && s.params.unit === unit && verbs.includes(s.params.verb));
   if (BESIDE_UNITS.has(unit)){
     // the OvisOCR3 lane's Load that stops the lane that serves first: its step says why, and the start then has its room
@@ -1643,6 +1645,8 @@ function roomWarns(unit, target, steps){
     const sv = servingEngine(), alone = [sv && sv[0], bootUnit()].find(u => u && ALONE.has(u));
     if (starts && alone && unit !== OCR_UNIT)
       return [`${LANE_NAME[alone]} takes the box alone, ${ALONE.get(alone)}: this lane does not start beside it, nor while it is the boot lane. Load another lane first.`];
+    if ((starts || again) && unit === CLIPSTRAL_UNIT && sv?.[0] === MISTRAL_5_NANO_UNIT && !stopping(MISTRAL_5_NANO_UNIT))
+      out.push(NANO_CLIPSTRAL_NOTE);
     const tight = starts ? tightLane(unit) : null, little = tight ? leavesLittle(tight, unit) : 0, holds = BESIDE_HOLDS_GIB[unit];
     if (tight && unit === CLIPSTRAL_UNIT) out.push(`${LANE_NAME[tight]} leaves the box as little as ${little} GiB, and this lane holds ${holds}: its start would be refused. Load another lane first.`);
     // the boot lane, stopped, that leaves the box too little (the one that serves would have stopped first, above): the two
@@ -1656,7 +1660,6 @@ function roomWarns(unit, target, steps){
     return out;
   }
   if (!does(['start', 'restart'])) return [];
-  const stopping = u => steps.some(s => s.name === 'unit' && s.params.unit === u && s.params.verb === 'stop');
   const up = [...BESIDE_UNITS].filter(u => besideUp(u) && !stopping(u));
   if (unit === MISTRAL_5_NANO_UNIT){
     // Speech has its own collector. The OCR conflict has a separate Stop step.
@@ -1664,7 +1667,9 @@ function roomWarns(unit, target, steps){
     const cpu = up.map(u => LANE_NAME[u]);
     if (speechRunning() && !stopping(SPEECH_UNIT)) cpu.push('Speech');
     if (!cpu.length) return [];
-    return [`${cpu.join(' and ')} ${cpu.length > 1 ? 'stay' : 'stays'} active. To free more shared memory for Nano, stop ${cpu.length > 1 ? 'them' : 'it'} before loading.`];
+    const tip = up.includes(CLIPSTRAL_UNIT) ? NANO_CLIPSTRAL_NOTE
+      : `To free more shared memory for Nano, stop ${cpu.length > 1 ? 'them' : 'it'} before loading.`;
+    return [`${cpu.join(' and ')} ${cpu.length > 1 ? 'stay' : 'stays'} active. ${tip}`];
   }
   if (!up.length) return [];
   const many = up.length > 1, little = LEAVES_LITTLE_GIB(unit, target);
