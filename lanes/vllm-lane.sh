@@ -68,6 +68,12 @@ vlane_uninstall_unit(){
 # were, opencode offered and defaulted to a model nothing served, and its small-model calls sent
 # Kolibri's level "none" to the Qwen template, which refused it (found in review, 2026-10-14).
 vlane_uninstall_clients(){
+  # Removing a single lane keeps the API key. A user who opted out may
+  # manage a provider with the same name in their own OpenCode files.
+  if [ -f "$CONFIG_DIR/opencode.off" ]; then
+    echo "OpenCode integration is off. Check any personal $VLANE provider if it used this lane."
+    return 0
+  fi
   local oc_lane oc_json was_default oc_sum_before oc_def_ctx oc_def_keep back
   # Restore each file's own default before considering its sibling.
   local -x OC_ONE_FILE=1

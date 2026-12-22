@@ -317,6 +317,43 @@ esac''')
         self.assertEqual(json.loads(config.read_text())["compaction"], {"auto": False})
         self.assertFalse(list(self.config.glob(".nano-buffer-*")))
 
+    def test_opencode_off_protects_personal_files_on_switch_and_lane_removal(self):
+        (self.config / "opencode.off").touch()
+        user = self.home / ".config/opencode"
+        user.mkdir()
+        (self.config / "pi").mkdir()
+        personal = {"model": NAME + "/own-model", "small_model": NAME + "/own-model",
+                    "provider": {NAME: {"name": "Personal", "models": {"own-model": {}}}}}
+        (user / "opencode.json").write_text(json.dumps(personal))
+        (user / "opencode.jsonc").write_text("// Personal\n" + json.dumps(personal))
+        (self.config / "opencode.json").write_text(json.dumps(personal))
+        marker = self.config / ".nano-buffer-opencode-json"
+        marker.write_text("8192\n")
+
+        def files():
+            return {p: p.read_bytes() for root in (self.config, user) for p in root.rglob("*") if p.is_file()}
+
+        before = files()
+        for option in ("--clients", "--select"):
+            with self.subTest(option=option):
+                log = self.invoke("switch-model.sh", NAME, option)
+                self.assertNotIn("opencode-web", log)
+                self.assertEqual(files(), before)
+        self.log.write_text("")
+        cmd = """
+            set -eu
+            HERE="$PWD"
+            VLANE=mistral-5-nano
+            CONFIG_DIR="$HOME/.config/qwen38"
+            text_lane_back(){ echo qwen38-vllm.service; }
+            . "$HERE/lanes/vllm-lane.sh"
+            vlane_uninstall_clients
+        """
+        subprocess.run(["bash", "-c", cmd], cwd=self.repo, env=self.env, stdout=subprocess.PIPE,
+                       stderr=subprocess.PIPE, check=True)
+        self.assertEqual(files(), before)
+        self.assertNotIn("opencode-web", self.log.read_text())
+
     def test_removing_nano_restores_the_default_in_the_only_jsonc(self):
         target = self.home / ".config/opencode/opencode.jsonc"
         target.parent.mkdir()
