@@ -6116,7 +6116,7 @@ except Exception as e:
       fi
     fi
     if [ "$WANT_MISTRAL_5_NANO" -eq 1 ]; then
-      step "Mistral 5 Nano with Alzeo GB10 Engine (text and images, up to 32 requests sharing the cache, up to 1,048,576 tokens in one request)"
+      step "Mistral 5 Nano lane (with Alzeo GB10 Engine, text and images, up to 32 requests sharing the cache, up to 1,048,576 tokens in one request)"
       MISTRAL_5_NANO_MODE="$(side_mode mistral-5-nano "$WITH_MISTRAL_5_NANO")"
       if side_install mistral-5-nano "$MISTRAL_5_NANO_MODE" "$WITH_MISTRAL_5_NANO"; then MISTRAL_5_NANO_STATE=installed; { [ "$MISTRAL_5_NANO_MODE" = --units-only ] || side_waited mistral-5-nano; } && MISTRAL_5_NANO_STATE=units; else
         MISTRAL_5_NANO_STATE=failed

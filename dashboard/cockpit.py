@@ -3316,9 +3316,7 @@ def _oc_limits(cfg, limits):
         return value
 
     for prov, pv in mapping(cfg.get("provider", {})).items():
-        if prov not in ("qwen38", "flashnext", "kolibri", "nemotron", "nemotron-super", "flash-local", "ornith-122b",
-                        "flash-unsloth", "lfm25", "lfm3", "inkling", "qwen4-35b", "qwen4-35b-fp8", "cyber-frost-35b",
-                        "deepseek-v41", "mistral-5-nano"):
+        if prov not in lc.LANE_PROVIDER.values():
             continue
         for mid, mv in mapping(mapping(pv).get("models", {})).items():
             lim = mapping(mapping(mv).get("limit", {}))

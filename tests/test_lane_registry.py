@@ -1475,9 +1475,14 @@ class TheCockpitSaysTheSame(unittest.TestCase):
                                                              f"the registry says 'the {LANES[lane]['title']} lane'")
         # its opencode panel: this repo's providers, and the provider of each name an engine serves under
         fn = py_function(rel, "collect_opencode")
-        provs = py_find(fn, ast.Compare, f"{rel}: collect_opencode()'s `prov not in (...)`",
+        py_find(fn, ast.Call, f"{rel}: collect_opencode() reads the managed provider limits",
+                lambda n: isinstance(n.func, ast.Name) and n.func.id == "_oc_limits")
+        # _oc_limits reads the same provider table as the lifecycle panel.
+        # Check that table against the registry below, and exercise the filter
+        # on every provider in dashboard/tests/test_cockpit_opencode_config.py.
+        provs = py_find(py_function(rel, "_oc_limits"), ast.Compare, f"{rel}: _oc_limits() provider filter",
                         lambda n: isinstance(n.ops[0], ast.NotIn) and isinstance(n.left, ast.Name) and n.left.id == "prov")
-        p.same(f"{rel}:{provs.lineno} collect_opencode()'s providers", py_value(provs.comparators[0], rel), [LANES[x]["provider"] for x in TEXT])
+        self.assertEqual(ast.unparse(provs.comparators[0]), "lc.LANE_PROVIDER.values()")
         served = py_find(fn, ast.Call, f"{rel}: collect_opencode()'s {{served: provider}}.get(served)",
                          lambda n: isinstance(n.func, ast.Attribute) and n.func.attr == "get" and isinstance(n.func.value, ast.Dict))
         p.table(f"{rel}:{served.lineno} collect_opencode() (served: provider)", py_value(served.func.value, rel),

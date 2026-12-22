@@ -103,6 +103,16 @@ class TheConfigAsOpencodeReadsIt(unittest.TestCase):
         self.assertEqual(real["default"], "other/m")
         self.assertEqual(real["limits"][key], {"context": 559000, "input": 170000, "output": 64000})
 
+    def test_limits_cover_every_managed_provider_and_skip_personal_ones(self):
+        providers = set(self.cp.lc.LANE_PROVIDER.values())
+        self.assertIn("mistral-5-nano", providers)
+        data = {p: {"models": {"m": {"limit": {"context": 131072}}}} for p in providers}
+        data["personal"] = {"models": {"m": {"limit": {"context": 4096}}}}
+        data["other"] = {"models": []}
+        real = self.collect(json.dumps({"provider": data}))
+        self.assertNotIn("error", real)
+        self.assertEqual(real["limits"], {p + "/m": {"context": 131072, "output": None} for p in providers})
+
     def test_invalid_provider_does_not_hide_the_client_state(self):
         for block in (1, ["no"], {"qwen38": {"models": []}}, {"qwen38": {"models": {"m": {"limit": 1}}}},
                       {"qwen38": {"models": {"m": {"limit": {"context": "wrong"}}}}}):
