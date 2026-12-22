@@ -124,10 +124,14 @@ class TheLoadSheetSaysItsDownload(unittest.TestCase):
         plan = """{target:'mistral-5-nano', state:'incomplete', need_bytes:2e9,
                     mount:'/mnt/ssd', free:1e9, docker_free:80e9, shared_disk:false}"""
         r = self.nano_sheet(plan)
-        self.assertIn("2.0 GB of weights", r["warns"])
+        # the missing files and the Hub's download reserve, 5 % of them up to 1 GB, as install-mistral-5-nano.sh
+        # (nano_disk_room) counts them before it fetches
+        self.assertIn("Nano needs 2.1 GB for weights and the download reserve", r["warns"])
         self.assertIn("2.0 GB", r["step"])
         self.assertIn("Keeps the current startup settings", r["step"])
-        self.assertNotIn("2.0 GB of weights", self.nano_sheet(plan.replace("free:1e9", "free:3e9"))["warns"])
+        self.assertNotIn("Nano needs", self.nano_sheet(plan.replace("free:1e9", "free:3e9"))["warns"])
+        # room for the files alone is not room for the download: the reserve counts
+        self.assertIn("Nano needs 2.1 GB", self.nano_sheet(plan.replace("free:1e9", "free:2.05e9"))["warns"])
 
     def test_nano_bad_index_is_not_reported_as_a_missing_download(self):
         plan = "{target:'mistral-5-nano', state:'incomplete', need_bytes:0, mount:'/', free:10e9}"

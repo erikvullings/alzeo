@@ -93,7 +93,11 @@ HF_UNITS = {("qwen38-flash.service" if t.name == "qwen38-flash-launch.sh.templat
 DS4 = {t.name[:-len(".template")] for t in glob("qwen38-*.template") if re.search(r"/ds4-server\b", t.read_text())}
 HF_SNAPSHOT_UNITS = {t.name.removesuffix(".template") for t in glob("qwen38-*.template")
                      if "source=__HF_CACHE__/hub/" in t.read_text() and "target=/checkpoint,readonly" in t.read_text()}
-CONTAINED = HF_UNITS | HF_SNAPSHOT_UNITS | DS4
+# the Nano lane binds the files of its snapshot one by one, as its preflight resolves them in the HF cache (0574041e):
+# a lane in a container on that cache all the same
+HF_FILE_UNITS = {t.name.removesuffix(".template") for t in glob("qwen38-*.template")
+                 if re.search(r"-preflight\.sh --mounts __HF_CACHE__ ", t.read_text())}
+CONTAINED = HF_UNITS | HF_SNAPSHOT_UNITS | HF_FILE_UNITS | DS4
 # switch-model.sh's targets, by the lane each block switches to
 CHOICE_LANE = {"kolibri": "qwen38-kolibri.service", "kolibri-nvfp4": "qwen38-kolibri.service",
                "nemotron": "qwen38-nemotron.service", "nemotron-super": "qwen38-nemotron-super.service",
