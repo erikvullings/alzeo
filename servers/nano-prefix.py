@@ -179,6 +179,10 @@ with ThreadingHTTPServer(("127.0.0.1", 0), Capture) as server:
             (cwd / name).write_text(project["text"])
     else:
         cwd.mkdir()
+    if case == "opencode":
+        # OpenCode 1.19.6 resolves the project from PWD before process.cwd().
+        # Bubblewrap sets it to /work and Popen(cwd=...) leaves it unchanged.
+        os.environ["PWD"] = str(cwd)
     cmd = (
         ["opencode", "run", "-m", settings["model"], marker]
         if case == "opencode"

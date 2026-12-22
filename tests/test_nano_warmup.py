@@ -272,6 +272,40 @@ class Prefix(unittest.TestCase):
         self.assertNotIn("enabled_providers", config)
         self.assertNotIn("disabled_providers", config)
 
+    def test_opencode_uses_the_captured_directory_for_both_pwd_and_cwd(self):
+        class Captured(Exception):
+            pass
+
+        script = SRC.with_name("nano-prefix.py")
+        for project in (None, "/work/offline project"):
+            argv = [str(script), "opencode", "first"]
+            if project:
+                argv.append("--project")
+            expected = project or "/work/first"
+
+            def check(command, *, cwd, expected=expected, **kwargs):
+                self.assertEqual(command[0], "opencode")
+                self.assertEqual(str(cwd), expected)
+                self.assertEqual(os.environ["PWD"], expected)
+                raise Captured
+
+            with (
+                self.subTest(directory=project),
+                patch.object(sys, "argv", argv),
+                patch.object(sys, "stdin", io.StringIO(json.dumps({"directory": project, "text": ""}))),
+                patch.dict(os.environ, {"HOME": "/home/first", "PWD": "/work"}),
+                patch("socket.if_nameindex", return_value=[(1, "lo")]),
+                patch.object(Path, "cwd", return_value=Path("/work")),
+                patch.object(Path, "mkdir"),
+                patch.object(Path, "write_text"),
+                patch("http.server.ThreadingHTTPServer") as server,
+                patch("threading.Thread"),
+                patch("subprocess.Popen", side_effect=check),
+            ):
+                server.return_value.__enter__.return_value.server_port = 32123
+                with self.assertRaises(Captured):
+                    runpy.run_path(str(script))
+
     def test_isolated_home_uses_only_an_explicit_project_path(self):
         class Captured(Exception):
             pass
