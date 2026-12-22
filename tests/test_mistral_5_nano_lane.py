@@ -716,6 +716,53 @@ esac''')
         self.assertEqual(before, self.unit.read_bytes())
         self.assertFalse((self.config / "nano-warmup.py").exists())
 
+    def test_boot_selection_rolls_back_after_any_failed_step(self):
+        old = "qwen38-sglang.service"
+        (self.config / "opencode.off").touch()
+        self.fake("systemctl", '''echo "systemctl $*" >>"$LOG"
+case "$1" in
+  is-enabled) [ -e "$HOME/on-$3" ] ;;
+  *) exit 1 ;;
+esac''')
+        self.fake("sudo", '''echo "sudo $*" >>"$LOG"
+case "$1" in
+  install) [ "$5" = "$LANES_UNIT_DIR/qwen38-mistral-5-nano.service" ] || exit 81
+           /usr/bin/install "$2" "$3" "$4" "$5" || exit 82
+           step=install ;;
+  systemctl)
+    step=$2
+    case "$2" in
+      enable) touch "$HOME/on-$3" ;;
+      disable) rm -f -- "$HOME/on-$3" ;;
+      daemon-reload) : ;;
+      *) exit 83 ;;
+    esac ;;
+  *) exit 84 ;;
+esac
+if [ "$step" = "$FAIL" ] && [ ! -e "$HOME/once-$FAIL" ]; then
+  touch "$HOME/once-$FAIL"
+  exit 85
+fi''')
+        (self.home / ("on-" + old)).touch()
+        prior = self.unit.read_bytes()
+        waiting = self.config / "pending" / UNIT
+        waiting.parent.mkdir()
+        waiting.write_bytes(prior)
+        for step in ("install", "enable", "disable", "daemon-reload"):
+            with self.subTest(step=step):
+                self.env["FAIL"] = step
+                log = self.invoke("switch-model.sh", NAME, "--nano-profile", "128k", "compact", ok=False)
+                self.assertTrue((self.home / ("once-" + step)).exists(), log)
+                self.assertEqual(self.unit.read_bytes(), prior)
+                self.assertEqual(sorted(p.name for p in self.home.glob("on-*")), ["on-" + old])
+                self.assertEqual(waiting.read_bytes(), prior)
+                self.assertFalse((self.config / (UNIT + ".switch-stage")).exists())
+        self.env["FAIL"] = ""
+        self.invoke("switch-model.sh", NAME, "--nano-profile", "128k", "compact")
+        self.assertEqual(sorted(p.name for p in self.home.glob("on-*")), ["on-" + UNIT])
+        self.assertNotEqual(self.unit.read_bytes(), prior)
+        self.assertFalse(waiting.exists())
+
     def test_switch_stops_before_changing_clients_or_boot_on_failure(self):
         before = self.unit.read_bytes()
         for name, value in (("IMAGE_PRESENT", "no"), ("FETCH", "no"), ("BUILD", "untrusted")):

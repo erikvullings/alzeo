@@ -2591,30 +2591,72 @@ if [ "$CHOICE" = "mistral-5-nano" ]; then
     # The installer owns the pins, image identity, mount and cache selection.
     bash "$NANO_INSTALLER" --fetch || die "Nano checkpoint verification failed. Prepare with ./lanes/prepare-lane.sh mistral-5-nano and retry."
     fetched "Mistral 5 Nano"
-    trap 'rm -f -- "$NANO_STAGE"' EXIT
+    # Keep the last working unit until every systemd operation succeeds.
+    # Record intent before each command, which may change state then fail.
+    NANO_PREVIOUS=""
+    NANO_REMOVED=()
+    NANO_ADDED=0
+    NANO_CHANGED=0
+    NANO_BACK=""
+    nano_rollback(){
+      local rc=$? lane failed=0
+      trap - EXIT INT TERM HUP
+      set +e
+      if [ "$NANO_CHANGED" = 1 ]; then
+        mv -f -- "$NANO_PREVIOUS" "$NANO_STAGE" \
+          && sudo install -m 644 "$NANO_STAGE" "$MISTRAL_5_NANO_UNIT" || failed=1
+      fi
+      for lane in "${NANO_REMOVED[@]}"; do
+        sudo systemctl enable "$lane" || failed=1
+      done
+      if [ "$NANO_ADDED" = 1 ] && systemctl is-enabled --quiet "$MISTRAL_5_NANO_UNIT_NAME" 2>/dev/null; then
+        sudo systemctl disable "$MISTRAL_5_NANO_UNIT_NAME" || failed=1
+      fi
+      if (( NANO_CHANGED || NANO_ADDED || ${#NANO_REMOVED[@]} )); then
+        sudo systemctl daemon-reload || failed=1
+      fi
+      if (( failed )); then
+        echo "Nano rollback incomplete. Check the systemd units and previous boot selection before restarting." >&2
+      else
+        rm -f -- "$NANO_STAGE" ${NANO_PREVIOUS:+"$NANO_PREVIOUS"}
+      fi
+      exit "$rc"
+    }
+    trap nano_rollback EXIT
+    trap 'exit 130' INT
+    trap 'exit 143' TERM
+    trap 'exit 129' HUP
     bash "$NANO_INSTALLER" --switch-stage "${NANO_SETTINGS[@]}" || die "could not prepare the Nano service"
     if ! cmp -s "$NANO_STAGE" "$MISTRAL_5_NANO_UNIT"; then
+      NANO_PREVIOUS="$(mktemp "$CONFIG_DIR/.nano-service.XXXXXXXX")"
+      cp -- "$MISTRAL_5_NANO_UNIT" "$NANO_PREVIOUS"
       diff "$NANO_STAGE" "$MISTRAL_5_NANO_UNIT" || true
+      NANO_CHANGED=1
       sudo install -m 644 "$NANO_STAGE" "$MISTRAL_5_NANO_UNIT"
     fi
-    unit_pending_clear "$MISTRAL_5_NANO_UNIT"
-    rm -f -- "$NANO_STAGE"
-    trap - EXIT
     if [ "$NANO_KEEP_BOOT" -eq 0 ]; then
       for TEXT_UNIT_NAME in $TEXT_LANE_UNITS; do
         if systemctl is-enabled --quiet "$TEXT_UNIT_NAME" 2>/dev/null; then
-          text_lane_note "$TEXT_UNIT_NAME"; break
+          NANO_BACK="$TEXT_UNIT_NAME"; break
         fi
       done
-      # A switch sets the next boot. Both client-only options skip this block.
+      # Enable Nano before disabling the previous lane. No unit starts here.
+      if ! systemctl is-enabled --quiet "$MISTRAL_5_NANO_UNIT_NAME" 2>/dev/null; then
+        NANO_ADDED=1
+        sudo systemctl enable "$MISTRAL_5_NANO_UNIT_NAME"
+      fi
       for TEXT_UNIT_NAME in qwen38-sglang.service qwen38-flash.service qwen38-image.service qwen38-video.service qwen38-kolibri.service qwen38-nemotron.service qwen38-nemotron-super.service qwen38-flash-local.service qwen38-ornith-122b.service qwen38-flash-unsloth.service qwen38-image-h3.service qwen38-transcribe.service qwen38-lfm25.service qwen38-lfm3.service qwen38-inkling.service qwen38-qwen4-35b.service qwen38-qwen4-35b-fp8.service qwen38-cyber-frost-35b.service qwen38-deepseek-v41.service; do
         if systemctl is-enabled --quiet "$TEXT_UNIT_NAME" 2>/dev/null; then
+          NANO_REMOVED+=("$TEXT_UNIT_NAME")
           sudo systemctl disable "$TEXT_UNIT_NAME"
         fi
       done
-      sudo systemctl enable "$MISTRAL_5_NANO_UNIT_NAME"
     fi
     sudo systemctl daemon-reload
+    trap - EXIT INT TERM HUP
+    rm -f -- "$NANO_STAGE" ${NANO_PREVIOUS:+"$NANO_PREVIOUS"}
+    if [ -n "$NANO_BACK" ]; then text_lane_note "$NANO_BACK"; fi
+    unit_pending_clear "$MISTRAL_5_NANO_UNIT"
     RUNNING=""
     for u in qwen38-sglang.service qwen38-flash.service qwen38-image.service qwen38-video.service qwen38-kolibri.service qwen38-nemotron.service qwen38-nemotron-super.service qwen38-flash-local.service qwen38-ornith-122b.service qwen38-flash-unsloth.service qwen38-image-h3.service qwen38-transcribe.service qwen38-lfm25.service qwen38-lfm3.service qwen38-inkling.service qwen38-qwen4-35b.service qwen38-qwen4-35b-fp8.service qwen38-cyber-frost-35b.service qwen38-deepseek-v41.service; do
       systemctl is-active --quiet "$u" 2>/dev/null && RUNNING="$u"
