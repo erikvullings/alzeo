@@ -5104,24 +5104,28 @@ TF_IMAGE_SAID = ("[An earlier image of this conversation is left out here: this 
                  "conversation, at most {most} of them, 10 MiB each and 20 MiB in all, in one request.]")
 
 
-_TF_PERCENT_BYTE = re.compile(r"%[0-9A-Fa-f]{2}")
-
-
 def _tf_image_bytes(block):
     """The bytes an image block carries, decoded as TensorFold decodes them (its server/images.zig, dataBytesOf): a base64
     data URL or source by std.base64 calcSizeForSlice, its padding none of them, and a data URL without base64 with each
-    %XX one byte (found in review, 2026-12-23: counted as base64); 0 when it names none here (an https URL, a file id)."""
+    %XX one byte, a % in its last two characters kept as it is (found in review, 2026-12-23: counted as base64); 0 when
+    it names none here (an https URL, a file id). Nothing is allocated: the body is a client's, up to MAX_BODY_BYTES, and
+    a list of its escapes took 562 MiB for 30 MiB of them (found in review, 2026-12-23), under the proxy's 2G."""
     if block.get("type") in ("image_url", "input_image"):
         url = block.get("image_url")
         url = url.get("url") if isinstance(url, dict) else url
         if not isinstance(url, str) or url[:5].lower() != "data:":
             return 0
-        head, _, data = url[5:].partition(",")
-        if head.lower().split(";")[1:2] != ["base64"]:
-            return len(data) - 2 * len(_TF_PERCENT_BYTE.findall(data))
-    else:
-        src = block.get("source")
-        data = src.get("data") if isinstance(src, dict) and isinstance(src.get("data"), str) else ""
+        comma = url.find(",")
+        if comma < 0:
+            return 0
+        n = len(url) - comma - 1                    # the payload, read where it is and never copied
+        if url[5:comma].lower().split(";")[1:2] != ["base64"]:
+            if n > 3 * TF_IMAGE_BYTES:              # refused before it is decoded (payload.len > max * 3)
+                return n
+            return n - 2 * url.count("%", comma + 1, max(comma + 1, len(url) - 2))
+        return max(0, n * 3 // 4 - (2 if url.endswith("==") else 1 if url.endswith("=") else 0))
+    src = block.get("source")
+    data = src.get("data") if isinstance(src, dict) and isinstance(src.get("data"), str) else ""
     return max(0, len(data) * 3 // 4 - (2 if data.endswith("==") else 1 if data.endswith("=") else 0))
 
 
@@ -5144,13 +5148,17 @@ def tensorfold_images(body, path, most=None):
     images, from the newest back, as long as they fit both, and the earlier ones (an image block of a message or of a tool
     result in it, a responses input_image of a message or of a function_call_output) are said in words in their place, as
     is an earlier image past 10 MiB. Never an image of the current turn, every entry after the model's last one (the
-    person's message and the tool results it answers, a last entry of the model's being its prefill): when those alone
-    pass a limit, the body goes as it came, and the engine's refusal says so to them. The body goes as it came on any
-    other lane, route or shape, within the limits, or on any doubt."""
+    person's message and the tool results it answers, the model's own entries at the end being its prefill): when those
+    alone pass a limit, the body goes as it came, and the engine's refusal says so to them. A responses conversation
+    chained by previous_response_id keeps its earlier turns on the engine (its responses_store.zig), out of this
+    proxy's sight. The body goes as it came on any other lane, route or shape, within the limits, or on any doubt."""
     if not body or _SERVED["engine"] != "tensorfold":
         return body, None
     route = path.split("?", 1)[0]
-    if route not in ("/v1/chat/completions", "/v1/messages", "/v1/responses") or b'"image' not in body:
+    # a key spelled with a \u escape ("\u0069mage_url") decodes to an image block the byte scans below would not see: any
+    # escape in the body voids both shortcuts, as top_logprobs_over_ceiling does (found in review, 2026-12-23)
+    escaped = b"\\u" in body
+    if route not in ("/v1/chat/completions", "/v1/messages", "/v1/responses") or (b'"image' not in body and not escaped):
         return body, None
     if most is None:
         texts = unit_texts()
@@ -5161,7 +5169,7 @@ def tensorfold_images(body, path, most=None):
     # base64 or percent-encoded, are no more than the body's: within its most and the bytes of one image, so of all of
     # them too, nothing to read (within 20 MiB of body, an earlier image of 11 MiB went as it came, and met the engine's
     # refusal at every turn: found in review, 2026-12-23)
-    if body.count(b'"image') <= most and len(body) <= TF_IMAGE_BYTES:
+    if not escaped and body.count(b'"image') <= most and len(body) <= TF_IMAGE_BYTES:
         return body, None
     try:
         j = json.loads(body)
@@ -5171,11 +5179,17 @@ def tensorfold_images(body, path, most=None):
     entries = (j.get("input") if responses else j.get("messages")) if isinstance(j, dict) else None
     if not isinstance(entries, list) or not entries:
         return body, None
-    # the current turn: every entry after the model's last one, a last entry of the model's being its prefill (found in
-    # review, 2026-12-23: only the last message was kept whole, so after a prefill, or with parallel tool results of the
-    # chat shape, some of the turn's own images were left out)
+    # the current turn: every entry after the model's last one, the model's own entries at the end being its prefill, a
+    # reasoning item and a message too (found in review, 2026-12-23: only the last message was kept whole, so after a
+    # prefill, or with parallel tool results of the chat shape, some of the turn's own images were left out). The
+    # function_call items the model makes together come before their outputs; outputs recorded between two calls are
+    # read as TensorFold reads them, steps one after the other: one turn of them all would refuse at every turn an agent
+    # whose steps read more than 20 images in all
     side = [_tf_model_side(e, responses) for e in entries]
-    since = max((i for i in range(len(entries) - (1 if side[-1] else 0)) if side[i]), default=-1)
+    end = len(entries)
+    while end and side[end - 1]:
+        end -= 1
+    since = max((i for i in range(end) if side[i]), default=-1)
     found = []          # (the list the image is in, its index there, whether it is of the current turn, its bytes)
     for i, e in enumerate(entries):
         if not isinstance(e, dict):

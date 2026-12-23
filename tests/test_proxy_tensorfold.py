@@ -542,6 +542,65 @@ class TheImagesPastItsMost(unittest.TestCase):
         raw, out, left = self.trim({"model": QWEN4_FP8, "input": cur}, path="/v1/responses")
         self.assertEqual((out, left), (raw, None))
 
+    def test_an_image_is_counted_without_allocating(self):
+        # the body is a client's, up to MAX_BODY_BYTES, and the proxy runs under MemoryMax=2G with no swap: a list of the
+        # escapes of 30 MiB took 562 MiB (found in review, 2026-12-23). Each %XX is one byte, a % in the last two
+        # characters is kept as it is, past 30 MiB the image is too big at once, as TensorFold refuses it unread, and a
+        # base64 payload is not copied either
+        import tracemalloc
+        url = lambda head, d: {"type": "image_url", "image_url": {"url": f"data:image/png{head}," + d}}
+        for block, size in ((url("", "%41" * (10 << 20)), 10 << 20), (url(";base64", "A" * (40 << 20) + "=="), (30 << 20) - 1)):
+            tracemalloc.start()
+            try:
+                n = self.mod._tf_image_bytes(block)
+                peak = tracemalloc.get_traced_memory()[1]
+            finally:
+                tracemalloc.stop()
+            self.assertEqual(n, size)
+            self.assertLess(peak, 1 << 20, f"{peak} bytes allocated to count {size} bytes")
+        self.assertEqual(self.mod._tf_image_bytes(url("", "A%41")), 2)
+        self.assertEqual(self.mod._tf_image_bytes(url("", "AB%4")), 4)
+        self.assertEqual(self.mod._tf_image_bytes(url("", "%41" * ((10 << 20) + 1))), 3 * ((10 << 20) + 1))
+
+    def test_after_a_reasoning_item_and_a_prefill_the_turns_own_images_are_kept_whole(self):
+        # the model's own entries at the end are its prefill, a reasoning item and a message too, which TensorFold's
+        # responses_translate.zig makes one assistant message (found in review, 2026-12-23: two images were said)
+        ii = lambda i: {"type": "input_image", "image_url": f"data:image/png;base64,AAA{i}"}
+        tail = [{"type": "reasoning", "content": [{"type": "reasoning_text", "text": "thinking"}]},
+                {"type": "message", "role": "assistant", "content": [{"type": "output_text", "text": "Sure"}]}]
+        raw, out, left = self.trim({"model": QWEN4_FP8, "input": [{"role": "user", "content": [ii(i) for i in range(22)]}]
+                                    + tail}, path="/v1/responses")
+        self.assertEqual((out, left), (raw, None))
+        _, out, left = self.trim({"model": QWEN4_FP8, "input": [
+            {"role": "user", "content": [ii(i) for i in range(5)]},
+            {"type": "message", "role": "assistant", "content": [{"type": "output_text", "text": "seen"}]},
+            {"role": "user", "content": [ii(10 + i) for i in range(18)]}] + tail}, path="/v1/responses")
+        self.assertEqual(left, (3, 20))
+
+    def test_outputs_recorded_between_two_calls_are_steps_one_after_the_other(self):
+        # TensorFold's responses_translate.zig makes [call a, output a, call b, output b] two assistant steps, as it shows
+        # them to the model: output a is an earlier step's (kept so, decision of 2026-12-23: one turn of them all would
+        # refuse at every turn an agent whose steps read more than 20 images in all)
+        ii = lambda i: {"type": "input_image", "image_url": f"data:image/png;base64,AAA{i}"}
+        call = lambda c: {"type": "function_call", "call_id": c, "name": "read", "arguments": "{}"}
+        _, out, left = self.trim({"model": QWEN4_FP8, "input": [
+            {"role": "user", "content": "read"}, call("a"),
+            {"type": "function_call_output", "call_id": "a", "output": [ii(i) for i in range(15)]}, call("b"),
+            {"type": "function_call_output", "call_id": "b", "output": [ii(100 + i) for i in range(8)]}]},
+            path="/v1/responses")
+        self.assertEqual(left, (3, 20))
+
+    def test_a_key_written_with_an_escape_is_read(self):
+        # "\u0069mage_url" decodes to image_url: the byte scans did not see it, the body went as it came and the engine
+        # refused it at every turn (found in review, 2026-12-23)
+        raw = json.dumps(chat_images(24)).encode().replace(b'"image_url"', b'"\\u0069mage_url"')
+        self.assertNotIn(b'"image', raw)
+        out, left = self.mod.tensorfold_images(raw, CHAT, 20)
+        self.assertEqual(left, (4, 20))
+        self.assertEqual(len(urls(json.loads(out))), 20)
+        few = json.dumps(chat_images(3)).encode().replace(b'"image_url"', b'"\\u0069mage_url"')
+        self.assertEqual(self.mod.tensorfold_images(few, CHAT, 20), (few, None))       # read, and within its most
+
     def test_a_percent_encoded_image_is_counted_as_tensorfold_decodes_it(self):
         # its images.zig decodes a data URL without base64 byte by byte, each %XX one byte (dataBytesOf): an earlier image
         # of 5 MiB written as %XX, 15 MiB of text, goes as it came; one of 11 MiB written as plain bytes is said in words,
