@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+- Add the Muse Glimmer 1.5 30B NVFP4 text lane with its DFlash-2 assistant on 128 GB
+  DGX Spark systems. The first Load downloads the pinned checkpoints and image; installing
+  the lane does not change the default model. Eight requests share one 1,064,960-token KV
+  pool, so they cannot each use a near-1M context at the same time. Image and video input,
+  the BF16 model and the DERISKED alternative are not supported by this lane.
+  See [the lane guide](docs/muse-glimmer-lane.md) for measurements and limits.
+
 ## v1.70.0 (2026-12-22): Mistral 5 Nano with Alzeo GB10 Engine on a single 128 GB Spark
 
 Mistral 5 Nano takes text and images, calls tools and serves up to 32 requests at a time.
