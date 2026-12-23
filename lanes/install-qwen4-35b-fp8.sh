@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Install the Qwen4 35B-A3B FP8 lane: Qwen's official FP8 of Qwen4-35B-A3B (a mixture of experts, 35B with 3B active per
 # token; text and images in, text out) with RadixArk's DFlash2 draft for it, served by TensorFold as MiaAI-Lab's recipe
-# builds and sets it (github.com/MiaAI-Lab/Qwen4-35B-FP8-DGX-Spark), on the text lanes' port behind the proxy and its
-# key. Idempotent, and safe to run alone.
+# builds and sets it, all but two settings (its unit says why; github.com/MiaAI-Lab/Qwen4-35B-FP8-DGX-Spark), on the
+# text lanes' port behind the proxy and its key. Idempotent, and safe to run alone.
 #
 #   ./lanes/install-qwen4-35b-fp8.sh                 first install, or update in place
 #   ./lanes/install-qwen4-35b-fp8.sh --no-smoke      skip the proof at the end
@@ -22,7 +22,7 @@
 #
 # WHY A LANE OF ITS OWN, AND THIS ENGINE. The Qwen4 35B-A3B lane serves the same model on SGLang, in RadixArk's NVFP4. This
 # one is Qwen's own FP8 on TensorFold, an engine written in Zig and CUDA with kernels of its own for the GB10, in the build
-# and with the settings of MiaAI-Lab's recipe for the DGX Spark: on the reference box it decoded faster at one request and
+# and with the settings, all but two, of MiaAI-Lab's recipe for the DGX Spark: on the reference box it decoded faster at one request and
 # twice as fast at 16, read an agent's turns back from its prompt cache whole, and left the box some 61 to 69 GiB of
 # memory where SGLang's pool takes it (2026-12-07, docs/tensorfold-lanes.md has every number with its conditions). The
 # recipe's start.sh is not run: its settings are this unit's (tensorfold-lane.sh says what is done otherwise, and why).

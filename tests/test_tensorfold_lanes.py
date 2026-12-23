@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """The two TensorFold lanes (v1.65.0): Qwen4 35B-A3B FP8 (install-qwen4-35b-fp8.sh) and Cyber-Frost 35B FP8
-(install-cyber-frost-35b.sh), on TensorFold as MiaAI-Lab's recipe builds and sets it (tensorfold-lane.sh). What their
+(install-cyber-frost-35b.sh), on TensorFold as MiaAI-Lab's recipe builds and sets it, all but two settings
+(tensorfold-lane.sh). What their
 --stage writes for a switch (the unit and the view of the files the engine reads), the refusal to pull an image this
 release pins no digest of, the check of the view at the unit's start (tensorfold-files.sh), and what the proxy and the
 other lists read of them.
@@ -10,6 +11,7 @@ files of the pinned sizes (nothing is downloaded, docker is never run): the cach
 another disk, as on the reference box, and nothing may be written under the cache."""
 import importlib.util
 import io
+import math
 import os
 import pathlib
 import re
@@ -33,8 +35,23 @@ RECIPE_ENV = {"TENSORFOLD_MEMORY_RESERVE_GIB": "2", "TF_FLASHNEXT_KV_PAGES": "25
               "TF_FLASHNEXT_DENSE_FP8": "1", "TF_FLASHNEXT_HC_FP8": "1", "TF_FLASHNEXT_HEAD_FP8": "1",
               "TF_FLASHNEXT_POOLED_FP8": "1", "TF_FLASHNEXT_MOE_DECODE_FP8": "1", "TF_QMMF_HALF_BN": "1",
               "TF_FLASHNEXT_CHUNK": "4352", "TENSORFOLD_PREFILL_SHARE": "0.68", "TF_FLASHNEXT_TAP": "6"}
-RECIPE_ARGS = ("--context 524288 --kv-cache fp8 --parallel 16", "--max-tokens 8192 --temperature 0.6 --top-p 0.95 --top-k 20",
-               "--prompt-cache-gib 16 --thinking --vision --vision-max-images 50")
+RECIPE_ARGS = ("--context 524288 --kv-cache fp8 --parallel 16", "--max-tokens 8192", "--prompt-cache-gib 16 --thinking --vision")
+# Where the units depart from the recipe, each for a reason proved: the sampling of the models' own generation_config.json and
+# cards (thinking mode), not the recipe's temperature 0.6 (issue #98); and the most images a request holds (issue #102).
+# The sampling of a request that sets none is the model's own in each mode: with the reasoning, the checkpoint's
+# generation_config.json, which TensorFold reads when the unit gives no --temperature, --top-p nor --top-k (such a flag
+# sets both modes, its docs/api.md); its pin, read on 2026-12-23 (temperature 1.0, top_p 0.95, top_k 20, both cards'
+# thinking set), is the same blob in both installers: a new one is read before the pin moves
+GENERATION_CONFIG = "generation_config.json=8fd7f7dbbded6006f8dd45e83fca0bafe48f4a04:201"
+SAMPLING_FLAGS = ("--temperature", "--top-p", "--top-k", "--min-p")
+# TensorFold shares --vision-image-tokens between a request's images (server/images.zig, --vision-image-share request),
+# 4,096 at most, all its CUDA path loads (vision/qwen_cuda_media.zig)
+VISION_TOKENS = 4096
+# The fewest tokens a share keeps for every image Qwen's processor takes (TensorFold's core/picture/patches.zig, worked
+# out over every size it takes): it grows a small image to at least 65,536 pixels (64 to 128 tokens) and makes no side
+# shorter than 32 pixels, so a strip up to 200 times as long as high, the most it takes, passes a share under 198 tokens
+# (a strip of 6,369 x 32 takes 198 of a share of 197)
+SHARE_FLOOR = 198
 
 
 def arrays(text):
@@ -221,6 +238,54 @@ class TheStagedUnit(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertTrue((self.box.cfg / "tensorfold-files.sh").is_file())
 
+    # without the reasoning: the card's set but the presence_penalty this engine does not apply (Qwen4's), or none when
+    # the card gives none, its one set serving both modes (Cyber-Frost's)
+    INSTRUCT = "temperature=0.7,top_p=0.8,top_k=20"
+
+    def test_it_samples_as_the_models_card_says(self):
+        cmd = " ".join(exec_command(self.stage()).split())
+        serve = cmd.split(" serve ", 1)[1]
+        self.assertFalse([f for f in SAMPLING_FLAGS if re.search(rf"(?<![\w-]){f}(?![\w-])", serve)], serve)
+        self.assertIn(GENERATION_CONFIG, self.LANE.model[2])
+        found = re.findall(r"--instruct-sampling (\S+)", serve)
+        self.assertEqual(found, [self.INSTRUCT] if self.INSTRUCT else [], serve)
+        self.assertNotIn("presence_penalty", serve)
+
+    def test_the_share_floor_is_the_processors_own_arithmetic(self):
+        # TensorFold's smartResizeWith and bounds (core/picture/patches.zig), Qwen's geometry (a factor of 32, 65,536 pixels
+        # at least, a side at most 200 times the other), on the strips that pass a share: a share of 197 tokens is passed
+        # (a strip of 32 x 6,369 takes 198), and one of SHARE_FLOOR is passed by none
+        def tokens(h, w, cap):
+            unit, maximum = 32.0, float(min(16777216, cap * 1024))
+            minimum = float(min(65536, maximum))
+
+            def even(v):
+                lower = math.floor(v)
+                return lower + (1 if v - lower > 0.5 or (v - lower == 0.5 and lower % 2) else 0)
+            rows, cols = even(h / unit) * unit, even(w / unit) * unit
+            if rows * cols > maximum:
+                d = math.sqrt(h * w / maximum)
+                rows, cols = math.floor(h / d / unit) * unit, math.floor(w / d / unit) * unit
+            elif rows * cols < minimum:
+                m = math.sqrt(minimum / (h * w))
+                rows, cols = math.ceil(h * m / unit) * unit, math.ceil(w * m / unit) * unit
+            return max(unit, rows) * max(unit, cols) / 1024
+
+        def worst(cap):
+            return max(tokens(t, L, cap) for t in range(20, 45) for L in range(6000, min(8192, 200 * t) + 1))
+        self.assertEqual(tokens(32, 6369, SHARE_FLOOR - 1), SHARE_FLOOR)
+        self.assertGreater(worst(SHARE_FLOOR - 1), SHARE_FLOOR - 1)
+        self.assertLessEqual(worst(SHARE_FLOOR), SHARE_FLOOR)
+
+    def test_a_request_holds_the_most_images_at_which_every_image_fits_its_share(self):
+        cmd = " ".join(exec_command(self.stage()).split())
+        found = re.findall(r"--vision-max-images (\d+)", cmd)
+        self.assertEqual(len(found), 1, cmd)
+        most = int(found[0])
+        self.assertGreaterEqual(VISION_TOKENS // most, SHARE_FLOOR, most)     # every image fits its share
+        self.assertLess(VISION_TOKENS // (most + 1), SHARE_FLOOR, most)       # and with one image more, not every one
+        self.assertNotIn("--vision-image-tokens", cmd)
+
     def test_the_key_goes_by_a_file_read_only_never_on_a_command_line_nor_in_the_environment(self):
         unit = self.stage()
         cmd = exec_command(unit)
@@ -350,6 +415,17 @@ class TheStagedCyberFrostUnit(TheStagedUnit):
 
     def test_an_update_sees_a_view_whose_file_is_gone(self):
         super().test_an_update_sees_a_view_whose_file_is_gone()
+
+    INSTRUCT = None
+
+    def test_it_samples_as_the_models_card_says(self):
+        super().test_it_samples_as_the_models_card_says()
+
+    def test_a_request_holds_the_most_images_at_which_every_image_fits_its_share(self):
+        super().test_a_request_holds_the_most_images_at_which_every_image_fits_its_share()
+
+    def test_the_share_floor_is_the_processors_own_arithmetic(self):
+        super().test_the_share_floor_is_the_processors_own_arithmetic()
 
 
     def test_it_takes_qwens_tokenizer_from_qwen4_fp8_and_none_of_its_own_extras(self):

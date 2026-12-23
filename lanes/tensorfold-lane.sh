@@ -8,17 +8,18 @@
 #   VLANE_SHORT  the lane in a sentence, by its official name (Qwen4 35B-A3B FP8, Cyber-Frost 35B FP8)
 #   UNIT, INSTALLED, CONTAINER, CONFIG_DIR, HERE; and, for each part below, what it says it reads.
 #
-# TensorFold (Zig and CUDA, Apache-2.0) is served from the image MiaAI-Lab's recipe builds (TENSORFOLD_IMAGE below), with
-# that recipe's engine settings, by this repository's own unit: on 127.0.0.1 behind the proxy and the box's key, the
-# Hugging Face cache read-only, the recipe's start.sh never run. What vllm-lane.sh holds that is no vLLM's (the engine's
-# port and bind, the uninstall of the unit and of the clients' entries, the preflight, the room, the proof, and the way a
-# rendered unit is put in place) is every text lane's on an engine of its own: it is sourced from there, not copied, as
-# llamacpp-lane.sh does. What is the TensorFold lanes' own is here: the image and the refusal to pull it while this
-# release pins no digest of it, the checkpoints' files fetched with Python's standard library (gguf-fetch.py: the image
-# has no Python, its runtime stage being CUDA's base image and the engine), the view of those files the engine reads, the
-# check of that view at the unit's start (tensorfold-files.sh), and the engine's uninstall. No key middleware:
-# TensorFold asks the key itself on every route but /health, read from a file (--api-key-file) it opens without
-# following a link, a regular file no other user can read (its server/auth.zig).
+# TensorFold (Zig and CUDA, Apache-2.0) is served from the image MiaAI-Lab's recipe builds (TENSORFOLD_IMAGE below),
+# with that recipe's engine settings but two (the sampling and the images, the units say why), by this repository's own
+# unit: on 127.0.0.1 behind the proxy and the box's key, the Hugging Face cache read-only, the recipe's start.sh never
+# run. What vllm-lane.sh holds that is no vLLM's (the engine's port and bind, the uninstall of the unit and of the
+# clients' entries, the preflight, the room, the proof, and the way a rendered unit is put in place) is every text
+# lane's on an engine of its own: it is sourced from there, not copied, as llamacpp-lane.sh does. What is the TensorFold
+# lanes' own is here: the image and the refusal to pull it while this release pins no digest of it, the checkpoints'
+# files fetched with Python's standard library (gguf-fetch.py: the image has no Python, its runtime stage being CUDA's
+# base image and the engine), the view of those files the engine reads, the check of that view at the unit's start
+# (tensorfold-files.sh), and the engine's uninstall. No key middleware: TensorFold asks the key itself on every route
+# but /health, read from a file (--api-key-file) it opens without following a link, a regular file no other user can
+# read (its server/auth.zig).
 
 # shellcheck source=lanes/vllm-lane.sh
 . "$HERE/lanes/vllm-lane.sh"

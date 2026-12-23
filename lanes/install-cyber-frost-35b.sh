@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Install the Cyber-Frost 35B FP8 lane: Blackfrost AI's Cyber-Frost-35B-FP8, a modification of Qwen's Qwen4-35B-A3B (a
 # mixture of experts, 35B with 3B active per token; text and images in, text out), with Blackfrost AI's own DFlash2 draft
-# for it, served by TensorFold as MiaAI-Lab's recipe builds and sets it (github.com/MiaAI-Lab/Qwen4-35B-FP8-DGX-Spark, its
-# CYBER=1 variant), on the text lanes' port behind the proxy and its key. Idempotent, and safe to run alone.
+# for it, served by TensorFold as MiaAI-Lab's recipe builds and sets it, all but two settings (its unit says why;
+# github.com/MiaAI-Lab/Qwen4-35B-FP8-DGX-Spark, its CYBER=1 variant), on the text lanes' port behind the proxy and its key. Idempotent, and safe to run alone.
 #
 #   ./lanes/install-cyber-frost-35b.sh                 first install, or update in place
 #   ./lanes/install-cyber-frost-35b.sh --no-smoke      skip the proof at the end

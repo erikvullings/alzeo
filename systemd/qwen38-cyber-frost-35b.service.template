@@ -25,7 +25,7 @@ ExecStartPre=/bin/bash __HOME__/.config/qwen38/engine-preflight.sh qwen38-cyber-
 # Qwen's tokenizer and chat template of Qwen4-35B-A3B-FP8 (its tokenizer-compat/ folder, which the checkpoint does not
 # carry) in the lane's view at the names the engine reads, served by TensorFold's tensorfold-native from the image
 # MiaAI-Lab's recipe builds (github.com/MiaAI-Lab/Qwen4-35B-FP8-DGX-Spark, its CYBER=1 variant; pinned by its digest in
-# lanes/tensorfold-lane.sh), with that recipe's engine settings, as the reference box measured them (2026-12-07,
+# lanes/tensorfold-lane.sh), with that recipe's engine settings but two (the sampling and the images, below), as the reference box measured them (2026-12-07,
 # docs/tensorfold-lanes.md):
 #   --context 524288 --kv-cache fp8 --parallel 16: a window of 524,288 tokens for each request, the KV cache in FP8, 16
 #     requests at once, the first with a window of its own and the others taking pages of 256 rows from one pool as they
@@ -36,16 +36,33 @@ ExecStartPre=/bin/bash __HOME__/.config/qwen38/engine-preflight.sh qwen38-cyber-
 #     whole on the reference box (the prefix of 44,500 tokens read again, 56 to 70 computed after the first turn).
 #   --max-tokens 8192: the length of an answer whose request names none, never a cap on one that does (the engine says
 #     "reply at most 524287 tokens (8192 without max_tokens)" at its start).
-#   --temperature 0.6 --top-p 0.95 --top-k 20 --thinking: the recipe's sampling and its reasoning on, for a request that
-#     sets none; a request turns the reasoning off itself (chat_template_kwargs enable_thinking false).
-#   --vision --vision-max-images 50: images in, 50 a request at most, as the recipe serves them.
+#   --thinking: the reasoning on for a request that sets none; a request turns it off itself (chat_template_kwargs
+#     enable_thinking false). The sampling of a request that sets none is its card's, not the recipe's temperature 0.6
+#     (issue #98): the checkpoint's generation_config.json (temperature 1.0, top_p 0.95, top_k 20, its card's xhigh set),
+#     which TensorFold applies when no --temperature, --top-p or --top-k is given, since such a flag sets both modes (its
+#     docs/api.md). Its card gives no set without the reasoning, so that one serves both modes, as TensorFold's docs say
+#     to do for such a checkpoint (--instruct-sampling, left off).
+#   --vision --vision-max-images 20: images in, 20 a request at most, the most at which every image fits its share.
+#     TensorFold shares --vision-image-tokens, 4,096 visual tokens, between the images of a request
+#     (server/images.zig, --vision-image-share request), and its CUDA path takes no more (vision/qwen_cuda_media.zig).
+#     Qwen's processor does not shrink every image to its share (core/picture/patches.zig): it grows a small image to
+#     at least 65,536 pixels (64 to 128 tokens) and makes no side shorter than 32 pixels, so a strip up to 200 times as
+#     long as high takes more than a share under 198 tokens. Such a request is refused as "the image processor exceeded
+#     the per-image visual-token budget", words no client takes for a limit on images, and a conversation that keeps
+#     its images stays refused, compaction included (issue #102): at 48 images an image of 640 x 48 pixels takes 90
+#     tokens of a share of 85, at 21 a strip of 6,369 x 32 takes 197 of 195. At 20 a share is 204 tokens and every
+#     image the processor takes fits (worked out over every size it takes), and a longer history is refused as "a
+#     request may hold at most 20 images", which OpenCode 2 takes for a limit on images (it trims its earliest). The
+#     proxy acts first, for every client: a conversation keeps its latest images within the 20 read here and the 20 MB
+#     TensorFold takes in one request, and its earlier ones are said in words in their place (keepalive-proxy.py v6.74,
+#     tensorfold_images); only a last message of more than 20 images, or 20 MB, still meets the refusal.
 #   --name: the name it serves under; --host and --port: the bind of the other text lanes, behind the proxy.
 #   --api-key-file: the box's key, asked on every route but /health, from the file mounted read-only below: a regular
 #     file no other user can read, which TensorFold opens without following a link and reads again when it changes, so
 #     it is in no argv and in no environment.
 # The TF_FLASHNEXT_* values and TENSORFOLD_PREFILL_SHARE are the recipe's (its scripts/config.sh at the pinned commit),
 # TENSORFOLD_MEMORY_RESERVE_GIB its 2 GiB kept from the engine's budget. None of its start.sh runs: it is read, and these
-# settings are taken from it.
+# settings are taken from it, all but the two said above.
 # The model and the draft are the lane's view (tensorfold-lane.sh), mounted read-only under the revision of each, and the
 # folders of blobs their links point into read-only at their own paths; the Hugging Face cache read-only too: nothing is
 # written there. --mount, not -v: a source that is not there fails the start, where -v made a directory in its place,
@@ -79,8 +96,8 @@ ExecStart=/bin/bash -c 'check=__HOME__/.config/qwen38/tensorfold-files.sh; [ -f 
   serve __MODEL_DIR__ \
     --name cyber-frost-35b-fp8 \
     --context 524288 --kv-cache fp8 --parallel 16 \
-    --max-tokens 8192 --temperature 0.6 --top-p 0.95 --top-k 20 \
-    --prompt-cache-gib 16 --thinking --vision --vision-max-images 50 \
+    --max-tokens 8192 \
+    --prompt-cache-gib 16 --thinking --vision --vision-max-images 20 \
     --drafter __DRAFT_DIR__ \
     --api-key-file /run/alzeo/api-key \
     --host __ENGINE_BIND__ --port __PORT__'
