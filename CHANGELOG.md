@@ -33,9 +33,11 @@ beta. An update now also goes through on a box where the Mistral 5 Nano lane ser
 - **The proxy, past a lane's images** (v6.74). TensorFold also takes 20 MiB of images in one request, 10 MiB each,
   counted as it decodes them (its server/images.zig). On a TensorFold lane, on the chat, messages and responses routes,
   a conversation past the images its unit allows, or past those bytes, keeps its latest images, from the newest back,
-  as long as they fit both, and its earlier ones are said in words in their place, as is an earlier image past 10 MiB.
-  An image of the current turn, the person's message and the tool results it answers, is never left out: past a limit
-  alone, the engine's refusal says so to the person. A responses conversation chained by `previous_response_id` keeps
+  as long as they fit both, and from the first that does not, its earlier images are said in words in their place; an
+  earlier image past 10 MiB, which TensorFold refuses alone, is said in words alone. An image of the current turn, the
+  person's message and the tool results it answers, is never left out: past a limit alone, the engine's refusal says so
+  to the person. Once they write again, as Claude Code does in the refused message itself, that turn's images are
+  earlier ones and the conversation goes on. A responses conversation chained by `previous_response_id` keeps
   its earlier turns on the engine, where the proxy does not see them: past 20 images in all, TensorFold refuses it at
   every turn, until it starts anew or sends its history itself. TensorFold shares its visual tokens between a
   request's images, so a turn that brings another image computes its prompt again from its first image, with the proxy
