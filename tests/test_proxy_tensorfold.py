@@ -332,7 +332,7 @@ def urls(j):
 
 
 class TheImagesPastItsMost(unittest.TestCase):
-    """v6.74: TensorFold takes --vision-max-images images in one request (20 on these lanes), 10 MB each and 20 MB in all,
+    """v6.74: TensorFold takes --vision-max-images images in one request (20 on these lanes), 10 MiB each and 20 MiB in all,
     and refuses past them, every turn after it, which a client that keeps its images (Claude Code, opencode 1, an SDK)
     never leaves. Past them, a conversation keeps its latest images, and its earlier ones are said in words in their
     place; never an image of the last message."""
@@ -412,7 +412,7 @@ class TheImagesPastItsMost(unittest.TestCase):
         self.assertEqual(left, (1, 20))
 
     def test_past_its_bytes_the_latest_that_fit_go_and_an_image_too_big_alone_is_said(self):
-        # 20 MB in all and 10 MB each (its images.zig), here small: 300 bytes each, 1,000 in all
+        # 20 MiB in all and 10 MiB each (its images.zig), here small: 300 bytes each, 1,000 in all
         with mock.patch.object(self.mod, "TF_IMAGES_BYTES", 1000), mock.patch.object(self.mod, "TF_IMAGE_BYTES", 500):
             msgs = [{"role": "user", "content": [{"type": "image_url", "image_url": {"url": "data:image/png;base64," + chr(65 + i) * 400}}]}
                     for i in range(6)]
@@ -429,13 +429,50 @@ class TheImagesPastItsMost(unittest.TestCase):
                 {"type": "image_url", "image_url": {"url": "data:image/png;base64," + "Y" * 1600}}]}]})
             self.assertEqual((out, left), (raw, None))
 
+    SHAPES = ((CHAT, lambda d: {"type": "image_url", "image_url": {"url": "data:image/png;base64," + d}}),
+              ("/v1/messages", lambda d: {"type": "image", "source": {"type": "base64", "media_type": "image/png",
+                                                                       "data": d}}))
+
+    def test_an_earlier_image_past_10_mib_is_said_though_the_body_holds_less_than_20_mib(self):
+        # its images.zig refuses an image past 10 MiB decoded, at every turn of a conversation that keeps it: one of
+        # 11 MiB in an earlier message and a small one in the last, four "image in 15 MB of body: the earlier one is said
+        # in words (found in review, 2026-12-23: within the most and 20 MiB of body, it went as it came)
+        big = "A" * (4 * -(-(11 << 20) // 3) - 1) + "="
+        for path, image in self.SHAPES:
+            body = {"model": QWEN4_FP8, "max_tokens": 8, "messages": [
+                {"role": "user", "content": [image(big)]}, {"role": "assistant", "content": "seen"},
+                {"role": "user", "content": [{"type": "text", "text": "and this"}, image("BBB0")]}]}
+            _, out, left = self.trim(body, path=path)
+            self.assertEqual(left, (1, 20), path)
+            j = json.loads(out)
+            self.assertEqual(j["messages"][0]["content"], [{"type": "text", "text": self.mod.TF_IMAGE_SAID.format(most=20)}],
+                             path)
+            self.assertEqual(j["messages"][1:], body["messages"][1:], path)
+
+    def test_images_of_10_mib_to_the_byte_and_20_mib_in_all_go_as_they_came(self):
+        # its images.zig counts an image's bytes decoded (std.base64 calcSizeForSlice), its padding none of them, and
+        # takes 10 MiB each and 20 MiB in all: an earlier image of 10 MiB to the byte with ten small ones in the last
+        # message, then two of 10 MiB, go as they came in both shapes (found in review, 2026-12-23: each "==" counted as
+        # two bytes, and such an image was said in words where the engine takes it)
+        ten = "A" * (4 * -(-(10 << 20) // 3) - 2) + "=="
+        self.assertEqual(len(ten) // 4 * 3 - 2, 10 << 20)
+        for path, image in self.SHAPES:
+            for earlier, last in (([ten], [image(f"BBB{k}") for k in range(10)]), ([ten, ten], [])):
+                body = {"model": QWEN4_FP8, "max_tokens": 8,
+                        "messages": [{"role": "user", "content": [image(d)]} for d in earlier]
+                        + [{"role": "user", "content": [{"type": "text", "text": "and these"}] + last}]}
+                raw, out, left = self.trim(body, path=path)
+                self.assertEqual((out == raw, left), (True, None), (path, len(earlier)))
+
     def test_another_engine_route_or_doubt_goes_as_it_came(self):
         body = chat_images(24)
         raw = json.dumps(body).encode()
         with mock.patch.object(self.mod, "unit_texts", lambda: []):
             self.assertEqual(self.mod.tensorfold_images(raw, CHAT, None), (raw, None))   # no unit says its most
         self.assertEqual(self.mod.tensorfold_images(raw, "/v1/completions", 20), (raw, None))
-        self.assertEqual(self.mod.tensorfold_images(b'{not json "image', CHAT, 0), (b'{not json "image', None))
+        self.assertEqual(self.mod.tensorfold_images(raw, CHAT, 0), (raw, None))              # no most
+        bad = b'{not json ' + b'"image' * 25        # past its most, so read, and no JSON (found in review, 2026-12-23:
+        self.assertEqual(self.mod.tensorfold_images(bad, CHAT, 20), (bad, None))   # most 0 had returned before reading)
         self.mod._SERVED.update(engine="sglang")
         self.assertEqual(self.mod.tensorfold_images(raw, CHAT, 20), (raw, None))
 

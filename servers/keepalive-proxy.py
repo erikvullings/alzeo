@@ -63,7 +63,7 @@ Ten roles, nothing else:
    fewest requests in flight (v6.52, docs/pair.md).
 
 v6.74: a conversation on a TensorFold lane past the images one request takes (--vision-max-images after its serve, 20
-on both lanes, and 20 MB of them, 10 MB each, its server/images.zig) keeps its latest images, and its earlier ones are
+on both lanes, and 20 MiB of them, 10 MiB each, its server/images.zig) keeps its latest images, and its earlier ones are
 said in words in their place (tensorfold_images): TensorFold refused the request, every turn after it, and a client
 that keeps its images (Claude Code, opencode 1, an SDK) stayed refused; opencode 2 learns a limit only from a refusal,
 and now meets none. Never an image of the last message, the person's own: past a limit alone, the engine's refusal
@@ -5100,11 +5100,12 @@ def ds4_images(body, path, mem_mib=None, alone=True):
 TF_IMAGE_BYTES = 10 << 20
 TF_IMAGES_BYTES = 20 << 20
 TF_IMAGE_SAID = ("[An earlier image of this conversation is left out here: this model reads only the latest images of a "
-                 "conversation, at most {most} and 20 MB of them in one request.]")
+                 "conversation, at most {most} of them, 10 MiB each and 20 MiB in all, in one request.]")
 
 
 def _tf_image_bytes(block):
-    """The bytes an image block carries, decoded from its data URL or its base64 source, or 0 when it names none here."""
+    """The bytes an image block carries, decoded from its data URL or its base64 source as TensorFold counts them (its
+    std.base64 calcSizeForSlice: the padding is none of them), or 0 when it names none here."""
     if block.get("type") == "image_url":
         url = block.get("image_url")
         url = url.get("url") if isinstance(url, dict) else url
@@ -5112,16 +5113,16 @@ def _tf_image_bytes(block):
     else:
         src = block.get("source")
         data = src.get("data") if isinstance(src, dict) and isinstance(src.get("data"), str) else ""
-    return len(data) * 3 // 4
+    return max(0, len(data) * 3 // 4 - (2 if data.endswith("==") else 1 if data.endswith("=") else 0))
 
 
 def tensorfold_images(body, path, most=None):
     """(the body to forward, (the images left out, the most) or None). v6.74, on a TensorFold lane alone: TensorFold takes
-    `most` images in one request (--vision-max-images, read in its unit when not given), 10 MB each and 20 MB in all
+    `most` images in one request (--vision-max-images, read in its unit when not given), 10 MiB each and 20 MiB in all
     (TF_IMAGE_BYTES, TF_IMAGES_BYTES), and refuses past either, a refusal that comes back at every turn of a conversation
     that keeps its images. Past them, a conversation keeps its latest images, from the newest back, as long as they fit
     both, and the earlier ones (an image block of a message, or of a tool result in it) are said in words in their place,
-    as is an earlier image past 10 MB. Never an image of the last message, the person's own: when those alone pass a
+    as is an earlier image past 10 MiB. Never an image of the last message, the person's own: when those alone pass a
     limit, the body goes as it came, and the engine's refusal says so to them. The body goes as it came on any other lane,
     route or shape, within the limits, or on any doubt."""
     if not body or _SERVED["engine"] != "tensorfold":
@@ -5133,8 +5134,10 @@ def tensorfold_images(body, path, most=None):
         most = tensorfold_max_images(texts) if texts else None
     if not isinstance(most, int) or most < 1:
         return body, None
-    # every image carries "image at least once, and its bytes are fewer than the body's: within both, nothing to read
-    if body.count(b'"image') <= most and len(body) * 3 // 4 <= TF_IMAGES_BYTES:
+    # every image carries "image at least once, and its bytes are fewer than the body's: within its most and the bytes of
+    # one image, so of all of them too, nothing to read (within 20 MiB of body, an earlier image of 11 MiB went as it
+    # came, and met the engine's refusal at every turn: found in review, 2026-12-23)
+    if body.count(b'"image') <= most and len(body) * 3 // 4 <= TF_IMAGE_BYTES:
         return body, None
     try:
         j = json.loads(body)
@@ -5164,7 +5167,7 @@ def tensorfold_images(body, path, most=None):
     out, full = [], False
     for e in reversed([e for e in found if not e[2]]):     # the newest earlier image first
         if full or e[3] > TF_IMAGE_BYTES or count + 1 > most or size + e[3] > TF_IMAGES_BYTES:
-            full = full or e[3] <= TF_IMAGE_BYTES          # an image past 10 MB goes alone; past a limit, all older go
+            full = full or e[3] <= TF_IMAGE_BYTES          # an image past 10 MiB goes alone; past a limit, all older go
             out.append(e)
             continue
         count, size = count + 1, size + e[3]
@@ -10823,7 +10826,7 @@ class H(BaseHTTPRequestHandler):
         body, said, self._ds4_going = ds4_images(body, self.path, alone=lambda: ds4_alone(self))
         body, tf_left = tensorfold_images(body, self.path)
         if tf_left and _tf_image_logged.first("left"):
-            log(f"{self._peer} images on TensorFold: past the {tf_left[1]} images or the 20 MB a request takes, "
+            log(f"{self._peer} images on TensorFold: past the {tf_left[1]} images or the 20 MiB a request takes, "
                 f"a conversation's earliest images are left out and said in words in their place "
                 f"({tf_left[0]} here)")
         for why in said:

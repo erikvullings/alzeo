@@ -52,9 +52,10 @@ ExecStartPre=/bin/bash __HOME__/.config/qwen38/engine-preflight.sh qwen38-qwen4-
 #     tokens of a share of 85, at 21 a strip of 6,369 x 32 takes 197 of 195. At 20 a share is 204 tokens and every
 #     image the processor takes fits (worked out over every size it takes), and a longer history is refused as "a
 #     request may hold at most 20 images", which OpenCode 2 takes for a limit on images (it trims its earliest). The
-#     proxy acts first, for every client: a conversation keeps its latest images within the 20 read here and the 20 MB
-#     TensorFold takes in one request, and its earlier ones are said in words in their place (keepalive-proxy.py v6.74,
-#     tensorfold_images); only a last message of more than 20 images, or 20 MB, still meets the refusal.
+#     proxy acts first, for every client: a conversation keeps its latest images within the 20 read here and the 20 MiB
+#     TensorFold takes in one request, 10 MiB each, and its earlier ones are said in words in their place
+#     (keepalive-proxy.py v6.74, tensorfold_images); only a last message of more than 20 images or 20 MiB, or with an
+#     image past 10 MiB, still meets the refusal.
 #   --name: the name it serves under; --host and --port: the bind of the other text lanes, behind the proxy.
 #   --api-key-file: the box's key, asked on every route but /health, from the file mounted read-only below: a regular
 #     file no other user can read, which TensorFold opens without following a link and reads again when it changes, so
