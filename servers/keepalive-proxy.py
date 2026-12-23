@@ -63,11 +63,12 @@ Ten roles, nothing else:
    fewest requests in flight (v6.52, docs/pair.md).
 
 v6.74: a conversation on a TensorFold lane past the images one request takes (--vision-max-images after its serve, 20
-on both lanes, and 20 MiB of them, 10 MiB each, its server/images.zig) keeps its latest images, and its earlier ones are
-said in words in their place (tensorfold_images): TensorFold refused the request, every turn after it, and a client
-that keeps its images (Claude Code, opencode 1, an SDK) stayed refused; opencode 2 learns a limit only from a refusal,
-and now meets none. Never an image of the last message, the person's own: past a limit alone, the engine's refusal
-says so to them. TensorFold shares its visual tokens between a request's images, so a request with another image
+on both lanes, and 20 MiB of them, 10 MiB each, its server/images.zig), on its chat, messages and responses routes,
+keeps its latest images, and its earlier ones are said in words in their place (tensorfold_images): TensorFold refused
+the request, every turn after it, and a client that keeps its images (Claude Code, opencode 1, an SDK) stayed refused;
+opencode 2 learns a limit only from a refusal, and now meets none. Never an image of the current turn, the person's
+message and the tool results it answers: past a limit alone, the engine's refusal says so to them. TensorFold shares
+its visual tokens between a request's images, so a request with another image
 computes its prompt again from its first image, with this or without it.
 
 v6.73: the DeepSeek V4.1 Flash 1214 lane (beta), served by ds4-dfm-rs as deepseek-v4.1-flash, which names itself
@@ -5103,63 +5104,101 @@ TF_IMAGE_SAID = ("[An earlier image of this conversation is left out here: this 
                  "conversation, at most {most} of them, 10 MiB each and 20 MiB in all, in one request.]")
 
 
+_TF_PERCENT_BYTE = re.compile(r"%[0-9A-Fa-f]{2}")
+
+
 def _tf_image_bytes(block):
-    """The bytes an image block carries, decoded from its data URL or its base64 source as TensorFold counts them (its
-    std.base64 calcSizeForSlice: the padding is none of them), or 0 when it names none here."""
-    if block.get("type") == "image_url":
+    """The bytes an image block carries, decoded as TensorFold decodes them (its server/images.zig, dataBytesOf): a base64
+    data URL or source by std.base64 calcSizeForSlice, its padding none of them, and a data URL without base64 with each
+    %XX one byte (found in review, 2026-12-23: counted as base64); 0 when it names none here (an https URL, a file id)."""
+    if block.get("type") in ("image_url", "input_image"):
         url = block.get("image_url")
         url = url.get("url") if isinstance(url, dict) else url
-        data = url.partition(",")[2] if isinstance(url, str) and url.startswith("data:") else ""
+        if not isinstance(url, str) or url[:5].lower() != "data:":
+            return 0
+        head, _, data = url[5:].partition(",")
+        if head.lower().split(";")[1:2] != ["base64"]:
+            return len(data) - 2 * len(_TF_PERCENT_BYTE.findall(data))
     else:
         src = block.get("source")
         data = src.get("data") if isinstance(src, dict) and isinstance(src.get("data"), str) else ""
     return max(0, len(data) * 3 // 4 - (2 if data.endswith("==") else 1 if data.endswith("=") else 0))
 
 
+def _tf_model_side(entry, responses):
+    """Whether an entry of a conversation is the model's: an assistant message, or on the responses route a function_call
+    or a reasoning item, which TensorFold's responses_translate.zig makes one assistant message."""
+    if not isinstance(entry, dict):
+        return False
+    if not responses:
+        return entry.get("role") == "assistant"
+    kind = entry.get("type") or ("message" if "role" in entry else None)
+    return kind in ("function_call", "reasoning") or (kind == "message" and entry.get("role") == "assistant")
+
+
 def tensorfold_images(body, path, most=None):
-    """(the body to forward, (the images left out, the most) or None). v6.74, on a TensorFold lane alone: TensorFold takes
-    `most` images in one request (--vision-max-images, read in its unit when not given), 10 MiB each and 20 MiB in all
-    (TF_IMAGE_BYTES, TF_IMAGES_BYTES), and refuses past either, a refusal that comes back at every turn of a conversation
-    that keeps its images. Past them, a conversation keeps its latest images, from the newest back, as long as they fit
-    both, and the earlier ones (an image block of a message, or of a tool result in it) are said in words in their place,
-    as is an earlier image past 10 MiB. Never an image of the last message, the person's own: when those alone pass a
-    limit, the body goes as it came, and the engine's refusal says so to them. The body goes as it came on any other lane,
-    route or shape, within the limits, or on any doubt."""
+    """(the body to forward, (the images left out, the most) or None). v6.74, on a TensorFold lane alone, on its chat,
+    messages and responses routes: TensorFold takes `most` images in one request (--vision-max-images, read in its unit
+    when not given), 10 MiB each and 20 MiB in all (TF_IMAGE_BYTES, TF_IMAGES_BYTES), and refuses past either, a refusal
+    that comes back at every turn of a conversation that keeps its images. Past them, a conversation keeps its latest
+    images, from the newest back, as long as they fit both, and the earlier ones (an image block of a message or of a tool
+    result in it, a responses input_image of a message or of a function_call_output) are said in words in their place, as
+    is an earlier image past 10 MiB. Never an image of the current turn, every entry after the model's last one (the
+    person's message and the tool results it answers, a last entry of the model's being its prefill): when those alone
+    pass a limit, the body goes as it came, and the engine's refusal says so to them. The body goes as it came on any
+    other lane, route or shape, within the limits, or on any doubt."""
     if not body or _SERVED["engine"] != "tensorfold":
         return body, None
-    if path.split("?", 1)[0] not in ("/v1/chat/completions", "/v1/messages") or b'"image' not in body:
+    route = path.split("?", 1)[0]
+    if route not in ("/v1/chat/completions", "/v1/messages", "/v1/responses") or b'"image' not in body:
         return body, None
     if most is None:
         texts = unit_texts()
         most = tensorfold_max_images(texts) if texts else None
     if not isinstance(most, int) or most < 1:
         return body, None
-    # every image carries "image at least once, and its bytes are fewer than the body's: within its most and the bytes of
-    # one image, so of all of them too, nothing to read (within 20 MiB of body, an earlier image of 11 MiB went as it
-    # came, and met the engine's refusal at every turn: found in review, 2026-12-23)
-    if body.count(b'"image') <= most and len(body) * 3 // 4 <= TF_IMAGE_BYTES:
+    # every image carries "image at least once (its type, or the image_url of a responses input_image), and its bytes,
+    # base64 or percent-encoded, are no more than the body's: within its most and the bytes of one image, so of all of
+    # them too, nothing to read (within 20 MiB of body, an earlier image of 11 MiB went as it came, and met the engine's
+    # refusal at every turn: found in review, 2026-12-23)
+    if body.count(b'"image') <= most and len(body) <= TF_IMAGE_BYTES:
         return body, None
     try:
         j = json.loads(body)
     except Exception:
         return body, None
-    messages = j.get("messages") if isinstance(j, dict) else None
-    if not isinstance(messages, list) or not messages:
+    responses = route == "/v1/responses"
+    entries = (j.get("input") if responses else j.get("messages")) if isinstance(j, dict) else None
+    if not isinstance(entries, list) or not entries:
         return body, None
-    last = len(messages) - 1
-    found = []          # (the list the image is in, its index there, whether it is the last message's, its bytes)
-    for i, m in enumerate(messages):
-        content = m.get("content") if isinstance(m, dict) else None
+    # the current turn: every entry after the model's last one, a last entry of the model's being its prefill (found in
+    # review, 2026-12-23: only the last message was kept whole, so after a prefill, or with parallel tool results of the
+    # chat shape, some of the turn's own images were left out)
+    side = [_tf_model_side(e, responses) for e in entries]
+    since = max((i for i in range(len(entries) - (1 if side[-1] else 0)) if side[i]), default=-1)
+    found = []          # (the list the image is in, its index there, whether it is of the current turn, its bytes)
+    for i, e in enumerate(entries):
+        if not isinstance(e, dict):
+            continue
+        now = i > since
+        if responses:
+            kind = e.get("type") or ("message" if "role" in e else None)
+            parts = e.get("content") if kind == "message" else e.get("output") if kind == "function_call_output" else None
+            if isinstance(parts, list):
+                found += [(parts, at, now, _tf_image_bytes(p)) for at, p in enumerate(parts)
+                          if isinstance(p, dict) and p.get("type") == "input_image"]
+            continue
+        content = e.get("content")
         if not isinstance(content, list):
             continue
         for at, block in enumerate(content):
             if not isinstance(block, dict):
                 continue
             if block.get("type") == "tool_result" and isinstance(block.get("content"), list):
-                found += [(block["content"], k, i == last, _tf_image_bytes(b)) for k, b in enumerate(block["content"])
+                found += [(block["content"], k, now, _tf_image_bytes(b)) for k, b in enumerate(block["content"])
                           if isinstance(b, dict) and b.get("type") == "image"]
             elif block.get("type") in ("image_url", "image"):
-                found.append((content, at, i == last, _tf_image_bytes(block)))
+                found.append((content, at, now, _tf_image_bytes(block)))
     own = [e for e in found if e[2]]
     count, size = len(own), sum(e[3] for e in own)
     if count > most or size > TF_IMAGES_BYTES or any(e[3] > TF_IMAGE_BYTES for e in own):
@@ -5175,7 +5214,7 @@ def tensorfold_images(body, path, most=None):
         return body, None
     said = TF_IMAGE_SAID.format(most=most)
     for content, at, _, _ in out:
-        content[at] = {"type": "text", "text": said}
+        content[at] = {"type": "input_text" if responses else "text", "text": said}
     try:
         return rewritten(j), (len(out), most)
     except Exception:
