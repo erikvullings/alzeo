@@ -7,7 +7,8 @@ its mode, where the units gave the recipe's temperature 0.6 to every request, an
 where it held 50: past 20, some images were refused in words no client reads as a limit, and a conversation that kept
 them stayed refused at every turn. The proxy (v6.74) now keeps a conversation's latest images and says its earliest
 in words, so that a client that sends its conversation is not refused for its earlier images. Both lanes are still in
-beta. An update now also goes through on a box where the Mistral 5 Nano lane serves.
+beta. An update now also goes through on a box where the Mistral 5 Nano lane serves, and that lane is no longer refused
+a long conversation of images that it serves.
 
 - **Sampling** ([#98](https://github.com/hasso5703/alzeo/issues/98)). With the reasoning: the checkpoint's
   `generation_config.json`, temperature 1.0, top_p 0.95, top_k 20, the thinking set of Qwen4's card and Cyber-Frost's,
@@ -53,6 +54,18 @@ beta. An update now also goes through on a box where the Mistral 5 Nano lane ser
   update went to its end with the Nano serving, and the Nano served on from the same container, still the boot lane.
   `tests/test_install_port_owners.py` reads the lane registry and fails when a lane that serves on the main port has
   no such check; it failed on v1.70.0's installer.
+- **A long conversation of images on the Mistral 5 Nano lane** (v6.74). The proxy has the engine count a request that
+  may be past the lane's pool, and judges it by its size when the engine cannot count it. The Nano engine's count route
+  refused an assistant turn whose content is null and that calls tools, "tool_calls must be a list" (that route skips
+  the conversion of the calls its chat route makes for a Mistral tokenizer), and OpenCode 2.5.1 writes that null for
+  every turn that only calls tools: past some 10.7 MB on the reference box, an OpenCode conversation was judged by its
+  size, the base64 of its images read as text, and refused as too long. Found in use: a session of some 400,000 tokens
+  was refused at 11.3 MB as "about ~4527464 tokens", and OpenCode, taking it for a full context, compacted it and left
+  its images out. The count now leaves that null out, the None the chat route reads: a 30.6 MB OpenCode conversation of
+  12 images, counted at 8,842 tokens, is the 8,842 prompt tokens the engine gives when it serves it. A count that fails
+  anyway now prices the images of a chat or Anthropic body from their headers, as it did on `/v1/responses`; an image by
+  a link or one whose header is not read, and any other medium, keep their bytes in the size. The tests fail on
+  v1.70.0's proxy, with no count and a refusal.
 - **Credit.** The lanes still run TensorFold as MiaAI-Lab's recipe builds it, the image unchanged, with all of the
   recipe's engine settings but these two; the cockpit's note, the lanes' page and the README say so.
 
