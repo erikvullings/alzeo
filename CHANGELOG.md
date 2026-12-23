@@ -30,16 +30,17 @@ the Mistral 5 Nano lane serves.
   "the image processor exceeded the per-image visual-token budget", token for token as the arithmetic says. At 20, past
   the most, TensorFold says "a request may hold at most 20 images", which OpenCode 2 reads as a limit on images; the
   proxy acts first for every client (v6.74).
-- **The proxy, past a lane's images** (v6.74). TensorFold also takes 20 MiB of images in one request, 10 MiB each (its
-  server/images.zig). On a TensorFold lane, a conversation past the images its unit allows, or past those bytes, keeps
-  its latest images, from the newest back, as long as they fit both, and its earlier ones are said in words in their
-  place, as is an earlier image past 10 MiB. An image of the last message is never left out: past a limit alone, the
-  engine's refusal says so to the person. TensorFold shares its visual tokens between a request's images, so a turn
-  that brings another image computes its prompt again from its first image, with the proxy or without it. Reading 24
-  images one by one on the reference box with the 20-image units, Claude Code 2.1.352 met eleven refusals and stopped
-  behind v1.70.0's proxy; through this proxy it read all 24 with no refusal and gave the 24 numbers. OpenCode 2.5.1 met
-  one refusal ("a request may hold at most 20 images (--vision-max-images); it has 24"), cut its images by itself and
-  gave the 24 numbers.
+- **The proxy, past a lane's images** (v6.74). TensorFold also takes 20 MiB of images in one request, 10 MiB each,
+  counted as it decodes them (its server/images.zig). On a TensorFold lane, on the chat, messages and responses routes,
+  a conversation past the images its unit allows, or past those bytes, keeps its latest images, from the newest back,
+  as long as they fit both, and its earlier ones are said in words in their place, as is an earlier image past 10 MiB.
+  An image of the current turn, the person's message and the tool results it answers, is never left out: past a limit
+  alone, the engine's refusal says so to the person. TensorFold shares its visual tokens between a request's images, so
+  a turn that brings another image computes its prompt again from its first image, with the proxy or without it.
+  Reading 24 images one by one on the reference box with the 20-image units, Claude Code 2.1.352 met eleven refusals
+  and stopped behind v1.70.0's proxy; through this proxy it read all 24 with no refusal and gave the 24 numbers.
+  OpenCode 2.5.1 gave the 24 numbers too, with no refusal in the last run; in an earlier one it met the refusal once
+  ("a request may hold at most 20 images (--vision-max-images); it has 24"), cut its images by itself and went on.
 - **An update while the Mistral 5 Nano lane serves.** The installer tells an engine of the box's own lanes on port
   30000 from another program by one check for each lane, and the Mistral 5 Nano lane (v1.70.0) had none: on a box where
   it served, an update stopped at its first step, "Port 30000 is already in use by another program" (found when this
