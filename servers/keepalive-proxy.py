@@ -69,6 +69,10 @@ the request, every turn after it, and a client that keeps its images (Claude Cod
 opencode 2 learns a limit only from a refusal, and now meets none. The current turn's images are no exception, and the
 model is told in each place what was left out and why. TensorFold shares its visual tokens between a request's images,
 so a request with another image computes its prompt again from its first image, with this or without it.
+The size guard no longer refuses a conversation of images it could not count: on the Mistral 5 Nano lane the engine's
+count route refused an assistant turn of content null that calls tools, which opencode 2 writes, and the size decided,
+the base64 of the images read as text; the count now leaves that null out (_nano_count_messages), and a count that fails
+prices a messages body's images from their headers (uncountable_media).
 
 v6.73: the DeepSeek V4.1 Flash 1214 lane (beta), served by ds4-dfm-rs as deepseek-v4.1-flash, which names itself
 "ds4.c" on /v1/models (DS4_ENGINE): one of this box's lanes for a pair (LANE_NAMES), its unit one a request waits for
@@ -3065,21 +3069,26 @@ def _media_tokens(block):
     ds4 = _SERVED["engine"] == DS4_ENGINE and block.get("type") in IMAGE_BLOCKS
     fallback = (DS4_PLAN_MOST[2] if ds4 else _image_ceiling() if block.get("type") in IMAGE_BLOCKS else
                 _video_tokens() if block.get("type") in VIDEO_BLOCKS else TOKENS_PER_MEDIA)
-    data = _media_payload(block)
-    if not data:
-        return fallback
-    prefix = data[:(MEDIA_HEADER_BYTES * 4 // 3) // 4 * 4]
-    try:
-        raw = base64.b64decode(prefix, validate=False)
-    except Exception:
-        return fallback
-    dims = _image_dims(raw)
+    dims = _media_dims(block)
     if not dims:
         return fallback
     if ds4:
         plan = ds4_plan(*dims)
         return plan[2] if plan else fallback
     return _image_tokens(*dims) or fallback
+
+
+def _media_dims(block):
+    """(width, height) read from the header of a media block's base64 payload, or None."""
+    data = _media_payload(block)
+    if not data:
+        return None
+    prefix = data[:(MEDIA_HEADER_BYTES * 4 // 3) // 4 * 4]
+    try:
+        raw = base64.b64decode(prefix, validate=False)
+    except Exception:
+        return None
+    return _image_dims(raw)
 
 
 # The fields of an Anthropic body that make its prompt, which the engine's own count route
@@ -3170,6 +3179,18 @@ def _strip_media(messages, media):
     return out
 
 
+def _nano_count_messages(messages):
+    """v6.74: the Nano engine's /tokenize refuses an assistant turn whose content is null and that calls tools ("tool_calls
+    must be a list, got ValidatorIterator": that route skips the tool_calls conversion its chat route makes for a Mistral
+    tokenizer, maybe_serialize_tool_calls), and OpenCode 2.5.1 writes that null for a turn that only calls tools: the
+    count failed and the size decided, the base64 of its images read as text (2026-12-23, an 11.3 MB chat of some
+    400,000 tokens refused as about 4.5 million). Left out, the key is the None the chat route reads: the same turn,
+    counted (measured on the box, 88 tokens either way for an empty content and none)."""
+    return [{k: v for k, v in m.items() if k != "content"}
+            if isinstance(m, dict) and m.get("role") == "assistant" and "content" in m and m["content"] is None
+            and isinstance(m.get("tool_calls"), list) and m["tool_calls"] else m for m in messages]
+
+
 # The media of the shapes the engine's count cannot take (2026-10-17): /v1/responses' input
 # items and /generate's image_data, video_data and audio_data. Judged by their bytes where a wedge
 # is possible, one byte a token, a base64 photo was a token per byte and refused as too long
@@ -3227,17 +3248,37 @@ def responses_text(j, media):
 
 
 def uncountable_media(body, path):
-    """(tokens, bytes): what the media of a /v1/responses or /generate body cost, by
-    _media_tokens, and how many bytes of the body their payloads are. (0, 0) for any other."""
-    route = path.split("?")[0]
-    if route not in ("/v1/responses", "/generate"):
-        return 0, 0
+    """(tokens, bytes): what the media of a body cost, by _media_tokens, and how many bytes of the body their payloads
+    are: /v1/responses' input items, /generate's media fields, and (v6.74) the images of a messages body whose size its
+    header gives, a chat's content parts and an Anthropic one's blocks, inside its tool results too. (0, 0) for any other.
+
+    v6.74: a messages body is counted by the engine, its images priced from their headers; one it cannot count was
+    judged by its size whole, the base64 of its images read as text (2026-12-23 on the Nano, an OpenCode chat of 11.3 MB
+    and some 400,000 tokens refused as about 4.5 million). Only an image whose header is read is priced so, at what it
+    costs: one by a link or unread, and any other medium, keep their bytes in the size, an upper count where a wedge is
+    possible, as before."""
     try:
         j = json.loads(body)
     except Exception:
         return 0, 0
     if not isinstance(j, dict):
         return 0, 0
+    route = path.split("?")[0]
+    if route not in ("/v1/responses", "/generate"):
+        if not isinstance(j.get("messages"), list):
+            return 0, 0
+        tokens = size = 0
+        stack = [m.get("content") for m in j["messages"] if isinstance(m, dict)]
+        while stack:
+            v = stack.pop()
+            if isinstance(v, list):
+                stack.extend(v)
+            elif isinstance(v, dict) and v.get("type") == "tool_result":
+                stack.append(v.get("content"))
+            elif isinstance(v, dict) and v.get("type") in IMAGE_BLOCKS and _media_dims(v):
+                tokens += _media_tokens(v)
+                size += len(_media_payload(v))
+        return tokens, size
     found = []                          # (kind, payload)
     if route == "/generate":
         for field, kind in NATIVE_MEDIA_FIELDS.items():
@@ -3360,6 +3401,7 @@ def tokenize_count(body, path):
         elif isinstance(j.get("messages"), list):
             req["messages"] = _strip_media(j["messages"], media)
             if _nano_serving():
+                req["messages"] = _nano_count_messages(req["messages"])
                 # TokenizeChatRequest.to_chat_completion_request on the pinned engine.
                 for k in ("reasoning_effort", "chat_template_kwargs", "add_generation_prompt",
                           "continue_final_message", "add_special_tokens", "documents", "response_format"):
@@ -11233,7 +11275,8 @@ class H(BaseHTTPRequestHandler):
                     # Where a wedge is possible the bound decides instead (2026-10-16): the
                     # average let a body of digits, one token each, past the limit uncounted
                     # (found in review, 2026-10-16), into the zone the engine never admits.
-                    # Its media by what they cost, not by their bytes (2026-10-17, uncountable_media).
+                    # Its media by what they cost, not by their bytes (2026-10-17, uncountable_media), a messages
+                    # body's images too (v6.74).
                     media, media_bytes = uncountable_media(body, self.path)
                     guess = (len(body) - media_bytes) / (CHARS_PER_TOKEN_MIN if wedge_possible(pool)
                                                          else NOCOUNT_CHARS_PER_TOKEN) + media
