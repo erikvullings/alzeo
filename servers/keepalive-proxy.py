@@ -5101,11 +5101,11 @@ TF_IMAGE_BYTES = 10 << 20
 TF_IMAGES_BYTES = 20 << 20
 TF_IMAGE_SAID = ("[An image of this conversation is left out here: this model reads at most {most} images in one request, "
                  "10 MiB each and 20 MiB in all, the conversation's latest.]")
-# a body past what TensorFold takes in one HTTP request (its http_body.zig, 32 MiB) is read and rewritten one at a time:
-# the trim holds about twice the body more (measured on the reference box: 500 MiB more for 250 MiB of body), and three
-# of them at once took the proxy past its MemoryMax=2G, every stream cut (found in review, 2026-12-23)
-TF_BODY_BYTES = 32 << 20
-_TF_ONE_BIG = threading.Lock()
+# every trim is one at a time: it holds about twice its body more than the body's own reservation (BODY_BUDGET_BYTES)
+# counts, measured on the reference box at 500 MiB more for 250 MiB of body, and trims at once of bodies within that
+# budget could take the proxy past its MemoryMax=2G, every stream cut (found in review, 2026-12-23); a trim takes a
+# second at most, and only a body past the shortcuts below has one
+_TF_ONE_TRIM = threading.Lock()
 
 
 def _tf_route(path):
@@ -5193,10 +5193,8 @@ def tensorfold_images(body, path, most=None):
     # refusal at every turn: found in review, 2026-12-23)
     if not escaped and body.count(b'"image') <= most and len(body) <= TF_IMAGE_BYTES:
         return body, None
-    if len(body) > TF_BODY_BYTES:
-        with _TF_ONE_BIG:
-            return _tf_trim(body, most, route == "responses")
-    return _tf_trim(body, most, route == "responses")
+    with _TF_ONE_TRIM:
+        return _tf_trim(body, most, route == "responses")
 
 
 def _tf_trim(body, most, responses):

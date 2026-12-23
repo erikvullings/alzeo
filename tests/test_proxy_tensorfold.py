@@ -670,23 +670,22 @@ class TheImagesPastItsMost(unittest.TestCase):
                                  path="/v1/messages")
         self.assertEqual(left, (1, 20))
 
-    def test_a_body_past_what_tensorfold_takes_is_trimmed_one_at_a_time(self):
-        # the trim holds about twice the body more: past TensorFold's 32 MiB of body, one at a time (found in review,
-        # 2026-12-23: three bodies of 250 MiB at once took the proxy past its MemoryMax=2G)
+    def test_every_trim_is_one_at_a_time(self):
+        # a trim holds about twice its body more than the body's reservation counts: trims at once, of bodies within
+        # that budget, could take the proxy past its MemoryMax=2G (found in review, 2026-12-23: past 32 MiB alone, then
+        # every size); the lock is released after each, a refusal of the parse included
         held = []
         real = self.mod._tf_trim
         def trim(body, most, responses):
-            held.append(self.mod._TF_ONE_BIG.locked())
+            held.append(self.mod._TF_ONE_TRIM.locked())
             return real(body, most, responses)
-        small = json.dumps(chat_images(24)).encode()
-        big = json.dumps(chat_images(24, text="x" * 500)).encode()
-        self.assertLess(len(small), len(big))
-        with mock.patch.object(self.mod, "_tf_trim", trim), \
-                mock.patch.object(self.mod, "TF_BODY_BYTES", (len(small) + len(big)) // 2):
-            self.assertEqual(self.mod.tensorfold_images(small, CHAT, 20)[1], (4, 20))
-            self.assertEqual(self.mod.tensorfold_images(big, CHAT, 20)[1], (4, 20))
-        self.assertEqual(held, [False, True])
-        self.assertFalse(self.mod._TF_ONE_BIG.locked())
+        with mock.patch.object(self.mod, "_tf_trim", trim):
+            for body in (json.dumps(chat_images(24)).encode(), json.dumps(chat_images(24, text="x" * 500)).encode()):
+                self.assertEqual(self.mod.tensorfold_images(body, CHAT, 20)[1], (4, 20))
+            bad = b'{not json ' + b'"image' * 25
+            self.assertEqual(self.mod.tensorfold_images(bad, CHAT, 20), (bad, None))
+        self.assertEqual(held, [True, True, True])
+        self.assertFalse(self.mod._TF_ONE_TRIM.locked())
 
     def test_a_key_written_with_an_escape_is_read(self):
         # "\u0069mage_url" decodes to image_url: the byte scans did not see it, the body went as it came and the engine
