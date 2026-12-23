@@ -23,6 +23,9 @@ outlined square and the letters TM, in the page's own colour), for the Inkling 2
 Machines icon (1.106.0, its latest on 2026-11-24), and the model's repository at the lane's pinned revision ships no
 logo. The name belongs to its owner, and the cockpit shows it only to say which model the lane runs.
 
+`meta-models.svg` is no maker's mark: a plain badge of Meta Models' initials, drawn for the cockpit like the Thinking
+Machines one, for the Muse Glimmer 1.5 lane. The cockpit shows it only to identify the model publisher.
+
 `ovis.svg` is no maker's mark either: a plain badge of the model's name, the letters Ov of OvisOCR3, drawn for the cockpit
 like the Thinking Machines one, for the OvisOCR3 lane. Lobe Icons has no icon of its publisher, ATH-MaaS on Hugging Face,
 nor of Ovis (1.107.0, its latest on 2026-12-02). The name belongs to its owner, and the cockpit shows it only to say which

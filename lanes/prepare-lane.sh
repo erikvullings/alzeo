@@ -5,7 +5,8 @@
 # lanes' images (one image for the two Nemotron lanes, one for Qwen3.8 Flash-Next FP4-Local and Ornith), and llama.cpp's
 # image for the Qwen3.8 Flash-Next Unsloth GGUF and NVIDIA Nemotron Transcribe lanes, the 27B lane's SGLang image for
 # the Liquid AI LFM2.5 24B-A2B lane, vLLM's own nightly image for the Liquid AI LFM3 lane, and SGLang's
-# inkling-2-mini image for the Inkling 2 Mini lane, SGLang's qwen4 image for the Qwen4 35B-A3B lane, the TensorFold
+# inkling-2-mini image for the Inkling 2 Mini lane, SGLang's Muse-enabled image for Muse Glimmer, SGLang's qwen4 image
+# for the Qwen4 35B-A3B lane, the TensorFold
 # image for the Qwen4 35B-A3B FP8 and Cyber-Frost 35B FP8 lanes (refused while no digest of it is pinned), ds4-dfm-rs's
 # image for the DeepSeek V4.1 Flash 1214 lane (beta) with its pack's files, its model assembled from their ranges, and
 # the 27B lane's SGLang image for the pplx-embed v1 0.6B and Mistral Multimodal Embed 1B lanes, each by its own
@@ -18,7 +19,7 @@
 # draft, its config set for the window the unit serves. Each download is refused before its
 # first byte when its room is not there.
 #
-#   ./lanes/prepare-lane.sh image|video|kolibri|nemotron|nemotron-super|flash-local|ornith-122b|flash-unsloth|image-h3|transcribe|lfm25|lfm3|inkling|qwen4-35b|qwen4-35b-fp8|cyber-frost-35b|deepseek-v41|embeddings|clipstral|ocr
+#   ./lanes/prepare-lane.sh image|video|kolibri|nemotron|nemotron-super|flash-local|ornith-122b|flash-unsloth|image-h3|transcribe|lfm25|lfm3|inkling|muse-glimmer|qwen4-35b|qwen4-35b-fp8|cyber-frost-35b|deepseek-v41|embeddings|clipstral|ocr
 #   ./lanes/prepare-lane.sh flash|27b [<target>]
 #
 # The target is the one the Load loads, for the two lanes whose preparation fetches a
@@ -41,11 +42,11 @@ set -euo pipefail
 # exact-argv sudoers is rendered from it and has to match the cockpit's own calls (2026-10-22).
 while [ -n "${HOME:-}" ] && [ "$HOME" != / ] && [ "${HOME%/}" != "$HOME" ]; do HOME="${HOME%/}"; done; export HOME
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-usage(){ echo "usage: ./lanes/prepare-lane.sh <image|video|kolibri|nemotron|nemotron-super|flash-local|ornith-122b|flash-unsloth|image-h3|transcribe|lfm25|lfm3|inkling|qwen4-35b|qwen4-35b-fp8|cyber-frost-35b|deepseek-v41|embeddings|clipstral|ocr> | <flash|27b> [<target>]" >&2; exit 2; }
+usage(){ echo "usage: ./lanes/prepare-lane.sh <image|video|kolibri|nemotron|nemotron-super|flash-local|ornith-122b|flash-unsloth|image-h3|transcribe|lfm25|lfm3|inkling|muse-glimmer|qwen4-35b|qwen4-35b-fp8|cyber-frost-35b|deepseek-v41|embeddings|clipstral|ocr> | <flash|27b> [<target>]" >&2; exit 2; }
 die(){ printf '\n'"${C_ERR-}"'ERROR:'"${C_OFF-}"' %s\n' "$*" >&2; exit 1; }
 section(){ printf '\n'"${C_STEP-}${C_MARK-}"'%s'"${C_OFF-}"'\n' "$*"; }
 case "${1:-}" in
-  image|video|kolibri|nemotron|nemotron-super|flash-local|ornith-122b|flash-unsloth|image-h3|transcribe|lfm25|lfm3|inkling|qwen4-35b|qwen4-35b-fp8|cyber-frost-35b|deepseek-v41|embeddings|clipstral|ocr) [ "$#" -eq 1 ] || usage ;;
+  image|video|kolibri|nemotron|nemotron-super|flash-local|ornith-122b|flash-unsloth|image-h3|transcribe|lfm25|lfm3|inkling|muse-glimmer|qwen4-35b|qwen4-35b-fp8|cyber-frost-35b|deepseek-v41|embeddings|clipstral|ocr) [ "$#" -eq 1 ] || usage ;;
   flash|27b) [ "$#" -le 2 ] || usage ;;
   *) usage ;;
 esac
@@ -288,7 +289,7 @@ prepare_27b(){
 }
 
 case "$1" in
-  image|video|kolibri|nemotron|nemotron-super|flash-local|ornith-122b|flash-unsloth|image-h3|transcribe|lfm25|lfm3|inkling|qwen4-35b|qwen4-35b-fp8|cyber-frost-35b|deepseek-v41|embeddings|clipstral|ocr)
+  image|video|kolibri|nemotron|nemotron-super|flash-local|ornith-122b|flash-unsloth|image-h3|transcribe|lfm25|lfm3|inkling|muse-glimmer|qwen4-35b|qwen4-35b-fp8|cyber-frost-35b|deepseek-v41|embeddings|clipstral|ocr)
     # its checkpoint comes with its switch, as for any Load: no target here
     CONFIG_DIR="$HOME/.config/qwen38"; REPO_DIR="$HERE"
     # shellcheck source=lanes/lanes.sh

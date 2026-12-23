@@ -957,6 +957,7 @@ function defaultLogSource(){
     : u === ORNITH_UNIT ? 'qwen38-ornith-122b' : u === FLASH_UNSLOTH_UNIT ? 'qwen38-flash-unsloth'
     : u === TRANSCRIBE_UNIT ? 'qwen38-transcribe'
     : u === LFM25_UNIT ? 'qwen38-lfm25' : u === LFM3_UNIT ? 'qwen38-lfm3' : u === INKLING_UNIT ? 'qwen38-inkling'
+    : u === MUSE_GLIMMER_UNIT ? 'qwen38-muse-glimmer'
     : u === QWEN4_35B_UNIT ? 'qwen38-qwen4-35b' : u === QWEN4_35B_FP8_UNIT ? 'qwen38-qwen4-35b-fp8'
     : u === CYBER_FROST_35B_UNIT ? 'qwen38-cyber-frost-35b' : u === DEEPSEEK_V41_UNIT ? 'qwen38-deepseek-v41'
     : BESIDE_UNITS.has(u) ? u.replace(/\.service$/, '') : 'qwen38-sglang';

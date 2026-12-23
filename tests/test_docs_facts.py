@@ -168,19 +168,21 @@ class TheDiskNeedsAreThePreflights(unittest.TestCase):
                 .replace("qwen4-35b-a3b-fp8", "qwen4-35b-fp8").replace("cyber-frost-35b-fp8", "cyber-frost-35b")
                 .replace("qwen4-35b-a3b", "qwen4-35b").replace("deepseek-v4.1-flash-1214", "deepseek-v41")
                 .replace("pplx-embed-v1-0.6b", "embeddings")
-                .replace("mistral-multimodal-embed-1b", "clipstral").replace("ovisocr3", "ocr"):
+                .replace("mistral-multimodal-embed-1b", "clipstral").replace("ovisocr3", "ocr")
+                .replace("muse-glimmer-1.5-30b", "muse-glimmer"):
                 re.findall(r"\d+", inside.split(";")[0])[-1] for name, inside in
                 re.findall(r"the (image|video|Kolibri|Nemotron Super|Nemotron|Flash\s+FP4-Local|Ornith\s+122B"
                            r"|Qwen3\.8\s+Flash-Next\s+Unsloth\s+GGUF|MiniMax-H3-Image"
                            r"|NVIDIA\s+Nemotron\s+Transcribe|Liquid\s+AI\s+LFM2\.5\s+24B-A2B|Liquid\s+AI\s+LFM3|Inkling\s+2\s+Mini"
                            r"|Qwen4\s+35B-A3B\s+FP8|Cyber-Frost\s+35B\s+FP8|Qwen4\s+35B-A3B|DeepSeek\s+V4\.1\s+Flash\s+1214"
-                           r"|pplx-embed\s+v1\s+0\.6B|Mistral\s+Multimodal\s+Embed\s+1B|OvisOCR3) lane\s+\(([^)]*)\)", overview)}
+                           r"|pplx-embed\s+v1\s+0\.6B|Mistral\s+Multimodal\s+Embed\s+1B|OvisOCR3"
+                           r"|Muse\s+Glimmer\s+1\.5\s+30B) lane\s+\(([^)]*)\)", overview)}
         flags = dict(re.findall(r"--no-(image-h3|image|video|kolibri|nemotron-super|nemotron|flash-local|ornith-122b|flash-unsloth|transcribe"
-                                r"|lfm25|lfm3|inkling|qwen4-35b-fp8|qwen4-35b|cyber-frost-35b|deepseek-v41|embeddings|clipstral|ocr)\s+leave the .*?"
+                                r"|lfm25|lfm3|inkling|muse-glimmer|qwen4-35b-fp8|qwen4-35b|cyber-frost-35b|deepseek-v41|embeddings|clipstral|ocr)\s+leave the .*?"
                                 r"\((?:vLLM, |llama\.cpp, |SGLang, |TEI, |PyTorch, |TensorFold, |ds4-dfm-rs, )?(\d+) GB\)", sh, re.S))
         self.assertEqual(set(said), {"image", "video", "kolibri", "nemotron", "nemotron-super", "flash-local", "ornith-122b",
                                      "flash-unsloth", "image-h3", "transcribe", "lfm25", "lfm3", "inkling", "qwen4-35b",
-                                     "qwen4-35b-fp8", "cyber-frost-35b", "deepseek-v41", "embeddings", "clipstral", "ocr"}, overview)
+                                     "muse-glimmer", "qwen4-35b-fp8", "cyber-frost-35b", "deepseek-v41", "embeddings", "clipstral", "ocr"}, overview)
         self.assertEqual(said, flags)
         # and its summary at the end of a run (lane_line) the same: the DeepSeek lane's said 250 GB, its llama.cpp pack's,
         # once the lane ran on ds4-dfm-rs (2026-12-17); the Qwen4 35B-A3B lane's size follows its point (a variable)

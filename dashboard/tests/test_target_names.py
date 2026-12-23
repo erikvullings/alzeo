@@ -28,6 +28,7 @@ PINS = {"stock": ("install.sh", "STOCK_REPO"), "uncensored": ("install.sh", "UNC
         "video": ("install-video.sh", "VIDEO_MODEL_PIN"), "image-h3": ("install-image-h3.sh", "IMAGE_H3_MODEL_PIN"),
         "transcribe": ("install-transcribe.sh", "TRANSCRIBE_REPO"), "lfm25": ("install-lfm25.sh", "LFM25_REPO"),
         "lfm3": ("install-lfm3.sh", "LFM3_REPO"), "inkling": ("install-inkling.sh", "INKLING_REPO"),
+        "muse-glimmer": ("install-muse-glimmer.sh", "MUSE_REPO"),
         "qwen4-35b": ("install-qwen4-35b.sh", "QWEN4_35B_REPO"), "qwen4-35b-uncensored": ("install-qwen4-35b.sh", "QWEN4_35B_UNC_REPO"),
         "qwen4-35b-fp8": ("install-qwen4-35b-fp8.sh", "QWEN4_35B_FP8_REPO"),
         "cyber-frost-35b": ("install-cyber-frost-35b.sh", "CYBER_FROST_35B_REPO"),
@@ -40,7 +41,7 @@ PUBLISHER = {"RadixArk": "RadixArk", "edp1096": "edp1096", "Qwen": "Qwen", "nvid
              "unsloth": "Unsloth", "atakans": "atakans", "mradermacher": "mradermacher", "LiquidAI": "Liquid AI",
              "thinkingmachines": "Thinking Machines", "perplexity-ai": "Perplexity",
              "mistralai": "Mistral AI", "ATH-MaaS": "ATH-MaaS", "Blackfrost-AI": "Blackfrost AI",
-             "Baekpica": "Baekpica"}
+             "Baekpica": "Baekpica", "meta-models": "Meta Models"}
 # a precision the repository's name does not say: Aleph Alpha's own release of Kolibri-1 is its FP8 build, and
 # Unsloth's GGUF repository holds every quantization of the model, the lane serving its UD-Q4_K_XL folder or its
 # UD-IQ3_XXS one, each read off the folder of the part its installer pins first (PRECISION below); mradermacher's GGUF
@@ -86,6 +87,17 @@ class EachVersionHasItsOfficialName(unittest.TestCase):
                 for w in words(name.rsplit(" · ", 1)[0]):
                     self.assertTrue(w in said or w in UNSAID.get(target, ()), (target, w, repo))
                 self.assertEqual("abliterated" in model.lower(), "abliterated" in name, (name, repo))
+
+    def test_muse_card_does_not_claim_bf16_or_multimodal_serving(self):
+        card = re.search(r"\[MUSE_GLIMMER_UNIT\]: \{([^\n]+)\}", BASE).group(1)
+        self.assertIn("NVFP4", card)
+        self.assertIn("Text only", card)
+        self.assertIn("1M context", card)
+        self.assertIn("image and video input are not enabled", card)
+        self.assertIn("Quality against BF16 has not been measured", card)
+        self.assertEqual(self.short["muse-glimmer"], "NVFP4 · Meta Models")
+        self.assertIn("NVFP4", table("TARGET_LINE")["muse-glimmer"])
+        self.assertIn("text only", table("TARGET_LINE")["muse-glimmer"])
 
     def test_a_versions_button_says_its_precision_and_its_publisher_where_its_lane_has_several(self):
         for target in ("stock", "uncensored", "fp8", "uncensored-fp8", "arete", "daisyrose", "flash", "flash-uncensored",

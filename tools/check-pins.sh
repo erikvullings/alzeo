@@ -112,6 +112,9 @@ eval "$l3line"
 # The Inkling 2 Mini lane's: Thinking Machines' checkpoint and SGLang's inkling-2-mini image, pulled as published.
 iline="$(grep -E '^INKLING_(REPO|REV|IMAGE)=' "$REPO_DIR/lanes/install-inkling.sh")"
 eval "$iline"
+# The Muse Glimmer lane's: the upstream NVFP4 target, DFlash assistant and Muse-enabled image.
+mline="$(grep -E '^MUSE_(REPO|REV|DRAFT_REPO|DRAFT_REV|IMAGE)=' "$REPO_DIR/lanes/install-muse-glimmer.sh")"
+eval "$mline"
 # The Qwen4 35B-A3B lane's: RadixArk's NVFP4 and its DFlash2 draft, and SGLang's qwen4 image, pulled as published.
 qline="$(grep -E '^QWEN4_35B_(REPO|REV|UNC_REPO|UNC_REV|DRAFT_REPO|DRAFT_REV|IMAGE)=' "$REPO_DIR/lanes/install-qwen4-35b.sh")"
 eval "$qline"
@@ -586,6 +589,9 @@ echo "Liquid AI LFM3 lane"
 check_model  lfm3           "$LFM3_REPO" "$LFM3_REV"
 echo "Inkling 2 Mini lane"
 check_model  inkling        "$INKLING_REPO" "$INKLING_REV"
+echo "Muse Glimmer 1.5 30B lane"
+check_model  muse-glimmer   "$MUSE_REPO" "$MUSE_REV"
+check_model  muse-glimmer-draft "$MUSE_DRAFT_REPO" "$MUSE_DRAFT_REV"
 echo "Qwen4 35B-A3B lane"
 check_model  qwen4-35b       "$QWEN4_35B_REPO" "$QWEN4_35B_REV"
 check_model  qwen4-35b-draft "$QWEN4_35B_DRAFT_REPO" "$QWEN4_35B_DRAFT_REV"
@@ -669,6 +675,7 @@ check_image flash-unsloth  "$FLASH_UNSLOTH_IMAGE"
 check_image deepseek-v41   "$DEEPSEEK_V41_IMAGE"
 check_image lfm3           "$LFM3_IMAGE"
 check_image inkling        "$INKLING_IMAGE"
+check_image muse-glimmer   "$MUSE_IMAGE"
 check_image qwen4-35b-image "$QWEN4_35B_IMAGE"
 # The TensorFold lanes' image, once this project publishes it. Until its digest is pinned there is no pin to ask about:
 # the placeholder is said as such, neither "ok" nor counted, and the lanes' installers refuse to pull it.

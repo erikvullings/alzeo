@@ -1,0 +1,48 @@
+[Unit]
+Description=Muse Glimmer 1.5 30B NVFP4 + DFlash-2 (SGLang, OpenAI+Anthropic API :__PORT__)
+Wants=network-online.target
+Requires=docker.service
+Conflicts=qwen38-sglang.service qwen38-flash.service qwen38-image.service qwen38-video.service qwen38-kolibri.service qwen38-nemotron.service qwen38-nemotron-super.service qwen38-flash-local.service qwen38-ornith-122b.service qwen38-flash-unsloth.service qwen38-image-h3.service qwen38-transcribe.service qwen38-lfm25.service qwen38-lfm3.service qwen38-inkling.service qwen38-qwen4-35b.service qwen38-qwen4-35b-fp8.service qwen38-cyber-frost-35b.service qwen38-deepseek-v41.service
+After=network-online.target docker.service qwen38-sglang.service qwen38-flash.service qwen38-image.service qwen38-video.service qwen38-kolibri.service qwen38-nemotron.service qwen38-nemotron-super.service qwen38-flash-local.service qwen38-ornith-122b.service qwen38-flash-unsloth.service qwen38-image-h3.service qwen38-transcribe.service qwen38-lfm25.service qwen38-lfm3.service qwen38-inkling.service qwen38-qwen4-35b.service qwen38-qwen4-35b-fp8.service qwen38-cyber-frost-35b.service qwen38-deepseek-v41.service
+
+[Service]
+Type=simple
+User=__USER__
+Group=__GROUP__
+ExecStartPre=-/usr/bin/docker rm -f qwen38-muse-glimmer
+ExecStartPre=/bin/bash __HOME__/.config/qwen38/engine-preflight.sh qwen38-muse-glimmer.service
+ExecStartPre=/bin/bash __HOME__/.config/qwen38/engine-secrets.sh
+ExecStart=/bin/bash -c 'exec /usr/bin/docker run --rm --name qwen38-muse-glimmer --gpus all \
+  --memory 100g --memory-swap 100g --shm-size 16g --network host --ipc=host \
+  -e TORCHINDUCTOR_CACHE_DIR=/cache/inductor \
+  -e SGLANG_ENABLE_REQUEST_HEADER_OVERRIDES=1 \
+  -e SGLANG_ENABLE_HEALTH_ENDPOINT_GENERATION=0 \
+  -e SGLANG_DISTRIBUTED_INIT_METHOD_OVERRIDE=file:///tmp/sglang-rdv \
+  -e GLOO_SOCKET_IFNAME=lo -e NCCL_SOCKET_IFNAME=lo \
+  -e HF_HUB_OFFLINE=1 \
+  -v __HOME__/.config/qwen38/muse-glimmer-cache:/cache \
+  -v __HOME__/.config/qwen38/muse-glimmer-cache/sglang:/root/.cache/sglang \
+  -v __HF_CACHE__:/root/.cache/huggingface \
+  --mount type=bind,source=__HOME__/.config/qwen38/engine-secrets.yaml,target=/out/engine-secrets.yaml,readonly \
+  __IMAGE__ \
+  python3 -m sglang.launch_server \
+    --model-path __MODEL__ --revision __REV__ --tp 1 --ep 1 \
+    --served-model-name muse-glimmer-1.5-30b \
+    --context-length 1048576 --mem-fraction-static 0.54 --swa-full-tokens-ratio 0.1 --max-total-tokens 1064960 --max-running-requests 8 \
+    --language-model-only --kv-cache-dtype bf16 \
+    --reasoning-parser muse --tool-call-parser muse \
+    --speculative-algorithm DFLASH \
+    --speculative-draft-model-path __DRAFT_MODEL__ \
+    --speculative-draft-model-quantization modelopt_fp4 \
+    --speculative-draft-kv-cache-dtype bf16 \
+    --speculative-num-draft-tokens 16 \
+    --sleep-on-idle --enable-metrics --enable-cache-report \
+    --config /out/engine-secrets.yaml \
+    --host __ENGINE_BIND__ --port __PORT__'
+ExecStop=-/usr/bin/docker stop -t 20 qwen38-muse-glimmer
+Restart=always
+SuccessExitStatus=137 143
+RestartSec=15
+
+[Install]
+WantedBy=multi-user.target

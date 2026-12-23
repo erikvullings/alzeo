@@ -272,7 +272,7 @@ UNITS = ("qwen38-sglang.service", "qwen38-flash.service", "qwen38-image.service"
          "qwen38-video.service", "qwen38-kolibri.service", "qwen38-nemotron.service",
          "qwen38-nemotron-super.service", "qwen38-flash-local.service", "qwen38-ornith-122b.service",
          "qwen38-flash-unsloth.service", "qwen38-image-h3.service", "qwen38-transcribe.service",
-         "qwen38-lfm25.service", "qwen38-lfm3.service", "qwen38-inkling.service", "qwen38-qwen4-35b.service",
+         "qwen38-lfm25.service", "qwen38-lfm3.service", "qwen38-inkling.service", "qwen38-muse-glimmer.service", "qwen38-qwen4-35b.service",
          "qwen38-qwen4-35b-fp8.service", "qwen38-cyber-frost-35b.service", "qwen38-deepseek-v41.service",
          "qwen38-embed.service", "qwen38-clipstral.service", "qwen38-ocr.service", "qwen38-keepalive.service")
 # The speech lane (install-speech.sh): Qwen3-ASR and Kokoro on the CPU, beside whichever engine serves. It is
@@ -286,7 +286,8 @@ JOURNAL_UNITS = UNITS + (AGENT_UNIT, SPEECH_UNIT, COCKPIT_UNIT)   # what the Log
 # 35B-A3B lanes', SGLang each on its own, and the OCR lane's, SGLang 1.0.0 on the GPU beside the lane that serves). The Kolibri and
 # Nemotron lanes' vLLM writes neither, so they are only in CONTAINERS, the list the
 # Logs tab, the diagnostics bundle and the container stats read.
-SGL_CONTAINERS = ("qwen38-sglang", "qwen38-flash", "qwen38-lfm25", "qwen38-inkling", "qwen38-qwen4-35b", "qwen38-ocr")
+SGL_CONTAINERS = ("qwen38-sglang", "qwen38-flash", "qwen38-lfm25", "qwen38-inkling", "qwen38-muse-glimmer",
+                  "qwen38-qwen4-35b", "qwen38-ocr")
 # The OCR lane's engine runs BESIDE the lane that serves: its stacks are dumped with the others (pyspy-scheduler.sh), but
 # the serving lane's readouts (decode telemetry, the zombie guard) read only the text lanes' containers. With a vLLM or
 # llama.cpp lane serving and the OCR lane beside it, they took the OCR engine for the serving one and showed its figures
@@ -309,6 +310,7 @@ UNIT2CONT = {"qwen38-sglang.service": "qwen38-sglang",
              "qwen38-lfm25.service": "qwen38-lfm25",
              "qwen38-lfm3.service": "qwen38-lfm3",
              "qwen38-inkling.service": "qwen38-inkling",
+             "qwen38-muse-glimmer.service": "qwen38-muse-glimmer",
              "qwen38-qwen4-35b.service": "qwen38-qwen4-35b",
              "qwen38-qwen4-35b-fp8.service": "qwen38-qwen4-35b-fp8",
              "qwen38-cyber-frost-35b.service": "qwen38-cyber-frost-35b",
@@ -2016,6 +2018,9 @@ LFM25_UNIT_PATH = SYSTEMD_DIR / LFM25_UNIT
 # unit of lc.TEXT_UNITS as the LFM2.5 lane's, with every SGLang belt.
 INKLING_UNIT = "qwen38-inkling.service"
 INKLING_UNIT_PATH = SYSTEMD_DIR / INKLING_UNIT
+# The Muse Glimmer lane: SGLang's Muse-enabled image, on the text port behind the proxy.
+MUSE_GLIMMER_UNIT = "qwen38-muse-glimmer.service"
+MUSE_GLIMMER_UNIT_PATH = SYSTEMD_DIR / MUSE_GLIMMER_UNIT
 # The Qwen4 35B-A3B lane: SGLang on the image its cookbook gives Qwen4, on the text port behind the proxy, a text unit of
 # lc.TEXT_UNITS as the Inkling 2 Mini lane's, with every SGLang belt.
 QWEN4_35B_UNIT = "qwen38-qwen4-35b.service"
@@ -3329,7 +3334,7 @@ def collect_opencode():
         if key == "real":
             for prov, pv in (cfg.get("provider") or {}).items():
                 if prov not in ("qwen38", "flashnext", "kolibri", "nemotron", "nemotron-super", "flash-local", "ornith-122b",
-                                "flash-unsloth", "lfm25", "lfm3", "inkling", "qwen4-35b", "qwen4-35b-fp8", "cyber-frost-35b",
+                                "flash-unsloth", "lfm25", "lfm3", "inkling", "muse-glimmer", "qwen4-35b", "qwen4-35b-fp8", "cyber-frost-35b",
                                 "deepseek-v41"):
                     continue
                 for mid, mv in (pv.get("models") or {}).items():
@@ -3356,7 +3361,8 @@ def collect_opencode():
                 "nemotron-3.5-bolt": "nemotron", "nemotron-3.5-super-vl": "nemotron-super",
                 "qwen3.8-flash-next-fp4": "flash-local", "ornith-1.5-122b": "ornith-122b",
                 "qwen3.8-flash-next-unsloth": "flash-unsloth", "lfm2.5-24b-a2b": "lfm25",
-                "lfm3-1.7b": "lfm3", "inkling-2-mini": "inkling", "qwen4-35b-a3b": "qwen4-35b",
+                "lfm3-1.7b": "lfm3", "inkling-2-mini": "inkling", "muse-glimmer-1.5-30b": "muse-glimmer",
+                "qwen4-35b-a3b": "qwen4-35b",
                 "qwen4-35b-a3b-fp8": "qwen4-35b-fp8", "cyber-frost-35b-fp8": "cyber-frost-35b",
                 "deepseek-v4.1-flash": "deepseek-v41"}.get(served)
         lim = (out["real"]["limits"] or {}).get(f"{prov}/{served}") if prov else None
@@ -4026,11 +4032,13 @@ def _guard_failed(err: str):
 VAR2TARGET = {"STOCK_REV": "stock", "UNC_REV": "uncensored", "FP8_REV": "fp8",
               "UNCFP8_REV": "uncensored-fp8", "ARETE_REV": "arete", "DAISYROSE_REV": "daisyrose", "FLASH_REV": "flash",
               "FLASH_NVDA_REV": "flash-nvda", "FLASH_UNC_REV": "flash-uncensored", "LFM25_REV": "lfm25",
-              "INKLING_REV": "inkling", "QWEN4_35B_REV": "qwen4-35b", "QWEN4_35B_UNC_REV": "qwen4-35b-uncensored"}
+              "INKLING_REV": "inkling", "MUSE_REV": "muse-glimmer",
+              "QWEN4_35B_REV": "qwen4-35b", "QWEN4_35B_UNC_REV": "qwen4-35b-uncensored"}
 UNIT_PATHS = {"qwen38-sglang.service": SYSTEMD_DIR / "qwen38-sglang.service",
               "qwen38-flash.service": CONFIG_DIR / "launch-flash.sh",
               "qwen38-lfm25.service": LFM25_UNIT_PATH,
               "qwen38-inkling.service": INKLING_UNIT_PATH,
+              "qwen38-muse-glimmer.service": MUSE_GLIMMER_UNIT_PATH,
               "qwen38-qwen4-35b.service": QWEN4_35B_UNIT_PATH}
 UNIT_TARGET_CACHE: dict = {}
 
@@ -4167,6 +4175,7 @@ def monotonic_now() -> float:
 # 2026-12-04, in a container of the bench's own with the unit's flags).
 TEXT_BOOT_DEFAULT_S = {"qwen38-sglang.service": 540.0, "qwen38-flash.service": 780.0,
                        "qwen38-lfm25.service": 290.0, "qwen38-inkling.service": 180.0,
+                       "qwen38-muse-glimmer.service": 600.0,
                        "qwen38-qwen4-35b.service": 580.0}
 WARMUP_GRACE_S = 300.0
 # How long the other sampler tiers wait for the first health sample (start_samplers): the
@@ -5053,7 +5062,8 @@ def lane_prepared(lane: str):
             "flash-local": FLASH_LOCAL_UNIT_PATH, "ornith-122b": ORNITH_122B_UNIT_PATH,
             "flash-unsloth": FLASH_UNSLOTH_UNIT_PATH, "image-h3": IMAGE_H3_UNIT_PATH,
             "transcribe": TRANSCRIBE_UNIT_PATH, "lfm25": LFM25_UNIT_PATH, "lfm3": LFM3_UNIT_PATH,
-            "inkling": INKLING_UNIT_PATH, "qwen4-35b": QWEN4_35B_UNIT_PATH, "qwen4-35b-fp8": QWEN4_35B_FP8_UNIT_PATH,
+            "inkling": INKLING_UNIT_PATH, "muse-glimmer": MUSE_GLIMMER_UNIT_PATH,
+            "qwen4-35b": QWEN4_35B_UNIT_PATH, "qwen4-35b-fp8": QWEN4_35B_FP8_UNIT_PATH,
             "cyber-frost-35b": CYBER_FROST_35B_UNIT_PATH, "deepseek-v41": DEEPSEEK_V41_UNIT_PATH,
             "embeddings": EMBED_UNIT_PATH, "clipstral": CLIPSTRAL_UNIT_PATH, "ocr": OCR_UNIT_PATH,
             "flash": UNIT_PATHS["qwen38-flash.service"], "27b": UNIT_PATHS["qwen38-sglang.service"]}[lane]
@@ -5112,12 +5122,12 @@ def lane_prepared(lane: str):
             whole = False
         return bool(m) and whole and run(["docker", "image", "inspect", "--format", "{{.Id}}", m.group(0)],
                                          timeout=10).strip().startswith("sha256:")
-    if lane in ("flash-local", "ornith-122b", "flash-unsloth", "transcribe", "lfm25", "lfm3", "inkling", "qwen4-35b",
+    if lane in ("flash-local", "ornith-122b", "flash-unsloth", "transcribe", "lfm25", "lfm3", "inkling", "muse-glimmer", "qwen4-35b",
                 "qwen4-35b-fp8", "cyber-frost-35b"):
         # its image is pulled as published, by digest: the one digest its unit names (FP4-Local's and Ornith's one,
         # llama.cpp's for the Unsloth GGUF and NVIDIA Nemotron Transcribe lanes, the 27B's for the LFM2.5 lane, whose
         # checkpoints come with its switch, as Ornith's do; vLLM's own nightly for the LFM3 lane; SGLang's
-        # inkling-2-mini image for the Inkling 2 Mini lane, its qwen4 image for the Qwen4 35B-A3B lane; the TensorFold
+        # inkling-2-mini image for the Inkling 2 Mini lane, the Muse Glimmer image for Muse Glimmer, its qwen4 image for the Qwen4 35B-A3B lane; the TensorFold
         # image for the Qwen4 35B-A3B FP8 and Cyber-Frost 35B FP8 lanes, none before it is published: a unit that names
         # its placeholder names no digest, and its Load says why it stops)
         m = re.search(r"\S+@sha256:[0-9a-f]{64}", text)
@@ -5368,7 +5378,7 @@ def collect_lanes_ready():
     """30 s tier: which side lanes are prepared, for the Load journey (it builds a lane's
     runtime first when it is not)."""
     return {lane: lane_prepared(lane) for lane in ("image", "video", "kolibri", "nemotron", "nemotron-super", "flash-local", "ornith-122b",
-                                                   "flash-unsloth", "image-h3", "transcribe", "lfm25", "lfm3", "inkling",
+                                                   "flash-unsloth", "image-h3", "transcribe", "lfm25", "lfm3", "inkling", "muse-glimmer",
                                                    "qwen4-35b", "qwen4-35b-fp8", "cyber-frost-35b", "deepseek-v41", "embeddings",
                                                    "clipstral", "ocr", "flash", "27b")}
 
@@ -5377,6 +5387,7 @@ UNIT_OF_LANE = {"image": "qwen38-image.service", "video": "qwen38-video.service"
                 "nemotron": NEMOTRON_UNIT, "nemotron-super": NEMOTRON_SUPER_UNIT, "flash-local": FLASH_LOCAL_UNIT,
                 "ornith-122b": ORNITH_UNIT, "flash-unsloth": FLASH_UNSLOTH_UNIT, "image-h3": "qwen38-image-h3.service",
                 "transcribe": TRANSCRIBE_UNIT, "lfm25": LFM25_UNIT, "lfm3": LFM3_UNIT, "inkling": INKLING_UNIT,
+                "muse-glimmer": MUSE_GLIMMER_UNIT,
                 "qwen4-35b": QWEN4_35B_UNIT, "qwen4-35b-fp8": "qwen38-qwen4-35b-fp8.service",
                 "cyber-frost-35b": "qwen38-cyber-frost-35b.service", "deepseek-v41": DEEPSEEK_V41_UNIT,
                 "flash": "qwen38-flash.service", "27b": "qwen38-sglang.service"}
@@ -5429,7 +5440,8 @@ def lane_startable(lane: str):
             "flash-local": FLASH_LOCAL_UNIT_PATH, "ornith-122b": ORNITH_122B_UNIT_PATH,
             "flash-unsloth": FLASH_UNSLOTH_UNIT_PATH, "image-h3": IMAGE_H3_UNIT_PATH,
             "transcribe": TRANSCRIBE_UNIT_PATH, "lfm25": LFM25_UNIT_PATH, "lfm3": LFM3_UNIT_PATH,
-            "inkling": INKLING_UNIT_PATH, "qwen4-35b": QWEN4_35B_UNIT_PATH, "qwen4-35b-fp8": QWEN4_35B_FP8_UNIT_PATH,
+            "inkling": INKLING_UNIT_PATH, "muse-glimmer": MUSE_GLIMMER_UNIT_PATH,
+            "qwen4-35b": QWEN4_35B_UNIT_PATH, "qwen4-35b-fp8": QWEN4_35B_FP8_UNIT_PATH,
             "cyber-frost-35b": CYBER_FROST_35B_UNIT_PATH, "deepseek-v41": DEEPSEEK_V41_UNIT_PATH}.get(lane) or UNIT_PATHS[unit]
     try:
         text = path.read_text(errors="replace")
@@ -5577,7 +5589,7 @@ def lane_startable(lane: str):
 def collect_lanes_startable():
     """30 s tier: which side lanes can start as installed (their Start), lane_startable."""
     return {lane: lane_startable(lane) for lane in ("image", "video", "kolibri", "nemotron", "nemotron-super", "flash-local", "ornith-122b",
-                                                    "flash-unsloth", "image-h3", "transcribe", "lfm25", "lfm3", "inkling",
+                                                    "flash-unsloth", "image-h3", "transcribe", "lfm25", "lfm3", "inkling", "muse-glimmer",
                                                     "qwen4-35b", "qwen4-35b-fp8", "cyber-frost-35b", "deepseek-v41", "flash",
                                                     "27b")}
 
@@ -5807,7 +5819,7 @@ SERVING_UNITS = {"qwen38-sglang.service", "qwen38-flash.service",
                  "qwen38-video.service", "qwen38-kolibri.service", "qwen38-nemotron.service",
                  "qwen38-nemotron-super.service", "qwen38-flash-local.service", "qwen38-ornith-122b.service",
                  "qwen38-flash-unsloth.service", "qwen38-image-h3.service", "qwen38-transcribe.service",
-                 "qwen38-lfm25.service", "qwen38-lfm3.service", "qwen38-inkling.service", QWEN4_35B_UNIT,
+                 "qwen38-lfm25.service", "qwen38-lfm3.service", "qwen38-inkling.service", MUSE_GLIMMER_UNIT, QWEN4_35B_UNIT,
                  QWEN4_35B_FP8_UNIT, CYBER_FROST_35B_UNIT, DEEPSEEK_V41_UNIT, EMBED_UNIT, CLIPSTRAL_UNIT,
                  OCR_UNIT, AGENT_UNIT}
 # enable: an embed lane's Load makes it the boot lane of its own (beside every lane), the one verb
@@ -5826,7 +5838,7 @@ def _lane_unit_texts() -> list[str]:
     for path in (UNIT_PATHS["qwen38-sglang.service"], UNIT_PATHS["qwen38-flash.service"],
                  KOLIBRI_UNIT_PATH, NEMOTRON_UNIT_PATH, NEMOTRON_SUPER_UNIT_PATH, FLASH_LOCAL_UNIT_PATH,
                  ORNITH_122B_UNIT_PATH, FLASH_UNSLOTH_UNIT_PATH, IMAGE_UNIT_PATH, VIDEO_UNIT_PATH, IMAGE_H3_UNIT_PATH,
-                 TRANSCRIBE_UNIT_PATH, LFM25_UNIT_PATH, LFM3_UNIT_PATH, INKLING_UNIT_PATH, QWEN4_35B_UNIT_PATH,
+                 TRANSCRIBE_UNIT_PATH, LFM25_UNIT_PATH, LFM3_UNIT_PATH, INKLING_UNIT_PATH, MUSE_GLIMMER_UNIT_PATH, QWEN4_35B_UNIT_PATH,
                  QWEN4_35B_FP8_UNIT_PATH, CYBER_FROST_35B_UNIT_PATH, DEEPSEEK_V41_UNIT_PATH, EMBED_UNIT_PATH,
                  CLIPSTRAL_UNIT_PATH, OCR_UNIT_PATH):
         try:
@@ -5877,7 +5889,7 @@ ACTIONS = {
                               "flash", "flash-nvda", "flash-uncensored", "flash-local", "image", "image-turbo",
                               "video", "kolibri", "kolibri-nvfp4", "nemotron", "nemotron-super", "ornith-122b",
                               "flash-unsloth", "flash-unsloth-iq3", "image-h3", "transcribe", "lfm25", "lfm3",
-                              "inkling", "qwen4-35b", "qwen4-35b-uncensored", "qwen4-35b-fp8", "cyber-frost-35b",
+                              "inkling", "muse-glimmer", "qwen4-35b", "qwen4-35b-uncensored", "qwen4-35b-fp8", "cyber-frost-35b",
                               "deepseek-v41"]},
         "argv": lambda p: ["bash", str(REPO_DIR / "switch-model.sh"), p["target"]],
         # A switch can download a whole checkpoint (JOB_IDLE_S). Past its deadline the job's
@@ -5983,6 +5995,8 @@ def target_lane(target: str) -> str:
         return "lfm3"
     if target == "inkling":
         return "inkling"
+    if target == "muse-glimmer":
+        return "muse-glimmer"
     if target in ("qwen4-35b", "qwen4-35b-uncensored"):
         return "qwen4-35b"
     if target in ("qwen4-35b-fp8", "cyber-frost-35b", "deepseek-v41"):
@@ -6032,7 +6046,7 @@ TARGET_PIN = {"stock": "STOCK_REV", "uncensored": "UNC_REV", "fp8": "FP8_REV", "
               # the Unsloth GGUF lane's two targets, two folders of one repository at one revision
               "flash-unsloth-iq3": "FLASH_UNSLOTH_REV",
               "image-h3": "IMAGE_H3_MODEL_PIN_REV", "transcribe": "TRANSCRIBE_REV", "lfm25": "LFM25_REV",
-              "lfm3": "LFM3_REV", "inkling": "INKLING_REV", "qwen4-35b": "QWEN4_35B_REV",
+              "lfm3": "LFM3_REV", "inkling": "INKLING_REV", "muse-glimmer": "MUSE_REV", "qwen4-35b": "QWEN4_35B_REV",
               "qwen4-35b-uncensored": "QWEN4_35B_UNC_REV",
               "qwen4-35b-fp8": "QWEN4_35B_FP8_REV", "cyber-frost-35b": "CYBER_FROST_35B_REV",
               "deepseek-v41": "DEEPSEEK_V41_REV"}
@@ -6226,6 +6240,8 @@ def target_unit(target: str) -> Path:
         return LFM3_UNIT_PATH
     if target == "inkling":
         return INKLING_UNIT_PATH
+    if target == "muse-glimmer":
+        return MUSE_GLIMMER_UNIT_PATH
     if target in ("qwen4-35b", "qwen4-35b-uncensored"):
         return QWEN4_35B_UNIT_PATH
     if target == "qwen4-35b-fp8":
@@ -6541,6 +6557,8 @@ def served_model_name() -> str:
         return "lfm2.5-24b-a2b"
     if states.get(INKLING_UNIT) not in (None, "stopped", "failed"):
         return "inkling-2-mini"
+    if states.get(MUSE_GLIMMER_UNIT) not in (None, "stopped", "failed"):
+        return "muse-glimmer-1.5-30b"
     if states.get(QWEN4_35B_UNIT) not in (None, "stopped", "failed"):
         return "qwen4-35b-a3b"
     for unit, (_, _, served) in TENSORFOLD_LANES.items():
@@ -8396,6 +8414,7 @@ def job_diag_bundle(job: Job):
         (tdp / "journal-lfm25.txt").write_text(run(["journalctl", "-u", LFM25_UNIT, "-n", "300", "--no-pager", "-o", "short-iso"], timeout=15))
         (tdp / "journal-lfm3.txt").write_text(run(["journalctl", "-u", LFM3_UNIT, "-n", "300", "--no-pager", "-o", "short-iso"], timeout=15))
         (tdp / "journal-inkling.txt").write_text(run(["journalctl", "-u", INKLING_UNIT, "-n", "300", "--no-pager", "-o", "short-iso"], timeout=15))
+        (tdp / "journal-muse-glimmer.txt").write_text(run(["journalctl", "-u", MUSE_GLIMMER_UNIT, "-n", "300", "--no-pager", "-o", "short-iso"], timeout=15))
         (tdp / "journal-qwen4-35b.txt").write_text(run(["journalctl", "-u", QWEN4_35B_UNIT, "-n", "300", "--no-pager", "-o", "short-iso"], timeout=15))
         for unit, (_, lane, _) in TENSORFOLD_LANES.items():
             (tdp / f"journal-{lane}.txt").write_text(run(["journalctl", "-u", unit, "-n", "300", "--no-pager", "-o", "short-iso"], timeout=15))
@@ -8949,6 +8968,7 @@ ACTIONS["delete_image"] = {
 RUNTIME_ENTRIES = ("venv", "sglang", "sglang-wheel", "sglang-source", "runtime-changed")
 # each compile cache with the unit whose engine writes it (a test holds them to the folders the units mount)
 COMPILE_CACHES = {"sglang-cache": "qwen38-sglang.service", "lfm25-cache": LFM25_UNIT, "inkling-cache": INKLING_UNIT,
+                  "muse-glimmer-cache": MUSE_GLIMMER_UNIT,
                   "qwen4-35b-cache": QWEN4_35B_UNIT,
                   "kolibri-cache": KOLIBRI_UNIT, "nemotron-cache": NEMOTRON_UNIT, "nemotron-super-cache": NEMOTRON_SUPER_UNIT,
                   "flash-local-cache": FLASH_LOCAL_UNIT, "ornith-122b-cache": ORNITH_UNIT, "lfm3-cache": LFM3_UNIT,

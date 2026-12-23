@@ -50,7 +50,7 @@
   /* memory that flows, and the pool's quiet parts: page cache (steel), system and apps (slate) */
   --mem:#8ba3f5; --mem-lo:#5b76d8; --steel:rgba(139,163,245,.34); --slate:rgba(208,198,255,.20);
   /* each lane's own hue: its share of the pool, the pool's legend, the head's gauge and its line of light */
-  --lane-27b:#8c6cff; --lane-flash:#38bdf8; --lane-image:#f472b6; --lane-video:#fb923c; --lane-kolibri:#34d399; --lane-nemotron:#84cc16; --lane-nemotron-super:#eab308; --lane-flash-local:#22d3ee; --lane-ornith-122b:#f87171; --lane-flash-unsloth:#c084fc; --lane-image-h3:#e879f9; --lane-transcribe:#2dd4bf; --lane-lfm25:#3b82f6; --lane-lfm3:#818cf8; --lane-inkling:#94a3b8; --lane-qwen4-35b:#4ade80; --lane-qwen4-35b-fp8:#86efac; --lane-cyber-frost-35b:#bae6fd; --lane-deepseek-v41:#6b8afd; --lane-embeddings:#a3e635; --lane-clipstral:#ff8a3d; --lane-ocr:#e7b77a;
+  --lane-27b:#8c6cff; --lane-flash:#38bdf8; --lane-image:#f472b6; --lane-video:#fb923c; --lane-kolibri:#34d399; --lane-nemotron:#84cc16; --lane-nemotron-super:#eab308; --lane-flash-local:#22d3ee; --lane-ornith-122b:#f87171; --lane-flash-unsloth:#c084fc; --lane-image-h3:#e879f9; --lane-transcribe:#2dd4bf; --lane-lfm25:#3b82f6; --lane-lfm3:#818cf8; --lane-inkling:#94a3b8; --lane-muse-glimmer:#d8b4fe; --lane-qwen4-35b:#4ade80; --lane-qwen4-35b-fp8:#86efac; --lane-cyber-frost-35b:#bae6fd; --lane-deepseek-v41:#6b8afd; --lane-embeddings:#a3e635; --lane-clipstral:#ff8a3d; --lane-ocr:#e7b77a;
   /* what floats over the page (a sheet, the dock, a toast, the notices, the phone's drawer) is opaque */
   --raised:#1c1437; --raised-hi:#221943;
   --shadow-1:0 0 0 0 transparent;

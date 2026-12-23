@@ -10,6 +10,7 @@ fake docker whose download succeeds and a fake systemctl that records every call
 import pathlib
 import re
 import subprocess
+import sys
 import tempfile
 import unittest
 __import__('sys').path.insert(0, str(__import__('pathlib').Path(__file__).resolve().parent))
@@ -35,6 +36,8 @@ class Box:
         units = self.t / "units"
         units.mkdir()
         self.unit = units / "qwen38-sglang.service"
+        self.muse_glimmer_unit = units / "qwen38-muse-glimmer.service"
+        self.muse_glimmer_unit.write_text("[Service]\n")
         self.unit.write_text(
             "[Service]\nExecStart=/bin/bash -c 'exec docker run --rm --name qwen38-sglang \\\n"
             f"  -v {self.home}/.cache/huggingface:/root/.cache/huggingface \\\n"
@@ -48,7 +51,7 @@ class Box:
         for unit in ("qwen38-sglang.service", "qwen38-flash.service", "qwen38-nemotron.service",
                      "qwen38-nemotron-super.service", "qwen38-flash-local.service", "qwen38-ornith-122b.service",
                      "qwen38-flash-unsloth.service", "qwen38-transcribe.service", "qwen38-lfm25.service",
-                     "qwen38-lfm3.service", "qwen38-inkling.service", "qwen38-qwen4-35b.service"):
+                     "qwen38-lfm3.service", "qwen38-inkling.service", "qwen38-muse-glimmer.service", "qwen38-qwen4-35b.service"):
             old = f'"/etc/systemd/system/{unit}"'
             assert old in text, f"switch-model.sh no longer names {unit} that way"
             text = text.replace(old, f'"{units}/{unit}"')
@@ -58,7 +61,8 @@ class Box:
         for f in ("lanes.sh", "ckpt-fetch.py", "install-nemotron.sh", "install-nemotron-super.sh", "install-flash-local.sh",
                   "install-ornith-122b.sh", "vllm-lane.sh", "ple-table.py", "install-flash-unsloth.sh", "llamacpp-lane.sh",
                   "gguf-fetch.py", "install-transcribe.sh", "install-lfm25.sh", "sglang-lane.sh",
-                  "install-lfm3.sh", "install-inkling.sh", "install-qwen4-35b.sh"):
+                  "boxmem.py", "hf-progress.py", "install-lfm3.sh", "install-inkling.sh",
+                  "install-muse-glimmer.sh", "install-qwen4-35b.sh"):
             (mkfile(repo / where(f))).write_text((REPO / where(f)).read_text())
         # the Nemotron lane's unit, as install-nemotron.sh writes it: its image, its cache, the
         # checkpoint and the memory share on lines of their own
@@ -189,7 +193,7 @@ class Box:
         # the GGUF fetcher answers as if its files were whole, and says how it was run; any other Python is the real one
         (self.bin / "python3").write_text('#!/bin/sh\nfor a in "$@"; do case "$a" in */gguf-fetch.py) '
                                           'printf "%s\\n" "$*" >> "$GGUF_LOG"; exit 0 ;; esac; done\n'
-                                          'exec /usr/bin/python3 "$@"\n')
+                                          f'exec "{sys.executable}" "$@"\n')
         for n in ("docker", "systemctl", "sudo", "df", "python3"):
             (self.bin / n).chmod(0o755)
         self.gguf_log = self.t / "gguf.log"
@@ -198,7 +202,8 @@ class Box:
         self.script = repo / "switch-model.sh"
 
     def run(self, *args):
-        e = {"PATH": f"{self.bin}:/usr/bin:/bin", "HOME": str(self.home),
+        e = {"PATH": f"{self.bin}:/usr/bin:/bin", "HOME": str(self.home), "QWEN38_MEMORY_CLASS": "128",
+             "HF_TOKEN": "fixture-token",
              "DOCKER_LOG": str(self.docker_log), "SYSTEMCTL_LOG": str(self.sysctl_log), "GGUF_LOG": str(self.gguf_log)}
         r = subprocess.run([str(self.script), *args], capture_output=True, text=True, env=e, timeout=60)
         runs = self.docker_log.read_text().splitlines() if self.docker_log.exists() else []
@@ -412,6 +417,24 @@ class FetchOnly(unittest.TestCase):
         self.assertEqual(box.inkling_unit.read_bytes(), unit_before)
         self.assertFalse([c for c in calls if re.search(r"\b(enable|disable|daemon-reload|restart|start|stop)\b", c)], calls)
 
+    def test_the_muse_glimmer_lane_fetches_in_its_own_image_and_stops(self):
+        box = Box()
+        unit_before = box.muse_glimmer_unit.read_bytes()
+        rc, out, runs, calls = box.run("muse-glimmer", "--fetch")
+        self.assertEqual(rc, 0, out)
+        self.assertIn("is in the cache; nothing else was changed", out)
+        pins = {k: v.strip('"') for k, v in
+                (line.split("=", 1) for line in (REPO / "lanes/install-muse-glimmer.sh").read_text().splitlines()
+                 if line.startswith("MUSE_") and "=" in line)}
+        self.assertEqual(len(runs), 2, runs)
+        self.assertIn(f"/opt/qwen38/ckpt-fetch.py {pins['MUSE_REPO']} {pins['MUSE_REV']} ", runs[0])
+        self.assertIn(" --offline-first --refs-main pin ", runs[0])
+        self.assertIn(f"--need-gb {pins['MUSE_GB']} ", runs[0])
+        self.assertIn(f" {pins['MUSE_IMAGE']} ", runs[0], "in its own SGLang image, by digest")
+        self.assertIn(f"/opt/qwen38/ckpt-fetch.py {pins['MUSE_DRAFT_REPO']} {pins['MUSE_DRAFT_REV']} ", runs[1])
+        self.assertEqual(box.muse_glimmer_unit.read_bytes(), unit_before)
+        self.assertFalse([c for c in calls if re.search(r"\b(enable|disable|daemon-reload|restart|start|stop)\b", c)], calls)
+
     def test_without_it_the_switch_goes_on_past_the_download(self):
         rc, out, runs, _ = Box().run("stock")
         self.assertEqual(len(runs), 1, out)
@@ -424,15 +447,15 @@ class FetchOnly(unittest.TestCase):
         self.assertEqual((runs, calls), ([], []))
 
     def test_every_lane_stops_right_after_its_own_download(self):
-        # the thirteen fetch calls of the switch: the eleven branches that fetch (Kolibri, Nemotron, Flash FP4-Local, Ornith,
+        # the fourteen fetch calls of the switch: the twelve branches that fetch (Kolibri, Nemotron, Flash FP4-Local, Ornith,
         # image, video, the text lanes, Liquid AI's LFM2.5 24B-A2B and LFM3 lanes, the Inkling 2 Mini and Qwen4 35B-A3B
-        # lanes) and
+        # lanes and Muse Glimmer)
         # MiniMax-H3-Image's two (its checkpoint,
         # then its text encoder), that pair ending with ONE stop (v1.50); each call is followed at once by the --fetch
         # stop, before anything it writes; the Nemotron lane's loop over its model and its drafter ends first, with
         # nothing else in it, and so does the LFM2.5 lane's over its checkpoint and its draft
         calls = [m.start() for m in re.finditer(r"ckpt-fetch\.py\"? \"\$", SWITCH)]
-        self.assertEqual(len(calls), 13)
+        self.assertEqual(len(calls), 14)
         for at in calls:
             rest = SWITCH[at:]
             die = rest.index("|| die ")

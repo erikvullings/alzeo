@@ -46,7 +46,7 @@ MIN_64_GIB = 48
 # beside the lane that serves with a share of its own, measured beside the 27B on a 128 GB box alone.
 FITS_64 = ("27b", "nemotron", "speech")
 LANES = ("27b", "flash", "image", "video", "kolibri", "nemotron", "nemotron-super", "flash-local",
-         "ornith-122b", "flash-unsloth", "image-h3", "transcribe", "lfm25", "lfm3", "inkling", "qwen4-35b",
+         "ornith-122b", "flash-unsloth", "image-h3", "transcribe", "lfm25", "lfm3", "inkling", "muse-glimmer", "qwen4-35b",
          "qwen4-35b-fp8", "cyber-frost-35b", "deepseek-v41", "embeddings", "clipstral", "ocr", "speech")
 # Each target switch-model.sh and MODEL_CHOICE name, and its lane.
 TARGETS = {"stock": "27b", "uncensored": "27b", "fp8": "27b", "uncensored-fp8": "27b", "arete": "27b",
@@ -57,7 +57,8 @@ TARGETS = {"stock": "27b", "uncensored": "27b", "fp8": "27b", "uncensored-fp8": 
            "nemotron-super": "nemotron-super", "flash-local": "flash-local", "ornith-122b": "ornith-122b",
            "flash-unsloth": "flash-unsloth", "flash-unsloth-iq3": "flash-unsloth",
            "image-h3": "image-h3", "transcribe": "transcribe",
-           "lfm25": "lfm25", "lfm3": "lfm3", "inkling": "inkling", "qwen4-35b": "qwen4-35b",
+           "lfm25": "lfm25", "lfm3": "lfm3", "inkling": "inkling", "muse-glimmer": "muse-glimmer",
+           "qwen4-35b": "qwen4-35b",
            "qwen4-35b-uncensored": "qwen4-35b",
            "qwen4-35b-fp8": "qwen4-35b-fp8", "cyber-frost-35b": "cyber-frost-35b",
            "deepseek-v41": "deepseek-v41"}

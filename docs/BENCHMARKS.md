@@ -26,6 +26,141 @@ stock DGX OS), with the page that measured it and gives its date, version and me
 
 The 27B's earlier headlines, kept as history: 71.4 tok/s greedy median on `./bench/bench.sh` (the v1.14.0 campaign, 2026-09-17, SGLang v0.5.19, with torch.compile), 135-148 tok/s at 8 streams (the v1.2 battery) and GSM8K 94.0% on 200 problems (v1.2.1, 2026-08-20).
 
+## Muse Glimmer 1.5 30B NVFP4 on Spark-1 (2026-12-21)
+
+The subsequent 1M configuration uses context 1,048,576, static-memory fraction 0.54,
+sliding/full KV ratio 0.1, a 1,064,960-token full pool, BF16 target/draft KV and one active
+request. On the direct backend, one needle was retrieved exactly in 998,061 prompt tokens in
+2,047.7 seconds; host `MemAvailable` bottomed at 50.2 GiB. Two earlier probes succeeded at
+99,892 and 299,591 tokens. The 1M probe passed `enable_thinking: false`, which this template
+does not read; it used the default `xhigh` effort. Other requests queued behind it. These are
+individual retrieval checks, not a general quality evaluation.
+
+On this 1M, **one-active-request** configuration, `PORT=30000 ./bench/bench.sh` discarded a
+warmup and then ran three batches on the direct backend:
+
+| Probe | Batch 1 (tok/s) | Batch 2 (tok/s) | Batch 3 (tok/s) |
+|---|---:|---:|---:|
+| Code, greedy | 53.8 / 48.2 | 47.9 / 55.6 | 48.9 / 49.2 |
+| Reasoning, greedy | 65.2 / 63.3 | 64.5 / 67.6 | 65.1 / 59.1 |
+| Math, temperature 0.6 | 71.6 / 67.9 | 75.9 / 70.9 | 64.3 / 71.9 |
+| Free prose, worst case | 32.3 / 34.5 | 32.0 / 37.8 | 32.9 / 32.7 |
+
+The greedy batch medians were 58.6, 60.1 and 54.1 tok/s, a median of **58.6 tok/s**.
+The benchmark omitted a reasoning setting, so the template used its `xhigh` default; completion
+token counts include reasoning. Math and prose are excluded from the greedy median. These are
+short-prompt throughput results, not quality scores or throughput at 1M input tokens.
+
+Each measured batch's monitor saw the expected eight POSTs, no queued requests in its
+one-second samples, and at least 50.0 GiB of host `MemAvailable`. A separate snapshot during
+batch 2 showed two active chat POSTs; the aggregate counts do not establish whether another
+request briefly overlapped. The measurement therefore cannot rule out interference.
+
+The standard workload matrix used the following command, with the label changed for each run:
+
+```bash
+PORT=30000 MODEL=muse-glimmer-1.5-30b LABEL=muse-glimmer-1m-1 ./bench/bench-matrix.sh
+```
+
+Its discarded warmup began with one active POST; the three measured runs each started after a
+ten-second idle check. Each run's monitor saw the expected 17 POSTs, no sampled queue and at
+least 50.1 GiB available. Sampling cannot rule out every brief overlap.
+
+| Probe (battery v1, greedy) | Run 1 | Run 2 | Run 3 | Median (tok/s) |
+|---|---:|---:|---:|---:|
+| Math (EN, eval-style) | 70.6 | 63.6 | 58.8 | 63.6 |
+| Code (EN) | 48.9 | 45.7 | 45.4 | 45.7 |
+| Code (DE) | 48.3 | 48.1 | 46.2 | 48.1 |
+| Technical explanation (FR) | 37.1 | 35.1 | 40.0 | 37.1 |
+| Reasoning (FR) | 63.0 | 61.5 | 63.5 | 63.0 |
+| Free prose (EN) | 32.4 | 32.4 | 32.2 | 32.4 |
+| Free prose (FR) | 29.4 | 28.9 | 28.3 | 28.9 |
+| Free prose (DE) | 33.5 | 30.6 | 29.1 | 30.6 |
+
+The matrix uses a two-call delta (temperature 0, `max_tokens` 80/680), counts reasoning in
+completion tokens, and uses the template's default `xhigh` effort. Its three JSON records and
+the monitoring records are retained on Spark-1 under
+`~/.local/share/alzeo/muse-1m-experiment-20261221/`.
+
+On 2026-12-22, a separate eight-slot experiment used the same 1M window and shared
+1,064,960-token pool. Eight short requests through the proxy all returned correct lists, with
+seven running and one queued at the sampled peak. One 94,449-token prompt with seven roughly
+8K-token prompts also returned eight correct lists and reached eight running requests; the
+short requests each took about 142 seconds, the queue peaked at seven, and host available memory
+stayed above 47.16 GiB. Each is one `low`-effort correctness probe, not a three-repeat
+throughput benchmark. Independent near-1M contexts cannot all fit in the shared pool. The
+repository unit now defaults to eight requests; its single-request throughput and aggregate
+throughput have not been benchmarked under that configuration. Details are in
+[muse-glimmer-lane.md](muse-glimmer-lane.md).
+The probe and its `concurrency-8-short.json` and `concurrency-8-long.json` records are retained
+in the Spark-1 experiment directory above.
+
+The throughput and matrix results below are **historical 32K configuration** measurements;
+they should not be attributed to the 1M configuration.
+
+This is a separate Spark measurement, not a result from the reference box above. Spark-1 is a
+DGX Spark GB10 with 128 GB unified memory, Ubuntu 24.04, and NVIDIA driver 580.178.04. The
+text-only server used SGLang ARM64 image
+`lmsysorg/sglang@sha256:cb274be032b4430ab38383ef7ae80b16ef3e9db783088dc5e64b0aef79ff6b7c`
+(commit `871b8b40bbc70334b8384e1d7f8f60dcc05a7b00`), target
+`meta-models/Muse-Glimmer-1.5-30B-NVFP4` revision
+`10be8b0abc62ea899ac715f7d9ad29517b203604`, and DFlash-2 assistant
+`meta-models/Muse-Glimmer-1.5-30B-NVFP4-assistant` revision
+`29586efd3008f8df8f0c6fd573ec283e3cd85e43`. It used a 32,768-token context, 0.38 static-memory
+fraction, one active request, DFLASH with 16 draft tokens, and BF16 target/draft KV caches.
+An earlier direct container became ready in about 4 minutes 10 seconds; the systemd-managed server
+became ready in about 2 minutes 8 seconds. Text generation and a parsed tool call passed through
+Alzeo's proxy on port 30001.
+
+On the systemd-managed server, `PORT=30000 ./bench/bench.sh` discarded a first batch, then
+repeated three batches. It found no external process holding half a CPU core before each batch.
+Each pair below is the two timed samples in a batch:
+
+| Probe | Batch 1 (tok/s) | Batch 2 (tok/s) | Batch 3 (tok/s) |
+|---|---:|---:|---:|
+| Code, greedy | 50.5 / 51.4 | 52.3 / 62.1 | 53.3 / 50.4 |
+| Reasoning, greedy | 64.3 / 65.8 | 65.5 / 67.5 | 65.7 / 64.7 |
+| Math, temperature 0.6 | 64.5 / 70.6 | 72.4 / 66.5 | 65.6 / 57.7 |
+| Free prose, worst case | 35.3 / 34.0 | 33.4 / 34.4 | 34.8 / 33.4 |
+
+The greedy batch medians, across code and reasoning samples, were 57.9, 63.8 and 59.0 tok/s:
+their median was **59.0 tok/s**. Math used temperature 0.6 and prose is explicitly excluded by
+`bench.sh`. These are throughput measurements, not quality scores.
+The benchmark sends no thinking or effort setting; the checkpoint's chat template defaults to
+`xhigh` reasoning effort (strength 512). `bench.sh` times reasoning as well as visible content
+and uses the server's total completion-token count. These short-prompt measurements do not measure
+performance at the service's 32,768-token context limit.
+
+The standard workload matrix ran against the systemd backend with
+`PORT=30000 MODEL=muse-glimmer-1.5-30b LABEL=muse-glimmer-systemd-<run> ./bench/bench-matrix.sh`:
+one discarded batch followed by three measured batches. The JSON files for each run are retained.
+
+| Probe (battery v1, greedy) | Run 1 | Run 2 | Run 3 | Median (tok/s) |
+|---|---:|---:|---:|---:|
+| Math (EN, eval-style) | 61.1 | 64.1 | 56.0 | 61.1 |
+| Code (EN) | 44.5 | 38.4 | 48.1 | 44.5 |
+| Code (DE) | 47.3 | 48.3 | 47.0 | 47.3 |
+| Technical explanation (FR) | 41.3 | 42.4 | 37.7 | 41.3 |
+| Reasoning (FR) | 60.3 | 59.7 | 59.2 | 59.7 |
+| Free prose (EN) | 31.7 | 33.6 | 29.3 | 31.7 |
+| Free prose (FR) | 29.0 | 28.6 | 30.7 | 29.0 |
+| Free prose (DE) | 31.8 | 30.9 | 28.1 | 30.9 |
+
+The matrix uses a two-call delta (temperature 0, `max_tokens` 80/680) and discards a warm-up
+request. It likewise sends no thinking or effort setting and measures total completion-token
+counts at the checkpoint template's `xhigh` default; these are throughput results, not quality
+scores or a same-hardware comparison. SGLang initialized DFLASH, but its logs reported fused KV materialization disabled
+for quantized QKV and fused selection requiring SM100, unavailable on this Spark's SM121. Image
+and video input were not enabled or tested. The Muse systemd unit was enabled and started on
+Spark-1, and text/tool calls passed through the proxy; reboot and switching back were not tested.
+
+At the 32K cap, the needle probe retrieved 4/4 passphrases exactly: two prompts of 16,045 and
+16,082 tokens, and two of 27,883 and 28,035 tokens. The unmodified probe's 3,500-sentence
+calibration exceeded the context limit (55,117 tokens), so this run used a separate copy with a
+1,500-sentence calibration; the probe and trials were otherwise unchanged. The probe passed
+`enable_thinking: false`, but this checkpoint's template does not read that option and defaulted
+to `xhigh` effort. Lowest measured host `MemAvailable` was 66.4 GiB.
+
 The sections below were measured on the same box between 2026-08-14 and 2026-09-21, each section under its own date and version (2026-08-14/15 for the v1.0-v1.1 sections, 2026-08-19/20 for v1.2's boot-lottery campaign), plus independent reproductions by other GB10 owners. Speeds are **batch-1 decode**; quality was verified identical to a Q8 reference on a deterministic battery (code, logic, language, instruction following); speculative decoding is lossless by construction (the verify step only ever accepts tokens the target model would have emitted).
 
 ## The first headline, August 2026 (v1.0-v1.1, same box, same day), kept as history

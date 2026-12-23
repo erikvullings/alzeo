@@ -9,6 +9,7 @@ systemctl status qwen38-sglang          # 27B server state (the 27B lane, whiche
 systemctl status qwen38-flash           # Flash-Next server state (target flash)
 systemctl status qwen38-lfm25           # Liquid AI LFM2.5 24B-A2B server state (SGLang)
 systemctl status qwen38-inkling         # Inkling 2 Mini server state (SGLang)
+systemctl status qwen38-muse-glimmer    # Muse Glimmer 1.5 30B server state (SGLang)
 systemctl status qwen38-qwen4-35b       # Qwen4 35B-A3B server state (SGLang)
 systemctl status qwen38-qwen4-35b-fp8 qwen38-cyber-frost-35b   # the TensorFold lanes (Qwen4 35B-A3B FP8, Cyber-Frost 35B FP8), when installed
 systemctl status qwen38-kolibri qwen38-nemotron qwen38-nemotron-super qwen38-flash-local qwen38-ornith-122b qwen38-lfm3   # the vLLM text lanes
@@ -241,7 +242,7 @@ is 223 GB, the 27B 58), the image lane (46) and the video lane (about 174 of hea
 v1.33 they come on demand: that update gives each its units, and each is built at its first Load
 from the cockpit; `--all-weights` builds them all on that run and proves each, the served lane
 stopped meanwhile and proved again after. To keep a box as it is,
-say so on every run, as a `--no-<lane>` counts for the run that passes it only: `./install.sh --no-flash --no-image --no-video --no-kolibri --no-nemotron --no-nemotron-super --no-flash-local --no-ornith-122b --no-flash-unsloth --no-image-h3 --no-transcribe --no-lfm25 --no-lfm3 --no-inkling --no-qwen4-35b --no-qwen4-35b-fp8 --no-cyber-frost-35b --no-deepseek-v41 --no-embeddings --no-clipstral --no-ocr --no-speech`
+say so on every run, as a `--no-<lane>` counts for the run that passes it only: `./install.sh --no-flash --no-image --no-video --no-kolibri --no-nemotron --no-nemotron-super --no-flash-local --no-ornith-122b --no-flash-unsloth --no-image-h3 --no-transcribe --no-lfm25 --no-lfm3 --no-inkling --no-muse-glimmer --no-qwen4-35b --no-qwen4-35b-fp8 --no-cyber-frost-35b --no-deepseek-v41 --no-embeddings --no-clipstral --no-ocr --no-speech`
 (or `--no-27b` on a flash box). A lane already installed is updated and not proved again.
 On a box that boots a side lane (images, video, Kolibri, a Nemotron lane, Qwen3.8 Flash-Next FP4-Local, Ornith, Qwen3.8 Flash-Next Unsloth GGUF, MiniMax-H3-Image, the NVIDIA Nemotron Transcribe lane, a Liquid AI lane, a TensorFold lane), a run
 brings up to date the text lane the box served last; left out by its flag, or not prepared, that lane gets its units only, at

@@ -5143,7 +5143,7 @@ def route_model_name(body, path):
 LANE_NAMES = frozenset({"qwen3.8-27b", "qwen3.8-flash-next", "qwen3.8-flash-next-fp4", "ornith-1.5-122b",
                         "nemotron-3.5-bolt", "nemotron-3.5-super-vl", "kolibri-1", "qwen3.8-flash-next-unsloth",
                         "lfm2.5-24b-a2b", "lfm3-1.7b", "inkling-2-mini", "qwen4-35b-a3b", "qwen4-35b-a3b-fp8",
-                        "cyber-frost-35b-fp8", "deepseek-v4.1-flash"})
+                        "muse-glimmer-1.5-30b", "cyber-frost-35b-fp8", "deepseek-v4.1-flash"})
 PAIR_FILE = os.path.expanduser(os.environ.get("QWEN38_PAIR_FILE") or "~/.config/qwen38/pair.json")
 PAIR_DIR = os.path.join(os.path.dirname(PAIR_FILE), "pair")
 # made by pair.py, a directory renamed into place whole: a certificate never meets another key

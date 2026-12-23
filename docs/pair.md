@@ -42,7 +42,7 @@ one its SSH server sees, give that one: `--back 192.168.100.1`.
 
 - A request that names a model of one of this repo's lanes (`qwen3.8-27b`, `qwen3.8-flash-next`,
   `qwen3.8-flash-next-fp4`, `qwen3.8-flash-next-unsloth`, `ornith-1.5-122b`, `nemotron-3.5-bolt`,
-  `nemotron-3.5-super-vl`, `kolibri-1`, `lfm2.5-24b-a2b`, `lfm3-1.7b`, `inkling-2-mini`, `qwen4-35b-a3b`, `qwen4-35b-a3b-fp8`, `cyber-frost-35b-fp8`, `deepseek-v4.1-flash`) goes to the box that
+  `nemotron-3.5-super-vl`, `kolibri-1`, `lfm2.5-24b-a2b`, `lfm3-1.7b`, `inkling-2-mini`, `muse-glimmer-1.5-30b`, `qwen4-35b-a3b`, `qwen4-35b-a3b-fp8`, `cyber-frost-35b-fp8`, `deepseek-v4.1-flash`) goes to the box that
   serves it, streamed or not, in the OpenAI and Anthropic dialects and on the Ollama (`/api/chat`,
   `/api/generate`) and SageMaker (`/invocations`) routes.
 - Any other name (`claude-*` from Claude Code's background tasks, `gpt-*`, none) stays on the box it was

@@ -659,7 +659,8 @@ ENGINE_UNITS = ("qwen38-sglang.service", "qwen38-flash.service",
                 "qwen38-nemotron.service", "qwen38-nemotron-super.service", "qwen38-flash-local.service",
                 "qwen38-ornith-122b.service", "qwen38-flash-unsloth.service", "qwen38-image-h3.service",
                 "qwen38-transcribe.service", "qwen38-lfm25.service", "qwen38-lfm3.service", "qwen38-inkling.service",
-                "qwen38-qwen4-35b.service", "qwen38-qwen4-35b-fp8.service", "qwen38-cyber-frost-35b.service",
+                "qwen38-muse-glimmer.service", "qwen38-qwen4-35b.service", "qwen38-qwen4-35b-fp8.service",
+                "qwen38-cyber-frost-35b.service",
                 "qwen38-deepseek-v41.service")
 IMAGE_UNIT = "qwen38-image.service"
 IMAGE_H3_UNIT = "qwen38-image-h3.service"
@@ -791,6 +792,8 @@ REFERENCE_BOOT_S = {"qwen38-sglang.service": 540.0, "qwen38-flash.service": 780.
                     "qwen38-flash-unsloth.service": 420.0, "qwen38-image.service": 70.0,
                     "qwen38-image-h3.service": 451.0, "qwen38-video.service": 720.0, "qwen38-transcribe.service": 15.0,
                     "qwen38-lfm25.service": 290.0, "qwen38-lfm3.service": 160.0, "qwen38-inkling.service": 180.0,
+                    # Provisional readiness budget; no Spark startup time has been measured.
+                    "qwen38-muse-glimmer.service": 600.0,
                     "qwen38-qwen4-35b.service": 580.0,
                     # the TensorFold lanes' one start each in the study of 2026-12-07 (their engine's own line, loaded in)
                     "qwen38-qwen4-35b-fp8.service": 110.0, "qwen38-cyber-frost-35b.service": 85.0,
@@ -1811,6 +1814,7 @@ LANE_PROVIDER = {"qwen38-sglang.service": "qwen38", "qwen38-flash.service": "fla
                  "qwen38-flash-local.service": "flash-local", "qwen38-ornith-122b.service": "ornith-122b",
                  "qwen38-flash-unsloth.service": "flash-unsloth", "qwen38-lfm25.service": "lfm25",
                  "qwen38-lfm3.service": "lfm3", "qwen38-inkling.service": "inkling",
+                 "qwen38-muse-glimmer.service": "muse-glimmer",
                  "qwen38-qwen4-35b.service": "qwen4-35b", "qwen38-qwen4-35b-fp8.service": "qwen4-35b-fp8",
                  "qwen38-cyber-frost-35b.service": "cyber-frost-35b", "qwen38-deepseek-v41.service": "deepseek-v41"}
 

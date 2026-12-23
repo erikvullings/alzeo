@@ -130,6 +130,7 @@ fi
 # the side lanes' checkpoints, which their installers read from the environment (2026-10-17)
 _ENV_KOLIBRI_VARIANT="${KOLIBRI_VARIANT:-}"; _ENV_IMAGE_MODEL="${IMAGE_MODEL:-}"; _ENV_VIDEO_VARIANT="${VIDEO_VARIANT:-}"
 _ENV_FLASH_UNSLOTH_TARGET="${FLASH_UNSLOTH_TARGET:-}"; _ENV_QWEN4_35B_TARGET="${QWEN4_35B_TARGET:-}"
+_ENV_MUSE_GLIMMER_TARGET="${MUSE_GLIMMER_TARGET:-}"
 # A run installs the text lane that does not serve as well, beside the one it serves: it
 # starts this script again for that lane, with QWEN38_SECONDARY naming it (27b or flash).
 # That run converges on that lane's own installed choices, installs its unit without
@@ -625,6 +626,8 @@ WITH_LFM3=0
 NO_LFM3=0
 WITH_INKLING=0
 NO_INKLING=0
+WITH_MUSE_GLIMMER=0
+NO_MUSE_GLIMMER=0
 WITH_QWEN4_35B=0
 NO_QWEN4_35B=0
 WITH_QWEN4_35B_FP8=0
@@ -697,6 +700,8 @@ while [ $# -gt 0 ]; do
     --no-lfm3) NO_LFM3=1 ;;
     --with-inkling) WITH_INKLING=1 ;;
     --no-inkling) NO_INKLING=1 ;;
+    --with-muse-glimmer) WITH_MUSE_GLIMMER=1 ;;
+    --no-muse-glimmer) NO_MUSE_GLIMMER=1 ;;
     --with-qwen4-35b) WITH_QWEN4_35B=1 ;;
     --no-qwen4-35b) NO_QWEN4_35B=1 ;;
     --with-qwen4-35b-fp8) WITH_QWEN4_35B_FP8=1 ;;
@@ -730,7 +735,7 @@ Usage: ./install.sh [--no-start] [--no-service] [--no-opencode | --with-opencode
                    [--no-transcribe | --with-transcribe]
                    [--no-lfm25 | --with-lfm25]
                    [--no-lfm3 | --with-lfm3]
-                   [--no-inkling | --with-inkling]
+                   [--no-inkling | --with-inkling] [--no-muse-glimmer | --with-muse-glimmer]
                    [--no-qwen4-35b | --with-qwen4-35b]
                    [--no-qwen4-35b-fp8 | --with-qwen4-35b-fp8]
                    [--no-cyber-frost-35b | --with-cyber-frost-35b]
@@ -769,7 +774,8 @@ else 45), the Liquid AI LFM2.5 24B-A2B lane (Liquid AI's mixture of
 experts and its draft, on SGLang, in the 27B lane's image: 26 beside it,
 else 80), the Liquid AI LFM3 lane (Liquid AI's LFM3 1.7B, on vLLM's
 own nightly image: 41), the Inkling 2 Mini lane (Thinking Machines' looped
-mixture of experts, on SGLang's own image for it: 75), the Qwen4 35B-A3B lane (Qwen's
+mixture of experts, on SGLang's own image for it: 75), the Muse Glimmer 1.5 30B lane (Meta Models' NVFP4 target and DFlash-2 assistant
+on SGLang's Muse-enabled image: 81 GB, estimated and unmeasured), the Qwen4 35B-A3B lane (Qwen's
 mixture of experts, on SGLang's own image for Qwen4: 101), the Qwen4 35B-A3B FP8 lane (Qwen's FP8 of the same model, on
 TensorFold as MiaAI-Lab's recipe builds it: 69), the Cyber-Frost 35B FP8 lane (Blackfrost AI's variant of it, its
 refusals reduced, never a box's default, on TensorFold: 62 beside the Qwen4 35B-A3B FP8 lane, else 70), the DeepSeek V4.1 Flash
@@ -858,6 +864,9 @@ without a terminal.
   --no-inkling          leave the Inkling 2 Mini lane (SGLang, 75 GB) out of this run,
                         the same way (./lanes/install-inkling.sh --uninstall)
   --with-inkling        install it whole now and prove it
+  --no-muse-glimmer     leave the Muse Glimmer 1.5 30B lane (SGLang, 81 GB) out
+                        of this run, the same way (./lanes/install-muse-glimmer.sh --uninstall)
+  --with-muse-glimmer   install it whole now and prove it
   --no-qwen4-35b        leave the Qwen4 35B-A3B lane (SGLang, 101 GB) out of this run,
                         the same way (./lanes/install-qwen4-35b.sh --uninstall)
   --with-qwen4-35b      install it whole now and prove it
@@ -889,11 +898,11 @@ without a terminal.
                         FP4-Local, the Ornith, the Unsloth GGUF, the
                         MiniMax-H3-Image, the NVIDIA Nemotron Transcribe, the
                         Liquid AI LFM2.5 24B-A2B, the Liquid AI LFM3, the
-                        Inkling 2 Mini, the Qwen4 35B-A3B, the Qwen4 35B-A3B
+                        Inkling 2 Mini, Muse Glimmer 1.5 30B, the Qwen4 35B-A3B, the Qwen4 35B-A3B
                         FP8, the Cyber-Frost 35B FP8, the DeepSeek V4.1 Flash
                         1214 (beta), the pplx-embed v1 0.6B, the Mistral
                         Multimodal Embed 1B and the OvisOCR3 lanes), runtime
-                        and weights, about 1877 GB of disk (1910 with the
+                        and weights, about 1997 GB of disk (2030 with the
                         cache on another disk), and prove each new one
                         (without it, each is prepared at its first Load from
                         the cockpit; --with-<lane> does the same for that one
@@ -1004,6 +1013,10 @@ case "$_ENV_QWEN4_35B_TARGET" in
   ""|qwen4-35b|qwen4-35b-uncensored) ;;
   *) die "QWEN4_35B_TARGET takes qwen4-35b (RadixArk's NVFP4) or qwen4-35b-uncensored (dealignai's), got: $_ENV_QWEN4_35B_TARGET" ;;
 esac
+case "$_ENV_MUSE_GLIMMER_TARGET" in
+  ""|muse-glimmer) ;;
+  *) die "MUSE_GLIMMER_TARGET takes muse-glimmer, got: $_ENV_MUSE_GLIMMER_TARGET" ;;
+esac
 # A terminal opened before its account joined the docker group has none of the group's rights: the
 # run goes on with them from here, where it has printed and exported nothing yet (lanes.sh). An
 # account outside the group is added at step 1, after every refusal that comes before it.
@@ -1056,6 +1069,7 @@ TRANSCRIBE_UNIT_PATH="/etc/systemd/system/qwen38-transcribe.service"
 LFM25_UNIT_PATH="/etc/systemd/system/qwen38-lfm25.service"
 LFM3_UNIT_PATH="/etc/systemd/system/qwen38-lfm3.service"
 INKLING_UNIT_PATH="/etc/systemd/system/qwen38-inkling.service"
+MUSE_GLIMMER_UNIT_PATH="/etc/systemd/system/qwen38-muse-glimmer.service"
 QWEN4_35B_UNIT_PATH="/etc/systemd/system/qwen38-qwen4-35b.service"
 QWEN4_35B_FP8_UNIT_PATH="/etc/systemd/system/qwen38-qwen4-35b-fp8.service"
 CYBER_FROST_35B_UNIT_PATH="/etc/systemd/system/qwen38-cyber-frost-35b.service"
@@ -1335,6 +1349,20 @@ if [ -z "$SECONDARY" ] && systemctl is-enabled --quiet qwen38-inkling.service 2>
     echo "without making one of them the boot lane again. Switch from the cockpit when you want another."
   fi
 fi
+# And the Muse Glimmer 1.5 30B lane, under the same promise.
+MUSE_GLIMMER_BOOT=0
+if [ -z "$SECONDARY" ] && systemctl is-enabled --quiet qwen38-muse-glimmer.service 2>/dev/null \
+   && [ "$SGL_ENABLED" -eq 0 ] && [ "$FLASH_ENABLED" -eq 0 ]; then
+  if [ -n "$_ENV_MODEL_CHOICE" ]; then
+    echo "MODEL_CHOICE=$_ENV_MODEL_CHOICE given on a box booting the Muse Glimmer 1.5 30B lane: making that text lane the boot lane again."
+  elif [ "$RECOMMENDED" -eq 1 ]; then
+    echo "--recommended on a box booting the Muse Glimmer 1.5 30B lane: the 27B lane becomes the boot lane again$REC_AS."
+  else
+    MUSE_GLIMMER_BOOT=1
+    echo "The Muse Glimmer 1.5 30B lane is this box's boot lane: this run brings the other lanes up to date"
+    echo "without making one of them the boot lane again. Switch from the cockpit when you want another."
+  fi
+fi
 # And the Qwen4 35B-A3B FP8 lane, under the same promise.
 QWEN4_35B_FP8_BOOT=0
 if [ -z "$SECONDARY" ] && systemctl is-enabled --quiet qwen38-qwen4-35b-fp8.service 2>/dev/null \
@@ -1396,7 +1424,7 @@ NEW_BOX_MARK="$CONFIG_DIR/new-box-qwen4"
 NEW_BOX_QWEN4=0
 if [ -z "$SECONDARY" ] && [ "$MEM_CLASS" = 128 ] \
    && [ -z "$_ENV_MODEL_CHOICE" ] && [ "$NO_QWEN4_35B" -eq 0 ] && [ "$NO_SERVICE" -eq 0 ] && [ "$NO_START" -eq 0 ] \
-   && [ "$((IMAGE_BOOT + VIDEO_BOOT + KOLIBRI_BOOT + NEMOTRON_BOOT + NEMOTRON_SUPER_BOOT + FLASH_LOCAL_BOOT + ORNITH_122B_BOOT + FLASH_UNSLOTH_BOOT + IMAGE_H3_BOOT + TRANSCRIBE_BOOT + LFM25_BOOT + LFM3_BOOT + INKLING_BOOT + QWEN4_35B_FP8_BOOT + CYBER_FROST_35B_BOOT + DEEPSEEK_V41_BOOT))" -eq 0 ] \
+   && [ "$((IMAGE_BOOT + VIDEO_BOOT + KOLIBRI_BOOT + NEMOTRON_BOOT + NEMOTRON_SUPER_BOOT + FLASH_LOCAL_BOOT + ORNITH_122B_BOOT + FLASH_UNSLOTH_BOOT + IMAGE_H3_BOOT + TRANSCRIBE_BOOT + LFM25_BOOT + LFM3_BOOT + INKLING_BOOT + MUSE_GLIMMER_BOOT + QWEN4_35B_FP8_BOOT + CYBER_FROST_35B_BOOT + DEEPSEEK_V41_BOOT))" -eq 0 ] \
    && [ ! -e "$CONFIG_DIR/installed.json" ] \
    && { { [ ! -s "$CONFIG_DIR/api-key" ] && [ ! -f "$SGL_UNIT_PATH" ] && [ ! -f "$FLASH_UNIT_PATH" ] && [ ! -f "$QWEN4_35B_UNIT_PATH" ]; } \
         || { [ -e "$NEW_BOX_MARK" ] && [ "$SGL_ENABLED" -eq 0 ] && [ "$FLASH_ENABLED" -eq 0 ]; }; }; then
@@ -1429,7 +1457,7 @@ if [ "$REC_QWEN4" -eq 1 ] && [ "$QWEN4_35B_BOOT" -eq 0 ]; then
   echo "--recommended on a 128 GB DGX Spark: this run loads the Qwen4 35B-A3B lane at its end, as the cockpit's Load does it,"
   echo "since a new box serves it; the 27B lane serves until then and stays its fallback."
 fi
-SIDE_BOOT=$((IMAGE_BOOT + VIDEO_BOOT + KOLIBRI_BOOT + NEMOTRON_BOOT + NEMOTRON_SUPER_BOOT + FLASH_LOCAL_BOOT + ORNITH_122B_BOOT + FLASH_UNSLOTH_BOOT + IMAGE_H3_BOOT + TRANSCRIBE_BOOT + LFM25_BOOT + LFM3_BOOT + INKLING_BOOT + QWEN4_35B_BOOT + QWEN4_35B_FP8_BOOT + CYBER_FROST_35B_BOOT + DEEPSEEK_V41_BOOT))
+SIDE_BOOT=$((IMAGE_BOOT + VIDEO_BOOT + KOLIBRI_BOOT + NEMOTRON_BOOT + NEMOTRON_SUPER_BOOT + FLASH_LOCAL_BOOT + ORNITH_122B_BOOT + FLASH_UNSLOTH_BOOT + IMAGE_H3_BOOT + TRANSCRIBE_BOOT + LFM25_BOOT + LFM3_BOOT + INKLING_BOOT + MUSE_GLIMMER_BOOT + QWEN4_35B_BOOT + QWEN4_35B_FP8_BOOT + CYBER_FROST_35B_BOOT + DEEPSEEK_V41_BOOT))
 # Which text lane to bring up to date on that path. Both text units can be on disk with
 # neither enabled, since a switch to a side lane disables both, so enablement cannot say which
 # one was in use; switch-model.sh writes it down instead (lanes.sh: one record since v1.30, the
@@ -1913,6 +1941,9 @@ fi
 if [ "$NO_INKLING" -eq 1 ] && [ "$WITH_INKLING" -eq 1 ]; then
   printf -- '--no-inkling and --with-inkling contradict each other (drop one flag)\n' >&2; exit 1
 fi
+if [ "$NO_MUSE_GLIMMER" -eq 1 ] && [ "$WITH_MUSE_GLIMMER" -eq 1 ]; then
+  printf -- '--no-muse-glimmer and --with-muse-glimmer contradict each other (drop one flag)\n' >&2; exit 1
+fi
 if [ "$NO_QWEN4_35B" -eq 1 ] && [ "$WITH_QWEN4_35B" -eq 1 ]; then
   printf -- '--no-qwen4-35b and --with-qwen4-35b contradict each other (drop one flag)\n' >&2; exit 1
 fi
@@ -2007,6 +2038,11 @@ if [ "$WITH_INKLING" -eq 1 ] && { [ "$NO_START" -eq 1 ] || [ "$NO_SERVICE" -eq 1
   printf -- 'Run ./install.sh without --no-start/--no-service, or ./lanes/install-inkling.sh on its own.\n' >&2
   exit 1
 fi
+if [ "$WITH_MUSE_GLIMMER" -eq 1 ] && { [ "$NO_START" -eq 1 ] || [ "$NO_SERVICE" -eq 1 ]; }; then
+  printf -- '--with-muse-glimmer needs the full install: it installs a systemd unit and proves it serves.\n' >&2
+  printf -- 'Run ./install.sh without --no-start/--no-service, or ./lanes/install-muse-glimmer.sh on its own.\n' >&2
+  exit 1
+fi
 if [ "$WITH_QWEN4_35B" -eq 1 ] && { [ "$NO_START" -eq 1 ] || [ "$NO_SERVICE" -eq 1 ]; }; then
   printf -- '--with-qwen4-35b needs the full install: it installs a systemd unit and proves it serves.\n' >&2
   printf -- 'Run ./install.sh without --no-start/--no-service, or ./lanes/install-qwen4-35b.sh on its own.\n' >&2
@@ -2088,7 +2124,8 @@ lane_title(){  # $1 a lane, by its flag's name: the name a run says
     nemotron-super) echo "Nemotron 3.5 Super VL" ;; flash-local) echo "Qwen3.8 Flash-Next FP4-Local" ;;
     ornith-122b) echo "Ornith 1.5 122B" ;; flash-unsloth) echo "Qwen3.8 Flash-Next Unsloth GGUF" ;;
     image-h3) echo "MiniMax-H3-Image" ;; transcribe) echo "NVIDIA Nemotron Transcribe" ;;
-    lfm25) echo "Liquid AI LFM2.5 24B-A2B" ;; lfm3) echo "Liquid AI LFM3" ;; inkling) echo "Inkling 2 Mini" ;; qwen4-35b) echo "Qwen4 35B-A3B" ;;
+    lfm25) echo "Liquid AI LFM2.5 24B-A2B" ;; lfm3) echo "Liquid AI LFM3" ;; inkling) echo "Inkling 2 Mini" ;;
+    muse-glimmer) echo "Muse Glimmer 1.5 30B" ;; qwen4-35b) echo "Qwen4 35B-A3B" ;;
     qwen4-35b-fp8) echo "Qwen4 35B-A3B FP8" ;; cyber-frost-35b) echo "Cyber-Frost 35B FP8" ;;
     deepseek-v41) echo "DeepSeek V4.1 Flash 1214" ;;
     embeddings) echo "pplx-embed v1 0.6B" ;; clipstral) echo "Mistral Multimodal Embed 1B" ;; ocr) echo "OvisOCR3" ;;
@@ -2144,7 +2181,7 @@ case "$STARTS_NONE" in
     echo "It still starts with the box."
     HOW_TO_LOAD="  start it  : Load on its card in the cockpit's Lanes view, or sudo systemctl start $STOPPED" ;;
 esac
-WANT_IMAGE=0; WANT_VIDEO=0; WANT_FLASH=0; WANT_27B=0; WANT_KOLIBRI=0; WANT_NEMOTRON=0; WANT_NEMOTRON_SUPER=0; WANT_FLASH_LOCAL=0; WANT_ORNITH_122B=0; WANT_FLASH_UNSLOTH=0; WANT_IMAGE_H3=0; WANT_TRANSCRIBE=0; WANT_LFM25=0; WANT_LFM3=0; WANT_INKLING=0; WANT_QWEN4_35B=0; WANT_QWEN4_35B_FP8=0; WANT_CYBER_FROST_35B=0; WANT_DEEPSEEK_V41=0; WANT_EMBEDDINGS=0; WANT_CLIPSTRAL=0; WANT_OCR=0; WANT_SPEECH=0
+WANT_IMAGE=0; WANT_VIDEO=0; WANT_FLASH=0; WANT_27B=0; WANT_KOLIBRI=0; WANT_NEMOTRON=0; WANT_NEMOTRON_SUPER=0; WANT_FLASH_LOCAL=0; WANT_ORNITH_122B=0; WANT_FLASH_UNSLOTH=0; WANT_IMAGE_H3=0; WANT_TRANSCRIBE=0; WANT_LFM25=0; WANT_LFM3=0; WANT_INKLING=0; WANT_MUSE_GLIMMER=0; WANT_QWEN4_35B=0; WANT_QWEN4_35B_FP8=0; WANT_CYBER_FROST_35B=0; WANT_DEEPSEEK_V41=0; WANT_EMBEDDINGS=0; WANT_CLIPSTRAL=0; WANT_OCR=0; WANT_SPEECH=0
 TOO_BIG=()
 if [ -z "$SECONDARY" ]; then
   lane_wanted image "$NO_IMAGE" "$WITH_IMAGE"; WANT_IMAGE="$WANT"
@@ -2162,6 +2199,7 @@ if [ -z "$SECONDARY" ]; then
   lane_wanted lfm25 "$NO_LFM25" "$WITH_LFM25"; WANT_LFM25="$WANT"
   lane_wanted lfm3 "$NO_LFM3" "$WITH_LFM3"; WANT_LFM3="$WANT"
   lane_wanted inkling "$NO_INKLING" "$WITH_INKLING"; WANT_INKLING="$WANT"
+  lane_wanted muse-glimmer "$NO_MUSE_GLIMMER" "$WITH_MUSE_GLIMMER"; WANT_MUSE_GLIMMER="$WANT"
   lane_wanted qwen4-35b "$NO_QWEN4_35B" "$WITH_QWEN4_35B"; WANT_QWEN4_35B="$WANT"
   lane_wanted qwen4-35b-fp8 "$NO_QWEN4_35B_FP8" "$WITH_QWEN4_35B_FP8"; WANT_QWEN4_35B_FP8="$WANT"
   lane_wanted cyber-frost-35b "$NO_CYBER_FROST_35B" "$WITH_CYBER_FROST_35B"; WANT_CYBER_FROST_35B="$WANT"
@@ -2309,7 +2347,7 @@ side_tensorfold_begun(){  # $1 the lane's unit, $2 the lane
   [ -d "$CONFIG_DIR/$2-view/model" ]
 }
 side_begun(){  # $1 lane (image, video, kolibri, nemotron, nemotron-super, flash-local, ornith-122b, flash-unsloth, image-h3,
-               # transcribe, lfm25, lfm3, inkling, qwen4-35b, qwen4-35b-fp8, cyber-frost-35b, deepseek-v41, embeddings, clipstral,
+               # transcribe, lfm25, lfm3, inkling, muse-glimmer, qwen4-35b, qwen4-35b-fp8, cyber-frost-35b, deepseek-v41, embeddings, clipstral,
                # ocr)
   case "$1" in
     image|video|image-h3) [ -x "$(side_lane_dir "$1")/venv/bin/python" ] ;;
@@ -2323,6 +2361,7 @@ side_begun(){  # $1 lane (image, video, kolibri, nemotron, nemotron-super, flash
     lfm25) side_pulled_begun "$LFM25_UNIT_PATH" ;;
     lfm3) side_pulled_begun "$LFM3_UNIT_PATH" ;;
     inkling) side_pulled_begun "$INKLING_UNIT_PATH" ;;
+    muse-glimmer) side_pulled_begun "$MUSE_GLIMMER_UNIT_PATH" ;;
     qwen4-35b) side_pulled_begun "$QWEN4_35B_UNIT_PATH" ;;
     qwen4-35b-fp8) side_tensorfold_begun "$QWEN4_35B_FP8_UNIT_PATH" qwen4-35b-fp8 ;;
     cyber-frost-35b) side_tensorfold_begun "$CYBER_FROST_35B_UNIT_PATH" cyber-frost-35b ;;
@@ -2807,7 +2846,7 @@ if [ "$ALL_WEIGHTS" -eq 0 ]; then
   for _u in "$UNIT_NAME" qwen38-sglang.service qwen38-flash.service \
             qwen38-image.service qwen38-video.service qwen38-image-h3.service qwen38-kolibri.service \
             qwen38-nemotron.service qwen38-nemotron-super.service qwen38-flash-local.service qwen38-ornith-122b.service \
-            qwen38-flash-unsloth.service qwen38-transcribe.service qwen38-lfm25.service qwen38-lfm3.service qwen38-inkling.service qwen38-qwen4-35b.service \
+            qwen38-flash-unsloth.service qwen38-transcribe.service qwen38-lfm25.service qwen38-lfm3.service qwen38-inkling.service qwen38-muse-glimmer.service qwen38-qwen4-35b.service \
             qwen38-qwen4-35b-fp8.service qwen38-cyber-frost-35b.service qwen38-deepseek-v41.service; do
     # unit NAMES, as /etc/systemd/system/ is put before them: the *_UNIT_PATH variables are whole paths, and the
     # path they made never existed, so a box holding Kolibri, Nemotron, FP4-Local, Ornith or Unsloth alone did not
@@ -3772,7 +3811,7 @@ OC_PORT="$PROXY_PORT"
 # box (nobody should be offered a model that nothing serves); the model being
 # installed right now always appears. The default model is the one being
 # installed. json.dump writes the file: no hand-escaping.
-OC_27B=0; OC_FLASH=0; OC_KOLIBRI=0; OC_NEMOTRON=0; OC_NEMOTRON_SUPER=0; OC_FLASH_LOCAL=0; OC_ORNITH_122B=0; OC_FLASH_UNSLOTH=0; OC_LFM25=0; OC_LFM3=0; OC_INKLING=0; OC_QWEN4_35B=0; OC_QWEN4_35B_FP8=0; OC_CYBER_FROST_35B=0; OC_DEEPSEEK_V41=0
+OC_27B=0; OC_FLASH=0; OC_KOLIBRI=0; OC_NEMOTRON=0; OC_NEMOTRON_SUPER=0; OC_FLASH_LOCAL=0; OC_ORNITH_122B=0; OC_FLASH_UNSLOTH=0; OC_LFM25=0; OC_LFM3=0; OC_INKLING=0; OC_MUSE_GLIMMER=0; OC_QWEN4_35B=0; OC_QWEN4_35B_FP8=0; OC_CYBER_FROST_35B=0; OC_DEEPSEEK_V41=0
 { [ "$LANE" = "27b" ] || [ -f "$SGL_UNIT_PATH" ]; } && OC_27B=1
 { [ "$LANE" = "flash" ] || [ -f "$FLASH_UNIT_PATH" ]; } && OC_FLASH=1
 # The Kolibri lane is installed at the end of a run (install-kolibri.sh): its provider comes
@@ -3869,6 +3908,17 @@ if [ "$OC_INKLING" -eq 1 ]; then
     || die "oc-limits.sh refused inkling (repo bug: please open an issue)"
   OC_INKLING_CTX="${OC_INKLING_PAIR%% *}"; OC_INKLING_OUT="$(echo "$OC_INKLING_PAIR" | cut -d' ' -f2)"
   OC_INKLING_NAME="$(python3 "$REPO_DIR/clients/oc-point-default.py" --label inkling 1048576 || true)"
+fi
+# The Muse Glimmer 1.5 30B lane, its own provider with the installed unit's window.
+[ -f "$MUSE_GLIMMER_UNIT_PATH" ] && OC_MUSE_GLIMMER=1
+OC_MUSE_GLIMMER_CTX=""; OC_MUSE_GLIMMER_OUT=""; OC_MUSE_GLIMMER_NAME=""; OC_MUSE_GLIMMER_WINDOW=1048576
+if [ "$OC_MUSE_GLIMMER" -eq 1 ]; then
+  OC_MUSE_GLIMMER_WINDOW="$({ grep -oE -- '--context-length [0-9]+' "$MUSE_GLIMMER_UNIT_PATH" || true; } | head -1 | awk '{print $2}')"
+  [ -n "$OC_MUSE_GLIMMER_WINDOW" ] || OC_MUSE_GLIMMER_WINDOW=1048576
+  OC_MUSE_GLIMMER_PAIR="$("$REPO_DIR/clients/oc-limits.sh" muse-glimmer --from "$MUSE_GLIMMER_UNIT_PATH")" \
+    || die "oc-limits.sh refused muse-glimmer (repo bug: please open an issue)"
+  OC_MUSE_GLIMMER_CTX="${OC_MUSE_GLIMMER_PAIR%% *}"; OC_MUSE_GLIMMER_OUT="$(echo "$OC_MUSE_GLIMMER_PAIR" | cut -d' ' -f2)"
+  OC_MUSE_GLIMMER_NAME="$(python3 "$REPO_DIR/clients/oc-point-default.py" --label muse-glimmer "$OC_MUSE_GLIMMER_WINDOW" || true)"
 fi
 # The two TensorFold lanes' pairs: each its window, 524,288 tokens a request (oc-limits.sh says why), from one provider
 # script for the two (oc-tensorfold.py).
@@ -3998,6 +4048,10 @@ if [ "$INKLING_BOOT" -eq 1 ] && [ "$OC_INKLING" -eq 1 ] && [ -n "$OC_INKLING_CTX
   OC_KEEP="$("$REPO_DIR/clients/oc-limits.sh" --preserve "$OC_INKLING_CTX")" \
     || die "oc-limits.sh --preserve failed for $OC_INKLING_CTX (repo bug: please open an issue)"
 fi
+if [ "$MUSE_GLIMMER_BOOT" -eq 1 ] && [ "$OC_MUSE_GLIMMER" -eq 1 ] && [ -n "$OC_MUSE_GLIMMER_CTX" ]; then
+  OC_KEEP="$("$REPO_DIR/clients/oc-limits.sh" --preserve "$OC_MUSE_GLIMMER_CTX")" \
+    || die "oc-limits.sh --preserve failed for $OC_MUSE_GLIMMER_CTX (repo bug: please open an issue)"
+fi
 if [ "$QWEN4_35B_FP8_BOOT" -eq 1 ] && [ "$OC_QWEN4_35B_FP8" -eq 1 ] && [ -n "$OC_QWEN4_35B_FP8_CTX" ]; then
   OC_KEEP="$("$REPO_DIR/clients/oc-limits.sh" --preserve "$OC_QWEN4_35B_FP8_CTX")" \
     || die "oc-limits.sh --preserve failed for $OC_QWEN4_35B_FP8_CTX (repo bug: please open an issue)"
@@ -4100,6 +4154,8 @@ OC_LFM3="$OC_LFM3" OC_LFM3_CTX="$OC_LFM3_CTX" OC_LFM3_OUT="$OC_LFM3_OUT" \
 OC_LFM3_NAME="$OC_LFM3_NAME" OC_LFM3_BOOT="$LFM3_BOOT" \
 OC_INKLING="$OC_INKLING" OC_INKLING_CTX="$OC_INKLING_CTX" OC_INKLING_OUT="$OC_INKLING_OUT" \
 OC_INKLING_NAME="$OC_INKLING_NAME" OC_INKLING_BOOT="$INKLING_BOOT" \
+OC_MUSE_GLIMMER="$OC_MUSE_GLIMMER" OC_MUSE_GLIMMER_CTX="$OC_MUSE_GLIMMER_CTX" OC_MUSE_GLIMMER_OUT="$OC_MUSE_GLIMMER_OUT" \
+OC_MUSE_GLIMMER_NAME="$OC_MUSE_GLIMMER_NAME" OC_MUSE_GLIMMER_BOOT="$MUSE_GLIMMER_BOOT" \
 OC_QWEN4_35B="$OC_QWEN4_35B" OC_QWEN4_35B_CTX="$OC_QWEN4_35B_CTX" OC_QWEN4_35B_OUT="$OC_QWEN4_35B_OUT" \
 OC_QWEN4_35B_NAME="$OC_QWEN4_35B_NAME" OC_QWEN4_35B_BOOT="$QWEN4_35B_BOOT" OC_QWEN4_35B_KEPT="$OC_QWEN4_35B_KEPT" \
 OC_QWEN4_35B_FP8="$OC_QWEN4_35B_FP8" OC_QWEN4_35B_FP8_CTX="$OC_QWEN4_35B_FP8_CTX" OC_QWEN4_35B_FP8_OUT="$OC_QWEN4_35B_FP8_OUT" \
@@ -4260,6 +4316,15 @@ if os.environ.get("OC_INKLING") == "1":
     providers["inkling"] = oci.provider(base_url, f"{cfg_dir}/api-key",
                                         int(os.environ["OC_INKLING_CTX"]), int(os.environ["OC_INKLING_OUT"]),
                                         os.environ.get("OC_INKLING_NAME") or "Inkling 2 Mini (local, 1M)")
+if os.environ.get("OC_MUSE_GLIMMER") == "1":
+    # one definition, shared with switch-model.sh (oc-muse-glimmer.py says why)
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("oc_muse_glimmer", os.path.join(os.environ["OC_REPO_DIR"], "clients/oc-muse-glimmer.py"))
+    ocm = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(ocm)
+    providers["muse-glimmer"] = ocm.provider(base_url, f"{cfg_dir}/api-key",
+                                             int(os.environ["OC_MUSE_GLIMMER_CTX"]), int(os.environ["OC_MUSE_GLIMMER_OUT"]),
+                                             os.environ.get("OC_MUSE_GLIMMER_NAME") or "Muse Glimmer 1.5 30B NVFP4")
 if os.environ.get("OC_QWEN4_35B") == "1":
     # one definition, shared with switch-model.sh (oc-qwen4-35b.py says why)
     import importlib.util
@@ -4323,6 +4388,8 @@ if os.environ.get("OC_LFM3_BOOT") == "1" and "lfm3" in providers:
     default = "lfm3/lfm3-1.7b"
 if os.environ.get("OC_INKLING_BOOT") == "1" and "inkling" in providers:
     default = "inkling/inkling-2-mini"
+if os.environ.get("OC_MUSE_GLIMMER_BOOT") == "1" and "muse-glimmer" in providers:
+    default = "muse-glimmer/muse-glimmer-1.5-30b"
 if os.environ.get("OC_QWEN4_35B_BOOT") == "1" and "qwen4-35b" in providers:
     default = "qwen4-35b/qwen4-35b-a3b"
 if os.environ.get("OC_QWEN4_35B_FP8_BOOT") == "1" and "qwen4-35b-fp8" in providers:
@@ -4427,7 +4494,7 @@ if [ ! -e "$OC_USER_CFG" ]; then
   install -m 644 "$CONFIG_DIR/opencode.json" "$OC_USER_CFG"
   echo "  no opencode config yet: installed this repo's at $OC_USER_CFG"
   # the copy carries the shell rules for the hosts of Cohere's report already (deny_permission)
-elif ! grep -qsE '"(qwen38|flashnext|kolibri|nemotron|nemotron-super|flash-local|ornith-122b|flash-unsloth|lfm25|lfm3|inkling|qwen4-35b|qwen4-35b-fp8|cyber-frost-35b|deepseek-v41)"' "$OC_USER_CFG"; then
+elif ! grep -qsE '"(qwen38|flashnext|kolibri|nemotron|nemotron-super|flash-local|ornith-122b|flash-unsloth|lfm25|lfm3|inkling|muse-glimmer|qwen4-35b|qwen4-35b-fp8|cyber-frost-35b|deepseek-v41)"' "$OC_USER_CFG"; then
   # the user's own config, with none of this repo's providers in it: theirs to merge
   echo "  your $OC_USER_CFG has no provider for this box: merge the \"qwen38\" (or \"flashnext\")"
   echo "  block from $CONFIG_DIR/opencode.json into it (docs/opencode.md). oc and the Agent tab"
@@ -4578,6 +4645,10 @@ fi
 if [ "$INKLING_BOOT" -eq 1 ] && [ "$OC_INKLING" -eq 1 ]; then
   # the Inkling 2 Mini lane is this box's lane: opencode's default stays on it
   OC_POINT_LANE=inkling; OC_POINT_CHOICE=inkling; OC_POINT_WINDOW=1048576
+fi
+if [ "$MUSE_GLIMMER_BOOT" -eq 1 ] && [ "$OC_MUSE_GLIMMER" -eq 1 ]; then
+  # the Muse Glimmer lane is this box's lane: opencode's default stays on it
+  OC_POINT_LANE=muse-glimmer; OC_POINT_CHOICE=muse-glimmer; OC_POINT_WINDOW="$OC_MUSE_GLIMMER_WINDOW"
 fi
 if [ "$QWEN4_35B_BOOT" -eq 1 ] && [ "$OC_QWEN4_35B" -eq 1 ]; then
   # the Qwen4 35B-A3B lane is this box's lane: opencode's default stays on it
@@ -5216,6 +5287,10 @@ if [ -z "$SECONDARY" ] && [ "$INKLING_BOOT" -eq 0 ] && systemctl is-enabled --qu
   echo "disabling the Inkling 2 Mini lane at boot (unit kept, switch back anytime from the cockpit)"
   sudo systemctl disable qwen38-inkling.service
 fi
+if [ -z "$SECONDARY" ] && [ "$MUSE_GLIMMER_BOOT" -eq 0 ] && systemctl is-enabled --quiet qwen38-muse-glimmer.service 2>/dev/null; then
+  echo "disabling the Muse Glimmer 1.5 30B lane at boot (unit kept, switch back anytime from the cockpit)"
+  sudo systemctl disable qwen38-muse-glimmer.service
+fi
 if [ -z "$SECONDARY" ] && [ "$QWEN4_35B_BOOT" -eq 0 ] && systemctl is-enabled --quiet qwen38-qwen4-35b.service 2>/dev/null; then
   echo "disabling the Qwen4 35B-A3B lane at boot (unit kept, switch back anytime from the cockpit)"
   sudo systemctl disable qwen38-qwen4-35b.service
@@ -5317,7 +5392,7 @@ if [ -n "$SECONDARY" ]; then
   fi
   exit 0
 fi
-if [ -z "$ATS_CANNOT" ] && [ "$IMAGE_BOOT" -eq 0 ] && [ "$VIDEO_BOOT" -eq 0 ] && [ "$KOLIBRI_BOOT" -eq 0 ] && [ "$NEMOTRON_BOOT" -eq 0 ] && [ "$NEMOTRON_SUPER_BOOT" -eq 0 ] && [ "$FLASH_LOCAL_BOOT" -eq 0 ] && [ "$ORNITH_122B_BOOT" -eq 0 ] && [ "$FLASH_UNSLOTH_BOOT" -eq 0 ] && [ "$IMAGE_H3_BOOT" -eq 0 ] && [ "$TRANSCRIBE_BOOT" -eq 0 ] && [ "$LFM25_BOOT" -eq 0 ] && [ "$LFM3_BOOT" -eq 0 ] && [ "$INKLING_BOOT" -eq 0 ] && [ "$QWEN4_35B_BOOT" -eq 0 ] && [ "$QWEN4_35B_FP8_BOOT" -eq 0 ] && [ "$CYBER_FROST_35B_BOOT" -eq 0 ] && [ "$DEEPSEEK_V41_BOOT" -eq 0 ] && [ -z "$STARTS_NONE" ]; then
+if [ -z "$ATS_CANNOT" ] && [ "$IMAGE_BOOT" -eq 0 ] && [ "$VIDEO_BOOT" -eq 0 ] && [ "$KOLIBRI_BOOT" -eq 0 ] && [ "$NEMOTRON_BOOT" -eq 0 ] && [ "$NEMOTRON_SUPER_BOOT" -eq 0 ] && [ "$FLASH_LOCAL_BOOT" -eq 0 ] && [ "$ORNITH_122B_BOOT" -eq 0 ] && [ "$FLASH_UNSLOTH_BOOT" -eq 0 ] && [ "$IMAGE_H3_BOOT" -eq 0 ] && [ "$TRANSCRIBE_BOOT" -eq 0 ] && [ "$LFM25_BOOT" -eq 0 ] && [ "$LFM3_BOOT" -eq 0 ] && [ "$INKLING_BOOT" -eq 0 ] && [ "$MUSE_GLIMMER_BOOT" -eq 0 ] && [ "$QWEN4_35B_BOOT" -eq 0 ] && [ "$QWEN4_35B_FP8_BOOT" -eq 0 ] && [ "$CYBER_FROST_35B_BOOT" -eq 0 ] && [ "$DEEPSEEK_V41_BOOT" -eq 0 ] && [ -z "$STARTS_NONE" ]; then
   sudo systemctl enable "$UNIT_NAME"
   text_lane_note "$UNIT_NAME"
 else
@@ -5410,6 +5485,10 @@ else
     side_install inkling "$(side_mode inkling "$WITH_INKLING")" "$WITH_INKLING" \
       || echo "NOTE: the Inkling 2 Mini lane did not install or update; retry with ./lanes/install-inkling.sh --no-smoke"
   fi
+  if [ "$WANT_MUSE_GLIMMER" -eq 1 ]; then
+    side_install muse-glimmer "$(side_mode muse-glimmer "$WITH_MUSE_GLIMMER")" "$WITH_MUSE_GLIMMER" \
+      || echo "NOTE: the Muse Glimmer 1.5 30B lane did not install or update; retry with ./lanes/install-muse-glimmer.sh --no-smoke"
+  fi
   if [ "$WANT_QWEN4_35B" -eq 1 ]; then
     if side_install qwen4-35b "$(side_mode qwen4-35b "$WITH_QWEN4_35B")" "$WITH_QWEN4_35B"; then
       # a new 128 GB box (NEW_BOX_QWEN4): the lane it serves is enabled at boot and started here, as the 27B was
@@ -5490,6 +5569,7 @@ else
   [ "$LFM25_BOOT" -eq 1 ] && SERVING_LANE="Liquid AI LFM2.5 24B-A2B"
   [ "$LFM3_BOOT" -eq 1 ] && SERVING_LANE="Liquid AI LFM3"
   [ "$INKLING_BOOT" -eq 1 ] && SERVING_LANE="Inkling 2 Mini"
+  [ "$MUSE_GLIMMER_BOOT" -eq 1 ] && SERVING_LANE="Muse Glimmer 1.5 30B"
   [ "$QWEN4_35B_BOOT" -eq 1 ] && SERVING_LANE="Qwen4 35B-A3B"
   [ "$QWEN4_35B_FP8_BOOT" -eq 1 ] && SERVING_LANE="Qwen4 35B-A3B FP8"
   [ "$CYBER_FROST_35B_BOOT" -eq 1 ] && SERVING_LANE="Cyber-Frost 35B FP8"
@@ -5823,7 +5903,7 @@ except Exception as e:
     # New here, and proved when this run builds it whole: a lane with no unit yet, or one whose
     # runtime is not on the box (installed on demand, its units only: --all-weights on such a
     # box built every lane and proved none, found in review, 2026-10-15).
-    IMAGE_FRESH=0; VIDEO_FRESH=0; KOLIBRI_FRESH=0; NEMOTRON_FRESH=0; NEMOTRON_SUPER_FRESH=0; FLASH_LOCAL_FRESH=0; ORNITH_122B_FRESH=0; FLASH_UNSLOTH_FRESH=0; IMAGE_H3_FRESH=0; TRANSCRIBE_FRESH=0; LFM25_FRESH=0; LFM3_FRESH=0; INKLING_FRESH=0; QWEN4_35B_FRESH=0; QWEN4_35B_FP8_FRESH=0; CYBER_FROST_35B_FRESH=0; DEEPSEEK_V41_FRESH=0; EMBEDDINGS_FRESH=0; CLIPSTRAL_FRESH=0; OCR_FRESH=0
+    IMAGE_FRESH=0; VIDEO_FRESH=0; KOLIBRI_FRESH=0; NEMOTRON_FRESH=0; NEMOTRON_SUPER_FRESH=0; FLASH_LOCAL_FRESH=0; ORNITH_122B_FRESH=0; FLASH_UNSLOTH_FRESH=0; IMAGE_H3_FRESH=0; TRANSCRIBE_FRESH=0; LFM25_FRESH=0; LFM3_FRESH=0; INKLING_FRESH=0; MUSE_GLIMMER_FRESH=0; QWEN4_35B_FRESH=0; QWEN4_35B_FP8_FRESH=0; CYBER_FROST_35B_FRESH=0; DEEPSEEK_V41_FRESH=0; EMBEDDINGS_FRESH=0; CLIPSTRAL_FRESH=0; OCR_FRESH=0
     { [ -f /etc/systemd/system/qwen38-image.service ] && side_begun image; } || IMAGE_FRESH=1
     { [ -f /etc/systemd/system/qwen38-video.service ] && side_begun video; } || VIDEO_FRESH=1
     { [ -f "$KOLIBRI_UNIT_PATH" ] && side_begun kolibri; } || KOLIBRI_FRESH=1
@@ -5837,6 +5917,7 @@ except Exception as e:
     { [ -f "$LFM25_UNIT_PATH" ] && side_begun lfm25; } || LFM25_FRESH=1
     { [ -f "$LFM3_UNIT_PATH" ] && side_begun lfm3; } || LFM3_FRESH=1
     { [ -f "$INKLING_UNIT_PATH" ] && side_begun inkling; } || INKLING_FRESH=1
+    { [ -f "$MUSE_GLIMMER_UNIT_PATH" ] && side_begun muse-glimmer; } || MUSE_GLIMMER_FRESH=1
     { [ -f "$QWEN4_35B_UNIT_PATH" ] && side_begun qwen4-35b; } || QWEN4_35B_FRESH=1
     { [ -f "$QWEN4_35B_FP8_UNIT_PATH" ] && side_begun qwen4-35b-fp8; } || QWEN4_35B_FP8_FRESH=1
     { [ -f "$CYBER_FROST_35B_UNIT_PATH" ] && side_begun cyber-frost-35b; } || CYBER_FROST_35B_FRESH=1
@@ -5844,7 +5925,7 @@ except Exception as e:
     { [ -f "$EMBEDDINGS_UNIT_PATH" ] && side_begun embeddings; } || EMBEDDINGS_FRESH=1
     { [ -f "$CLIPSTRAL_UNIT_PATH" ] && side_begun clipstral; } || CLIPSTRAL_FRESH=1
     { [ -f "$OCR_UNIT_PATH" ] && side_begun ocr; } || OCR_FRESH=1
-    IMAGE_STATE=off; VIDEO_STATE=off; KOLIBRI_STATE=off; NEMOTRON_STATE=off; NEMOTRON_SUPER_STATE=off; FLASH_LOCAL_STATE=off; ORNITH_122B_STATE=off; FLASH_UNSLOTH_STATE=off; IMAGE_H3_STATE=off; TRANSCRIBE_STATE=off; LFM25_STATE=off; LFM3_STATE=off; INKLING_STATE=off; QWEN4_35B_STATE=off; QWEN4_35B_FP8_STATE=off; CYBER_FROST_35B_STATE=off; DEEPSEEK_V41_STATE=off; EMBEDDINGS_STATE=off; CLIPSTRAL_STATE=off; OCR_STATE=off
+    IMAGE_STATE=off; VIDEO_STATE=off; KOLIBRI_STATE=off; NEMOTRON_STATE=off; NEMOTRON_SUPER_STATE=off; FLASH_LOCAL_STATE=off; ORNITH_122B_STATE=off; FLASH_UNSLOTH_STATE=off; IMAGE_H3_STATE=off; TRANSCRIBE_STATE=off; LFM25_STATE=off; LFM3_STATE=off; INKLING_STATE=off; MUSE_GLIMMER_STATE=off; QWEN4_35B_STATE=off; QWEN4_35B_FP8_STATE=off; CYBER_FROST_35B_STATE=off; DEEPSEEK_V41_STATE=off; EMBEDDINGS_STATE=off; CLIPSTRAL_STATE=off; OCR_STATE=off
     if [ "$WANT_IMAGE" -eq 1 ]; then
       step "Qwen-Image 2.1 lane (text-to-image, editing, native RGBA)"
       IMAGE_MODE="$(side_mode image "$WITH_IMAGE")"
@@ -5949,6 +6030,14 @@ except Exception as e:
         echo "NOTE: the Inkling 2 Mini lane did not install (the lines above say why); the rest goes on."
       fi
     fi
+    if [ "$WANT_MUSE_GLIMMER" -eq 1 ]; then
+      step "Muse Glimmer 1.5 30B lane (Meta Models' NVFP4 target + DFlash-2 assistant, on SGLang's Muse-enabled image)"
+      MUSE_GLIMMER_MODE="$(side_mode muse-glimmer "$WITH_MUSE_GLIMMER")"
+      if side_install muse-glimmer "$MUSE_GLIMMER_MODE" "$WITH_MUSE_GLIMMER"; then MUSE_GLIMMER_STATE=installed; { [ "$MUSE_GLIMMER_MODE" = --units-only ] || side_waited muse-glimmer; } && MUSE_GLIMMER_STATE=units; else
+        MUSE_GLIMMER_STATE=failed
+        echo "NOTE: the Muse Glimmer 1.5 30B lane did not install (the lines above say why); the rest goes on."
+      fi
+    fi
     if [ "$WANT_QWEN4_35B" -eq 1 ]; then
       step "Qwen4 35B-A3B lane (Qwen's mixture of experts, on SGLang's own image for Qwen4)"
       QWEN4_35B_MODE="$(side_mode qwen4-35b "$WITH_QWEN4_35B")"
@@ -6013,7 +6102,7 @@ except Exception as e:
     SECOND_WITH=0
     { [ "$SECOND_LANE" = flash ] && [ "$WITH_FLASH" -eq 1 ]; } && SECOND_WITH=1
     { [ "$SECOND_LANE" = 27b ] && [ "$WITH_27B" -eq 1 ]; } && SECOND_WITH=1
-    PROVE_SECOND=0; PROVE_IMAGE=0; PROVE_VIDEO=0; PROVE_KOLIBRI=0; PROVE_NEMOTRON=0; PROVE_NEMOTRON_SUPER=0; PROVE_FLASH_LOCAL=0; PROVE_ORNITH_122B=0; PROVE_FLASH_UNSLOTH=0; PROVE_IMAGE_H3=0; PROVE_TRANSCRIBE=0; PROVE_LFM25=0; PROVE_LFM3=0; PROVE_INKLING=0; PROVE_QWEN4_35B=0; PROVE_QWEN4_35B_FP8=0; PROVE_CYBER_FROST_35B=0; PROVE_DEEPSEEK_V41=0; PROVE_EMBEDDINGS=0; PROVE_CLIPSTRAL=0; PROVE_OCR=0
+    PROVE_SECOND=0; PROVE_IMAGE=0; PROVE_VIDEO=0; PROVE_KOLIBRI=0; PROVE_NEMOTRON=0; PROVE_NEMOTRON_SUPER=0; PROVE_FLASH_LOCAL=0; PROVE_ORNITH_122B=0; PROVE_FLASH_UNSLOTH=0; PROVE_IMAGE_H3=0; PROVE_TRANSCRIBE=0; PROVE_LFM25=0; PROVE_LFM3=0; PROVE_INKLING=0; PROVE_MUSE_GLIMMER=0; PROVE_QWEN4_35B=0; PROVE_QWEN4_35B_FP8=0; PROVE_CYBER_FROST_35B=0; PROVE_DEEPSEEK_V41=0; PROVE_EMBEDDINGS=0; PROVE_CLIPSTRAL=0; PROVE_OCR=0
     { [ "$SECOND_STATE" = installed ] && { [ "$SECOND_NEW" -eq 1 ] || [ "$SECOND_WITH" -eq 1 ]; }; } && PROVE_SECOND=1
     { [ "$IMAGE_STATE" = installed ] && { [ "$IMAGE_FRESH" -eq 1 ] || [ "$WITH_IMAGE" -eq 1 ]; }; } && PROVE_IMAGE=1
     { [ "$VIDEO_STATE" = installed ] && { [ "$VIDEO_FRESH" -eq 1 ] || [ "$WITH_VIDEO" -eq 1 ]; }; } && PROVE_VIDEO=1
@@ -6028,6 +6117,7 @@ except Exception as e:
     { [ "$LFM25_STATE" = installed ] && { [ "$LFM25_FRESH" -eq 1 ] || [ "$WITH_LFM25" -eq 1 ]; }; } && PROVE_LFM25=1
     { [ "$LFM3_STATE" = installed ] && { [ "$LFM3_FRESH" -eq 1 ] || [ "$WITH_LFM3" -eq 1 ]; }; } && PROVE_LFM3=1
     { [ "$INKLING_STATE" = installed ] && { [ "$INKLING_FRESH" -eq 1 ] || [ "$WITH_INKLING" -eq 1 ]; }; } && PROVE_INKLING=1
+    { [ "$MUSE_GLIMMER_STATE" = installed ] && { [ "$MUSE_GLIMMER_FRESH" -eq 1 ] || [ "$WITH_MUSE_GLIMMER" -eq 1 ]; }; } && PROVE_MUSE_GLIMMER=1
     { [ "$QWEN4_35B_STATE" = installed ] && { [ "$QWEN4_35B_FRESH" -eq 1 ] || [ "$WITH_QWEN4_35B" -eq 1 ]; }; } && PROVE_QWEN4_35B=1
     { [ "$QWEN4_35B_FP8_STATE" = installed ] && { [ "$QWEN4_35B_FP8_FRESH" -eq 1 ] || [ "$WITH_QWEN4_35B_FP8" -eq 1 ]; }; } && PROVE_QWEN4_35B_FP8=1
     { [ "$CYBER_FROST_35B_STATE" = installed ] && { [ "$CYBER_FROST_35B_FRESH" -eq 1 ] || [ "$WITH_CYBER_FROST_35B" -eq 1 ]; }; } && PROVE_CYBER_FROST_35B=1
@@ -6047,7 +6137,7 @@ except Exception as e:
     if [ "$PROVE_OCR" -eq 1 ]; then
       if "$REPO_DIR/lanes/install-ocr.sh"; then OCR_STATE=proved; else OCR_STATE=unproved; fi
     fi
-    if [ $((PROVE_SECOND + PROVE_IMAGE + PROVE_VIDEO + PROVE_KOLIBRI + PROVE_NEMOTRON + PROVE_NEMOTRON_SUPER + PROVE_FLASH_LOCAL + PROVE_ORNITH_122B + PROVE_FLASH_UNSLOTH + PROVE_IMAGE_H3 + PROVE_TRANSCRIBE + PROVE_LFM25 + PROVE_LFM3 + PROVE_INKLING + PROVE_QWEN4_35B + PROVE_QWEN4_35B_FP8 + PROVE_CYBER_FROST_35B + PROVE_DEEPSEEK_V41)) -gt 0 ]; then
+    if [ $((PROVE_SECOND + PROVE_IMAGE + PROVE_VIDEO + PROVE_KOLIBRI + PROVE_NEMOTRON + PROVE_NEMOTRON_SUPER + PROVE_FLASH_LOCAL + PROVE_ORNITH_122B + PROVE_FLASH_UNSLOTH + PROVE_IMAGE_H3 + PROVE_TRANSCRIBE + PROVE_LFM25 + PROVE_LFM3 + PROVE_INKLING + PROVE_MUSE_GLIMMER + PROVE_QWEN4_35B + PROVE_QWEN4_35B_FP8 + PROVE_CYBER_FROST_35B + PROVE_DEEPSEEK_V41)) -gt 0 ]; then
       step "Proving the new lanes serve: the ${LANE/27b/27B} lane stops meanwhile, then comes back"
       : > "$CONFIG_DIR/install-starts"
       sudo systemctl stop "$UNIT_NAME"
@@ -6095,6 +6185,9 @@ except Exception as e:
       fi
       if [ "$PROVE_INKLING" -eq 1 ]; then
         if "$REPO_DIR/lanes/install-inkling.sh"; then INKLING_STATE=proved; else INKLING_STATE=unproved; fi
+      fi
+      if [ "$PROVE_MUSE_GLIMMER" -eq 1 ]; then
+        if "$REPO_DIR/lanes/install-muse-glimmer.sh"; then MUSE_GLIMMER_STATE=proved; else MUSE_GLIMMER_STATE=unproved; fi
       fi
       if [ "$PROVE_QWEN4_35B" -eq 1 ]; then
         if "$REPO_DIR/lanes/install-qwen4-35b.sh"; then QWEN4_35B_STATE=proved; else QWEN4_35B_STATE=unproved; fi
@@ -6251,6 +6344,7 @@ except Exception as e:
     lane_line "LFM2.5     " "$LFM25_STATE" lfm25 lfm25 "80 GB" "$LFM25_UNIT_PATH"
     lane_line "LFM3       " "$LFM3_STATE" lfm3 lfm3 "41 GB" "$LFM3_UNIT_PATH"
     lane_line "Inkling    " "$INKLING_STATE" inkling inkling "75 GB" "$INKLING_UNIT_PATH"
+    lane_line "Muse Glimmer 1.5 30B" "$MUSE_GLIMMER_STATE" muse-glimmer muse-glimmer "81 GB" "$MUSE_GLIMMER_UNIT_PATH"
     lane_line "Qwen4 35B  " "$QWEN4_35B_STATE" qwen4-35b "$QWEN4_35B_POINT_CHOICE" "$QWEN4_35B_SIZE" "$QWEN4_35B_UNIT_PATH"
     lane_line "Qwen4 FP8  " "$QWEN4_35B_FP8_STATE" qwen4-35b-fp8 qwen4-35b-fp8 "69 GB" "$QWEN4_35B_FP8_UNIT_PATH"
     lane_line "Cyber-Frost" "$CYBER_FROST_35B_STATE" cyber-frost-35b cyber-frost-35b "70 GB" "$CYBER_FROST_35B_UNIT_PATH"

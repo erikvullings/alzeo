@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Point an opencode.json at the served lane: default model + picker name.
 
-Usage: oc-point-default.py <config.json> <lane: 27b|flash|kolibri|nemotron|nemotron-super|flash-local|ornith-122b|flash-unsloth|lfm25|lfm3|inkling|qwen4-35b|qwen4-35b-fp8|cyber-frost-35b|deepseek-v41> <choice> <window>
+Usage: oc-point-default.py <config.json> <lane: 27b|flash|kolibri|nemotron|nemotron-super|flash-local|ornith-122b|flash-unsloth|lfm25|lfm3|inkling|muse-glimmer|qwen4-35b|qwen4-35b-fp8|cyber-frost-35b|deepseek-v41> <choice> <window>
 <window> is the served context window in tokens (1010000 or 262144, empty if
 unknown): it sets the "(local, 1M|262K)" suffix on the served entry's name.
 
@@ -82,6 +82,7 @@ LABEL = {"stock": "Qwen3.8-27B NVFP4 + DFlash2",
          # Thinking Machines' Inkling 2 Mini (mixed NVFP4 and MXFP8), a lane of its own on SGLang, with the DSpark draft
          # head of its checkpoint.
          "inkling": "Inkling 2 Mini + DSpark",
+         "muse-glimmer": "Muse Glimmer 1.5 30B NVFP4 + DFlash-2",
          # RadixArk's NVFP4 of Qwen's Qwen4-35B-A3B, a lane of its own on SGLang, with RadixArk's DFlash2 draft for it.
          "qwen4-35b": "Qwen4 35B-A3B NVFP4 + DFlash2",
          # dealignai's uncensored Qwen4-35B-A3B in its own NVFP4, the same draft, flags and served name: named by its
@@ -138,6 +139,7 @@ def point(path: str, lane: str, choice: str, window: str, name_only: bool) -> No
             "lfm25": "lfm25/lfm2.5-24b-a2b",
             "lfm3": "lfm3/lfm3-1.7b",
             "inkling": "inkling/inkling-2-mini",
+            "muse-glimmer": "muse-glimmer/muse-glimmer-1.5-30b",
             "qwen4-35b": "qwen4-35b/qwen4-35b-a3b",
             "qwen4-35b-fp8": "qwen4-35b-fp8/qwen4-35b-a3b-fp8",
             "cyber-frost-35b": "cyber-frost-35b/cyber-frost-35b-fp8",

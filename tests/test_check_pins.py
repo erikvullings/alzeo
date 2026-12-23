@@ -217,6 +217,16 @@ class PinsBase(unittest.TestCase):
 
 
 class TheCheckPins(PinsBase):
+    def test_muse_assistant_revision_is_checked_and_a_missing_revision_fails(self):
+        rc, out = self.run_pins(
+            {"meta-models/Muse-Glimmer-1.5-30B-NVFP4-assistant/raw/": [404, "RevisionNotFound"]},
+            None, "muse-glimmer")
+        self.assertEqual(rc, 1, out)
+        self.assertIn("muse-glimmer-draft", out)
+        self.assertIn("FAIL", out)
+        calls = self.calls()
+        self.assertTrue(any("Muse-Glimmer-1.5-30B-NVFP4-assistant/raw/" in call["url"] for call in calls))
+
     def test_every_pin_answered_resolves(self):
         rc, out = self.run_pins()
         self.assertEqual(rc, 0, out)
@@ -300,7 +310,8 @@ class TheCheckPins(PinsBase):
         # the Hub's files, not the anonymous token of its container registry, which no Hub token goes to (check_image)
         hf = [c for c in self.calls() if c["url"].startswith("https://huggingface.co/")
               and not c["url"].startswith("https://huggingface.co/api/registry/token")]
-        self.assertEqual(len(hf), 54 + 119, hf)          # eleven checkpoints, the diffusion lanes' three, the MiniMax-H3-Image lane's two (its checkpoint and its text encoder), the video Turbo adapter, Kolibri's two, each Nemotron lane's two (the model and its drafter), the Qwen3.8 Flash-Next FP4-Local lane's two (its checkpoint and diffbot's MTP head), the Ornith lane's one, the speech lane's four GGUF (two recognizers, each a model and its projector) and the Unsloth GGUF lane's nine (the four parts of each of its two targets and its draft), the NVIDIA Nemotron Transcribe lane's two (its GGUF and its projector), the Liquid AI LFM2.5 24B-A2B lane's two (its checkpoint and its draft), the Liquid AI LFM3 lane's one, the DaisyRose 27B's one, the Inkling 2 Mini lane's one, the Qwen4 35B-A3B lane's three (its checkpoint, its abliteration and its draft), the two embeddings lanes' two each (its weights and its tokenizer), the OCR lane's two (its weights and its tokenizer) and the DeepSeek V4.1 Flash 1214 lane's forty-three (the forty ranges of its model, its vision tower and its two Engram tables)
+        # Muse adds its target and assistant to the existing Hub checks.
+        self.assertEqual(len(hf), 54 + 121, hf)          # eleven checkpoints, the diffusion lanes' three, the MiniMax-H3-Image lane's two (its checkpoint and its text encoder), the video Turbo adapter, Kolibri's two, each Nemotron lane's two (the model and its drafter), the Qwen3.8 Flash-Next FP4-Local lane's two (its checkpoint and diffbot's MTP head), the Ornith lane's one, the speech lane's four GGUF (two recognizers, each a model and its projector) and the Unsloth GGUF lane's nine (the four parts of each of its two targets and its draft), the NVIDIA Nemotron Transcribe lane's two (its GGUF and its projector), the Liquid AI LFM2.5 24B-A2B lane's two (its checkpoint and its draft), the Liquid AI LFM3 lane's one, the DaisyRose 27B's one, the Inkling 2 Mini lane's one, the Qwen4 35B-A3B lane's three (its checkpoint, its abliteration and its draft), the two embeddings lanes' two each (its weights and its tokenizer), the OCR lane's two (its weights and its tokenizer) and the DeepSeek V4.1 Flash 1214 lane's forty-three (the forty ranges of its model, its vision tower and its two Engram tables)
         for c in hf:
             self.assertIn("Authorization: Bearer hf_secretvalue123", c["stdin"], c)
             self.assertFalse(any("hf_secretvalue123" in a for a in c["argv"]), c["argv"])
@@ -805,7 +816,7 @@ class TheEndpointsThatDoNotAnswer(PinsBase):
         for label in self.GITHUB:
             self.assertIn("HTTP 504 from the GitHub API, so not checked", self.line(out, label), out)
             self.assertNotIn("no such", self.line(out, label), out)
-        self.assertIn("11 of 208 pins could not be asked about", out)   # the TensorFold image, pinned by its digest
+        self.assertIn("11 of 211 pins could not be asked about", out)   # the TensorFold image, pinned by its digest
         self.assertIn("run it again before re-pinning anything", out)
         self.assertNotIn("A removed upstream revision", out)
 

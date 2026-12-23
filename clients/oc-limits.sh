@@ -366,6 +366,23 @@ case "$CHOICE" in
     #     959,000 - 20,000 + 43,863 + 32,000 = 1,014,863  <=  1,048,576
     CTX=959000; OUT=32000; LABEL="local, 1M"
     ;;
+  muse-glimmer)
+    # Leave room for the answer in the measured 1,064,960-token pool, after the
+    # proxy's 8% reserve and the fit's 10% boot margin: 877,000 + 4,096 < 881,787.
+    # A restored 32K unit must keep its smaller client limits.
+    case "$SELECTOR" in
+      "") MUSE_WINDOW="$(flag '--context-length')" ;;
+      *[!0-9]*) echo "oc-limits: Muse context must be a token count" >&2; exit 2 ;;
+      *) MUSE_WINDOW="$SELECTOR" ;;
+    esac
+    if [ -n "$MUSE_WINDOW" ] && [ "$MUSE_WINDOW" -lt 1048576 ]; then
+      [ "$MUSE_WINDOW" -gt 8192 ] || { echo "oc-limits: Muse context is too small" >&2; exit 2; }
+      CTX=$((MUSE_WINDOW - 8192)); [ "$CTX" -le 24000 ] || CTX=24000
+      OUT=4096; LABEL="local, ${MUSE_WINDOW} tokens"
+    else
+      CTX=877000; OUT=4096; LABEL="local, 1M"
+    fi
+    ;;
   qwen4-35b|qwen4-35b-uncensored)
     # The Qwen4 35B-A3B lane serves the model's window, 1,048,576 tokens (its config's max_position_embeddings, which
     # SGLang takes), and its KV cache held 1,278,336 tokens at the start of the unit's flags on 2026-12-04 (DFlash2, the

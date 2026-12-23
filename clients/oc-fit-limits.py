@@ -86,15 +86,18 @@ _MARGIN_FLOOR = max(0, WORST_STEP - COMPACTION_RESERVE)
 CEILING_MARGIN = int(os.environ.get("OC_CEILING_MARGIN") or
                      -(-_MARGIN_FLOOR // 5000) * 5000)
 # The SGLang lanes, by the name each serves under: the two install.sh serves, the Liquid AI LFM2.5 24B-A2B lane
-# (install-lfm25.sh), the Inkling 2 Mini lane (install-inkling.sh) and the Qwen4 35B-A3B lane (install-qwen4-35b.sh), whose
+# (install-lfm25.sh), the Inkling 2 Mini lane (install-inkling.sh), the Muse Glimmer lane
+# (install-muse-glimmer.sh) and the Qwen4 35B-A3B lane (install-qwen4-35b.sh), whose
 # engines say their pool the same way.
 LANE_MODEL = {"qwen3.8-27b": "qwen38", "qwen3.8-flash-next": "flashnext", "lfm2.5-24b-a2b": "lfm25",
-              "inkling-2-mini": "inkling", "qwen4-35b-a3b": "qwen4-35b"}
+              "inkling-2-mini": "inkling", "muse-glimmer-1.5-30b": "muse-glimmer",
+              "qwen4-35b-a3b": "qwen4-35b"}
 # The lanes whose pair (oc-limits.sh) stays a ceiling whatever their window, not only on a native one: the Inkling 2
 # Mini lane, whose card recommends limits on output tokens (the model can loop in its reasoning). Its window of
 # 1,048,576 tokens would otherwise give its answer a quarter of the pool (OUTPUT_SHARE) up to OUTPUT_CAP, 200,000 tokens
-# on the pool the reference box measured, where its pair keeps the 32,000 of the other lanes.
-ANSWER_CAPPED = frozenset({"inkling-2-mini"})
+# on the pool the reference box measured, where its pair keeps the 32,000 of the other lanes. Muse keeps its existing
+# 4,096-token answer limit until a larger one is measured.
+ANSWER_CAPPED = frozenset({"inkling-2-mini", "muse-glimmer-1.5-30b"})
 AGENT_UNIT = "opencode-web.service"
 # The engine's window is the third bound, and it holds the prompt PLUS the answer:
 # SGLang refuses any request where input + max_new_tokens exceeds its context_length
@@ -112,6 +115,7 @@ NATIVE_WINDOW = 262_144
 SGL_UNIT = Path(os.environ.get("OC_SGL_UNIT", "/etc/systemd/system/qwen38-sglang.service"))
 LFM25_UNIT = Path(os.environ.get("OC_LFM25_UNIT", "/etc/systemd/system/qwen38-lfm25.service"))
 INKLING_UNIT = Path(os.environ.get("OC_INKLING_UNIT", "/etc/systemd/system/qwen38-inkling.service"))
+MUSE_GLIMMER_UNIT = Path(os.environ.get("OC_MUSE_GLIMMER_UNIT", "/etc/systemd/system/qwen38-muse-glimmer.service"))
 QWEN4_35B_UNIT = Path(os.environ.get("OC_QWEN4_35B_UNIT", "/etc/systemd/system/qwen38-qwen4-35b.service"))
 
 
@@ -219,6 +223,7 @@ def lane_cap(served: str) -> tuple[int, int] | None:
                           "qwen3.8-flash-next": ("flash", CONFIG_DIR / "launch-flash.sh"),
                           "lfm2.5-24b-a2b": ("lfm25", LFM25_UNIT),
                           "inkling-2-mini": ("inkling", INKLING_UNIT),
+                          "muse-glimmer-1.5-30b": ("muse-glimmer", MUSE_GLIMMER_UNIT),
                           "qwen4-35b-a3b": ("qwen4-35b", QWEN4_35B_UNIT)}.get(served, (None, None))
     if not choice:
         return None

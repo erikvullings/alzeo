@@ -69,6 +69,7 @@ GGUF_LANES = {
 SGLANG_LANES = {
     "lfm25": ("install-lfm25.sh", "LFM25", None),
     "inkling": ("install-inkling.sh", "INKLING", None),
+    "muse-glimmer": ("install-muse-glimmer.sh", "MUSE", None),
 }
 # How each SGLang target served by its model's own tokenizer code renders a conversation, with no Jinja template: the Qwen4
 # 35B-A3B lane serves Qwen's Qwen4Tokenizer (--trust-remote-code), whose chat encoding is encoding_qwen4.py in its

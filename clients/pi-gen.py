@@ -54,7 +54,7 @@ import shlex
 import sys
 
 OURS = ("qwen38", "flashnext", "kolibri", "nemotron", "nemotron-super", "flash-local", "ornith-122b", "flash-unsloth",
-        "lfm25", "lfm3", "inkling", "qwen4-35b", "qwen4-35b-fp8", "cyber-frost-35b", "deepseek-v41")
+        "lfm25", "lfm3", "inkling", "muse-glimmer", "qwen4-35b", "qwen4-35b-fp8", "cyber-frost-35b", "deepseek-v41")
 RESIZE = {"maxWidth": 1568, "maxHeight": 1568, "maxBytes": 524288, "jpegQuality": 75}
 
 
@@ -175,6 +175,8 @@ EFFORT_FIELD = {"kolibri": ({"off": "none", "minimal": "low", "xhigh": "high"}, 
                 # 2026-11-24), and reasons at high unasked: pi sends its levels as they are, its off as none (the
                 # template's lowest, which the model's card says does not turn the reasoning off), and starts at high
                 "inkling": ({"off": "none"}, "high"),
+                # Muse Glimmer accepts low, medium, high and xhigh; pi hides levels outside that set.
+                "muse-glimmer": ({"max": "xhigh"}, "low"),
                 # Qwen4's tokenizer (its encoding_qwen4.py at the pinned revision, read 2026-12-04) takes xhigh, high, low
                 # and off by name, and reasons at high unasked: pi sends its off as off and its other levels as they are,
                 # and the proxy maps those the tokenizer refuses onto its four as SGLang's cookbook does (keepalive-proxy.py,
@@ -206,7 +208,8 @@ FIXED_LEVEL = {"lfm25": "high"}
 # The levels a lane's template holds, where pi would offer others it cannot tell apart: every other level is mapped to
 # null, which pi hides. LFM3's template (at the pinned revision, read 2026-11-16) reasons or does not, by its
 # enable_thinking: off and high, where pi offered minimal, low and medium too, three levels of one reasoning.
-HELD_LEVELS = {**{prov: (level,) for prov, level in FIXED_LEVEL.items()}, "lfm3": ("off", "high")}
+HELD_LEVELS = {**{prov: (level,) for prov, level in FIXED_LEVEL.items()}, "lfm3": ("off", "high"),
+               "muse-glimmer": ("low", "medium", "high", "xhigh")}
 PI_LEVELS = ("off", "minimal", "low", "medium", "high", "xhigh", "max")
 
 
