@@ -23,7 +23,11 @@ not evidence of a Spark benchmark.
 The official DGX Spark NVFP4 + DFlash recipe sets a 0.38 static-memory fraction, DFLASH with
 16 draft tokens, and BF16 target/draft KV caches. For the 1,048,576-token window the Alzeo unit
 uses a 0.54 fraction, a sliding/full pool ratio of 0.1 and a 1,064,960-token full KV pool, with
-up to eight running requests.
+up to eight running requests. On Spark-1 on 2026-12-23, changing only the fraction to 0.38
+started the same pinned runtime with eight slots, but its actual full KV pool was 628,144 tokens
+and maximum input was 628,138, despite the configured 1,048,576-token context. It did not meet
+the lane's 1M requirement, so it was not benchmarked and the 0.54 unit was restored. This is
+not a performance comparison of the two fractions.
 `--language-model-only` makes the current integration text-only, even though the model family
 supports images and video.
 

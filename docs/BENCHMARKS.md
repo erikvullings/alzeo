@@ -90,11 +90,41 @@ seven running and one queued at the sampled peak. One 94,449-token prompt with s
 short requests each took about 142 seconds, the queue peaked at seven, and host available memory
 stayed above 47.16 GiB. Each is one `low`-effort correctness probe, not a three-repeat
 throughput benchmark. Independent near-1M contexts cannot all fit in the shared pool. The
-repository unit now defaults to eight requests; its single-request throughput and aggregate
-throughput have not been benchmarked under that configuration. Details are in
+repository unit now defaults to eight requests. Details are in
 [muse-glimmer-lane.md](muse-glimmer-lane.md).
 The probe and its `concurrency-8-short.json` and `concurrency-8-long.json` records are retained
 in the Spark-1 experiment directory above.
+
+On 2026-12-23, the same eight-slot 0.54 unit was tested directly on port 30000 after one
+discarded warmup. Each measured batch used 1, 2, 4 or 8 concurrent requests with distinct,
+roughly 8K-token synthetic prompts, temperature 0, `low` reasoning effort and at most 1,024
+completion tokens. Each response returned the correct 1-160 list and marker. Completion tokens
+include reasoning; aggregate rate is all output tokens divided by batch wall time, including
+prefill, not decode-only throughput. Medians are over three batches; latency is the median
+across individual requests in those batches.
+
+| Concurrent requests | Aggregate output (tok/s) | Request latency (s) | Maximum sampled running | Maximum sampled queued |
+|---|---:|---:|---:|---:|
+| 1 | 50.24 | 10.41 | 1 | 0 |
+| 2 | 57.64 | 18.15 | 2 | 0 |
+| 4 | 66.06 | 31.57 | 4 | 1 |
+| 8 | 68.91 | 60.55 | 8 | 5 |
+
+One additional batch paired a 94,396-token prompt with seven roughly 8K-token prompts.
+All eight responses were correct, eight running requests were observed, and the sampled queue
+peaked at seven. The long request took 145.18 seconds; the short requests took 141.86-141.99
+seconds each. The batch produced 28.95 output tok/s and host `MemAvailable` stayed at or above
+46.74 GiB. This is one mixed-load sample, not a fairness guarantee or a test of eight near-1M
+prompts. The harness and JSON records are retained on Spark-1 under
+`~/.local/share/alzeo/muse-cookbook-compare-20261223-tQjCh3/`.
+
+The same day, changing only the unit's static-memory fraction from 0.54 to the
+[upstream Spark recipe's 0.38](https://github.com/sgl-project/sglang/blob/17682c446e5fc56beeacf317f2f71f70f1e80628/docs/src/snippets/configs/meta-models/muse-glimmer-1.5.jsx#L337-L355)
+started the pinned runtime with context 1,048,576 and eight slots, but the actual full KV pool
+and maximum input were only 628,144 and 628,138 tokens. It therefore failed the 1M eligibility
+check; no 0.38 performance samples were taken. The original 0.54 unit was restored and reported
+the 1,064,960-token pool and 1,048,570-token maximum input. Text and a structured tool call
+subsequently passed through the proxy. This does not establish which fraction is faster.
 
 The throughput and matrix results below are **historical 32K configuration** measurements;
 they should not be attributed to the 1M configuration.
