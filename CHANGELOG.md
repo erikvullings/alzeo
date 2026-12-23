@@ -6,7 +6,8 @@ On the Qwen4 35B-A3B FP8 and Cyber-Frost 35B FP8 lanes, a request that sets no s
 its mode, where the units gave the recipe's temperature 0.6 to every request, and a request holds 20 images at most,
 where it held 50: past 20, some images were refused in words no client reads as a limit, and a conversation that kept
 them stayed refused at every turn. The proxy (v6.74) now keeps a conversation's latest images and says its earliest
-in words, so that no client is refused. Both lanes are still in beta.
+in words, so that no client is refused. Both lanes are still in beta. An update now also goes through on a box where
+the Mistral 5 Nano lane serves.
 
 - **Sampling** ([#98](https://github.com/hasso5703/alzeo/issues/98)). With the reasoning: the checkpoint's
   `generation_config.json`, temperature 1.0, top_p 0.95, top_k 20, the thinking set of Qwen4's card and Cyber-Frost's,
@@ -39,11 +40,21 @@ in words, so that no client is refused. Both lanes are still in beta.
   behind v1.70.0's proxy; through this proxy it read all 24 with no refusal and gave the 24 numbers. OpenCode 2.5.1 met
   one refusal ("a request may hold at most 20 images (--vision-max-images); it has 24"), cut its images by itself and
   gave the 24 numbers.
+- **An update while the Mistral 5 Nano lane serves.** The installer tells an engine of the box's own lanes on port
+  30000 from another program by one check for each lane, and the Mistral 5 Nano lane (v1.70.0) had none: on a box where
+  it served, an update stopped at its first step, "Port 30000 is already in use by another program" (found when this
+  release was installed on the reference box). It now goes on, as beside every other lane: on the reference box, the
+  update went to its end with the Nano serving, and the Nano served on from the same container, still the boot lane.
+  `tests/test_install_port_owners.py` reads the lane registry and fails when a lane that serves on the main port has
+  no such check; it failed on v1.70.0's installer.
 - **Credit.** The lanes still run TensorFold as MiaAI-Lab's recipe builds it, the image unchanged, with all of the
   recipe's engine settings but these two; the cockpit's note, the lanes' page and the README say so.
 
 What an update does: the installer writes both TensorFold units again; a TensorFold lane that serves keeps the
-recipe's 0.6 and 50 images until its next Load, as the cockpit says. The proxy restarts on v6.74, as at every update.
+recipe's 0.6 and 50 images until its next Load, as the cockpit says. A Mistral 5 Nano lane that serves goes on serving,
+not restarted. The proxy restarts on v6.74, as at every update. With two boxes in a pair (`docs/pair.md`), each box's
+proxy acts for its own engine: a conversation sent on to a box still on v1.70.0 is answered there as before, until that
+box is updated too.
 
 ## v1.70.0 (2026-12-22): Mistral 5 Nano with Alzeo GB10 Engine on a single 128 GB Spark
 
