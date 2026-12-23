@@ -347,8 +347,8 @@ def turns(contents):
 class TheImagesPastItsMost(unittest.TestCase):
     """v6.74: TensorFold takes --vision-max-images images in one request (20 on these lanes), 10 MiB each and 20 MiB in all,
     and refuses past them, every turn after it, which a client that keeps its images (Claude Code, opencode 1, an SDK)
-    never leaves. Past them, a conversation keeps its latest images, and its earlier ones are said in words in their
-    place; never an image of the current turn."""
+    never leaves. Past them, a conversation keeps its latest images, the current turn's no exception (decision of
+    2026-12-23), and the earlier ones are said in words in their place."""
 
     @classmethod
     def setUpClass(cls):
@@ -387,10 +387,13 @@ class TheImagesPastItsMost(unittest.TestCase):
             _, out, left = self.trim(chat_images(n))
             self.assertEqual((left[0], len(urls(json.loads(out)))), (n - 20, 20), n)
 
-    def test_the_images_of_the_last_message_are_never_left_out(self):
-        # the person's own, sent now: past the most alone, the engine's refusal says so to them
-        raw, out, left = self.trim(chat_images(25, last=22))
-        self.assertEqual((out, left), (raw, None))
+    def test_the_current_turn_keeps_its_latest_too(self):
+        # the person's own, sent now, are no exception: a turn of 22 keeps its 20 latest, and the model is told in their
+        # place that two are left out and why (decision of 2026-12-23: kept whole, such a turn was refused at every turn
+        # in six shapes the reviews found)
+        _, out, left = self.trim(chat_images(25, last=22))
+        self.assertEqual(left, (5, 20))
+        self.assertEqual(urls(json.loads(out)), [f"data:image/png;base64,BBB{k}" for k in range(2, 22)])
         _, out, left = self.trim(chat_images(25, last=18))
         self.assertEqual(left[0], 5)
         self.assertEqual(urls(json.loads(out))[-18:], [f"data:image/png;base64,BBB{k}" for k in range(18)])
@@ -444,9 +447,11 @@ class TheImagesPastItsMost(unittest.TestCase):
             _, out, left = self.trim({"model": QWEN4_FP8, "messages": turns(big[2:])})      # C, Z (600 bytes), E, F
             self.assertEqual([u[-1] for u in urls(json.loads(out))], ["C", "E", "F"])
             self.assertEqual(left, (1, 20))
-            # the current turn's own past the bytes: as it came
-            raw, out, left = self.trim({"model": QWEN4_FP8, "messages": turns([img("Y", 1600)])})
-            self.assertEqual((out, left), (raw, None))
+            # the current turn's own past the bytes, as any other: said in words, and the model told why
+            _, out, left = self.trim({"model": QWEN4_FP8, "messages": turns([img("Y", 1600)])})
+            self.assertEqual(left, (1, 20))
+            self.assertEqual(json.loads(out)["messages"][0]["content"],
+                             [{"type": "text", "text": self.mod.TF_IMAGE_SAID.format(most=20)}])
 
     SHAPES = ((CHAT, lambda d: {"type": "image_url", "image_url": {"url": "data:image/png;base64," + d}}),
               ("/v1/messages", lambda d: {"type": "image", "source": {"type": "base64", "media_type": "image/png",
@@ -486,30 +491,32 @@ class TheImagesPastItsMost(unittest.TestCase):
     def img(i):
         return {"type": "image_url", "image_url": {"url": f"data:image/png;base64,AAA{i}"}}
 
-    def test_after_a_prefill_the_turns_own_images_are_kept_whole(self):
-        # a last message of the model's is its prefill (TensorFold's continue_final_message, Anthropic's prefill): the
-        # person's message before it is the current turn (found in review, 2026-12-23: two of its images were said)
+    def test_a_prefill_changes_nothing_the_latest_twenty_go(self):
+        # a last message of the model's, its prefill (TensorFold's continue_final_message, Anthropic's prefill), holds no
+        # image: the conversation's latest twenty go, wherever they are
         img = self.img
-        raw, out, left = self.trim({"model": QWEN4_FP8, "messages": [
+        _, out, left = self.trim({"model": QWEN4_FP8, "messages": [
             {"role": "user", "content": [img(i) for i in range(22)]}, {"role": "assistant", "content": "Sure"}]})
-        self.assertEqual((out, left), (raw, None))
+        self.assertEqual(left, (2, 20))
+        self.assertEqual(urls(json.loads(out)), [img(i)["image_url"]["url"] for i in range(2, 22)])
         _, out, left = self.trim({"model": QWEN4_FP8, "messages": [
             {"role": "user", "content": [img(i) for i in range(5)]}, {"role": "assistant", "content": "seen"},
             {"role": "user", "content": [img(10 + i) for i in range(18)]}, {"role": "assistant", "content": "Sure"}]})
         self.assertEqual(left, (3, 20))
         self.assertEqual(urls(json.loads(out)), [img(i)["image_url"]["url"] for i in [3, 4] + list(range(10, 28))])
 
-    def test_parallel_tool_results_of_the_turn_are_kept_whole(self):
-        # three parallel tool calls, then their three tool messages: the turn's own in the chat shape, as in the Anthropic
-        # one (found in review, 2026-12-23: only the last tool message was kept whole)
+    def test_parallel_tool_results_keep_their_latest_twenty(self):
+        # three parallel tool calls, then their three tool messages of 8 images: the latest twenty of the turn go, in the
+        # chat shape as in the Anthropic one, and the model is told which four are left out
         img = self.img
         calls = lambda n: {"role": "assistant", "content": None, "tool_calls": [
             {"id": f"c{k}", "type": "function", "function": {"name": "read", "arguments": "{}"}} for k in range(n)]}
         tools = lambda n, per: [{"role": "tool", "tool_call_id": f"c{k}", "content": [img(per * k + j) for j in range(per)]}
                                 for k in range(n)]
-        raw, out, left = self.trim({"model": QWEN4_FP8, "messages": [{"role": "user", "content": "read them"}, calls(3)]
-                                    + tools(3, 8)})
-        self.assertEqual((out, left), (raw, None))
+        _, out, left = self.trim({"model": QWEN4_FP8, "messages": [{"role": "user", "content": "read them"}, calls(3)]
+                                  + tools(3, 8)})
+        self.assertEqual(left, (4, 20))
+        self.assertEqual(urls(json.loads(out)), [img(i)["image_url"]["url"] for i in range(4, 24)])
         _, out, left = self.trim({"model": QWEN4_FP8, "messages": [
             {"role": "user", "content": [img(100 + i) for i in range(6)]}, {"role": "assistant", "content": "seen"},
             {"role": "user", "content": "now these"}, calls(2)] + tools(2, 8)})
@@ -536,11 +543,11 @@ class TheImagesPastItsMost(unittest.TestCase):
                          [f"data:image/png;base64,AAA{i}" for i in range(4, 23)] + ["data:image/png;base64,BBB0"])
         said = [p for p in parts if p["type"] == "input_text" and p["text"] == self.mod.TF_IMAGE_SAID.format(most=20)]
         self.assertEqual(len(said), 4)
-        # the current turn past the most: as it came
+        # the current turn past the most, as any other: its latest twenty
         cur = [{"role": "user", "content": [{"type": "input_image", "image_url": f"data:image/png;base64,CCC{i}"}
                                             for i in range(21)]}]
-        raw, out, left = self.trim({"model": QWEN4_FP8, "input": cur}, path="/v1/responses")
-        self.assertEqual((out, left), (raw, None))
+        _, out, left = self.trim({"model": QWEN4_FP8, "input": cur}, path="/v1/responses")
+        self.assertEqual(left, (1, 20))
 
     def test_an_image_is_counted_without_allocating(self):
         # the body is a client's, up to MAX_BODY_BYTES, and the proxy runs under MemoryMax=2G with no swap: a list of the
@@ -569,25 +576,22 @@ class TheImagesPastItsMost(unittest.TestCase):
         self.assertEqual(self.mod._tf_image_bytes(url("", "%%%%%%")), 2)
         self.assertEqual(self.mod._tf_image_bytes(url("", "%41" * ((10 << 20) + 1))), 3 * ((10 << 20) + 1))
 
-    def test_after_a_reasoning_item_and_a_prefill_the_turns_own_images_are_kept_whole(self):
-        # the model's own entries at the end are its prefill, a reasoning item and a message too, which TensorFold's
-        # responses_translate.zig makes one assistant message (found in review, 2026-12-23: two images were said)
+    def test_on_the_responses_route_a_prefill_changes_nothing(self):
+        # the model's own entries at the end, a reasoning item and a message, hold no image: the latest twenty go
         ii = lambda i: {"type": "input_image", "image_url": f"data:image/png;base64,AAA{i}"}
         tail = [{"type": "reasoning", "content": [{"type": "reasoning_text", "text": "thinking"}]},
                 {"type": "message", "role": "assistant", "content": [{"type": "output_text", "text": "Sure"}]}]
-        raw, out, left = self.trim({"model": QWEN4_FP8, "input": [{"role": "user", "content": [ii(i) for i in range(22)]}]
-                                    + tail}, path="/v1/responses")
-        self.assertEqual((out, left), (raw, None))
+        _, out, left = self.trim({"model": QWEN4_FP8, "input": [{"role": "user", "content": [ii(i) for i in range(22)]}]
+                                  + tail}, path="/v1/responses")
+        self.assertEqual(left, (2, 20))
         _, out, left = self.trim({"model": QWEN4_FP8, "input": [
             {"role": "user", "content": [ii(i) for i in range(5)]},
             {"type": "message", "role": "assistant", "content": [{"type": "output_text", "text": "seen"}]},
             {"role": "user", "content": [ii(10 + i) for i in range(18)]}] + tail}, path="/v1/responses")
         self.assertEqual(left, (3, 20))
 
-    def test_outputs_recorded_between_two_calls_are_steps_one_after_the_other(self):
-        # TensorFold's responses_translate.zig makes [call a, output a, call b, output b] two assistant steps, as it shows
-        # them to the model: output a is an earlier step's (kept so, decision of 2026-12-23: one turn of them all would
-        # refuse at every turn an agent whose steps read more than 20 images in all)
+    def test_outputs_recorded_between_two_calls_keep_the_latest_twenty(self):
+        # [call a, output a, call b, output b], as some clients record parallel calls: the latest twenty of them all go
         ii = lambda i: {"type": "input_image", "image_url": f"data:image/png;base64,AAA{i}"}
         call = lambda c: {"type": "function_call", "call_id": c, "name": "read", "arguments": "{}"}
         _, out, left = self.trim({"model": QWEN4_FP8, "input": [
@@ -597,21 +601,92 @@ class TheImagesPastItsMost(unittest.TestCase):
             path="/v1/responses")
         self.assertEqual(left, (3, 20))
 
-    def test_a_refused_turn_the_person_wrote_after_is_trimmed(self):
-        # Claude Code sends what the person writes after a refused turn in that same message: two of their texts after an
-        # image make it a later turn's, as unread_media and ds4_images read it (found in review, 2026-12-23: a turn of 21
-        # pasted images stayed refused at every turn, until /clear)
-        imgs = [{"type": "image", "source": {"type": "base64", "media_type": "image/png", "data": f"CCC{i}"}} for i in range(21)]
+    def test_a_turn_of_21_images_keeps_its_latest_twenty_however_it_is_written(self):
+        # the shapes in which six reviews found a turn kept whole and then refused at every turn (2026-12-23): two texts
+        # after it as Claude Code sends a refused turn written after, one text, a reminder, a new message after it, labels
+        # between the images, a system message at the end; in each, the oldest image is said in words and the model is
+        # told why
         head = [{"role": "user", "content": "hi"}, {"role": "assistant", "content": "hello"}]
         text = lambda t: {"type": "text", "text": t}
-        _, out, left = self.trim({"model": QWEN4_FP8, "max_tokens": 8, "messages": head + [
-            {"role": "user", "content": imgs + [text("look"), text("only the last ones please")]}]}, path="/v1/messages")
+        for path, image in self.SHAPES:
+            imgs = [image(f"CCC{i}") for i in range(21)]
+            labelled = [b for i, im in enumerate(imgs) for b in (text(f"Image {i}:"), im)] + [text("Which is best?")]
+            for last in ([{"role": "user", "content": imgs + [text("look"), text("only the last ones please")]}],
+                         [{"role": "user", "content": imgs + [text("look")]}],
+                         [{"role": "user", "content": imgs + [text("<system-reminder>x</system-reminder>"), text("look")]}],
+                         [{"role": "user", "content": imgs + [text("look")]}, {"role": "user", "content": "the last ones"}],
+                         [{"role": "user", "content": labelled}]):
+                _, out, left = self.trim({"model": QWEN4_FP8, "max_tokens": 8, "messages": head + last}, path=path)
+                self.assertEqual(left, (1, 20), (path, last[-1]["content"] if isinstance(last[-1]["content"], str) else len(last)))
+        img = self.img
+        _, out, left = self.trim({"model": QWEN4_FP8, "messages": [{"role": "user", "content": [img(i) for i in range(22)]},
+                                                                  {"role": "system", "content": "be brief"}]})
+        self.assertEqual(left, (2, 20))
+
+    def test_a_payload_that_is_not_ascii_is_past_the_limit(self):
+        # TensorFold counts a data URL's payload in UTF-8 bytes once its JSON is decoded: 6 Mi characters of U+00FF are
+        # 12 MiB there, past its 10, and were counted 6 here (found in review, 2026-12-23); its string says at once
+        # whether it is ASCII, so the payload is not read
+        url = lambda d: {"type": "image_url", "image_url": {"url": "data:image/png," + d}}
+        self.assertGreater(self.mod._tf_image_bytes(url("\u00ff" * (6 << 20))), self.mod.TF_IMAGE_BYTES)
+        src = {"type": "image", "source": {"type": "base64", "media_type": "image/png", "data": "AAA\u00ff"}}
+        self.assertGreater(self.mod._tf_image_bytes(src), self.mod.TF_IMAGE_BYTES)
+        _, out, left = self.trim({"model": QWEN4_FP8, "messages": turns([[url("\u00ff" * (6 << 20))], [self.img(1)]])})
         self.assertEqual(left, (1, 20))
-        # one text after them, or a reminder of the turn's own: still the current turn, as it came
-        for tail in ([text("look")], [text("<system-reminder>x</system-reminder>"), text("look")]):
-            raw, out, left = self.trim({"model": QWEN4_FP8, "max_tokens": 8, "messages": head + [
-                {"role": "user", "content": imgs + tail}]}, path="/v1/messages")
-            self.assertEqual((out, left), (raw, None), tail)
+
+    def test_a_body_of_8000_blocks_is_read_in_one_pass(self):
+        # one image and 8,000 text blocks, one with a \u escape so the shortcuts do not hold: a check per block reading
+        # the blocks after it took 4 s of the proxy's one Python thread (found in review, 2026-12-23)
+        blocks = [self.img(0)] + [{"type": "text", "text": "x"} for _ in range(7999)] + [{"type": "text", "text": "\u00e9"}]
+        raw = json.dumps({"model": QWEN4_FP8, "messages": [{"role": "user", "content": blocks}]}).encode()
+        t = time.monotonic()
+        self.assertEqual(self.mod.tensorfold_images(raw, CHAT, 20), (raw, None))
+        self.assertLess(time.monotonic() - t, 0.5)
+
+    def test_every_route_tensorfold_serves_is_trimmed(self):
+        # its routes.zig takes any path ending in /chat/completions, its anthropic.zig and responses.zig /messages (its
+        # count too) and /responses with or without /v1 (found in review, 2026-12-23: a client set without /v1 had no
+        # trim, refused past 20 images where it took 50)
+        for path in ("/chat/completions", "/openai/v1/chat/completions", "/v1/chat/completions/", "/v1/chat/completions/?x=1"):
+            self.assertEqual(self.trim(chat_images(24), path=path)[2], (4, 20), path)
+        anthropic = {"model": QWEN4_FP8, "max_tokens": 8, "messages": turns(
+            [[{"type": "image", "source": {"type": "base64", "media_type": "image/png", "data": f"CCC{i}"}}] for i in range(24)])}
+        for path in ("/messages", "/v1/messages/", "/v1/messages/count_tokens", "/messages/count_tokens"):
+            self.assertEqual(self.trim(anthropic, path=path)[2], (4, 20), path)
+        resp = {"model": QWEN4_FP8, "input": [{"role": "user", "content": [
+            {"type": "input_image", "image_url": f"data:image/png;base64,AAA{i}"} for i in range(24)]}]}
+        self.assertEqual(self.trim(resp, path="/responses")[2], (4, 20))
+        self.assertEqual(self.trim(resp, path="/v1/responses/")[2], (4, 20))
+        self.assertEqual(self.trim(chat_images(24), path="/v1/completions")[2], None)
+
+    def test_an_anthropic_url_source_in_data_is_counted(self):
+        # its anthropic_translate.zig takes a url source as an image URL, a data: one decoded and limited as any other
+        # (found in review, 2026-12-23: counted as nothing, an earlier one of 11 MiB kept and refused at every turn)
+        big = "data:image/png;base64," + "A" * (4 * -(-(11 << 20) // 3) - 1) + "="
+        url = lambda u: [{"type": "image", "source": {"type": "url", "url": u}}]
+        self.assertEqual(self.mod._tf_image_bytes(url(big)[0]), 11 << 20)
+        self.assertEqual(self.mod._tf_image_bytes(url("https://example.com/a.png")[0]), 0)
+        _, out, left = self.trim({"model": QWEN4_FP8, "max_tokens": 8, "messages": turns([url(big), url("data:image/png;base64,BBBB")])},
+                                 path="/v1/messages")
+        self.assertEqual(left, (1, 20))
+
+    def test_a_body_past_what_tensorfold_takes_is_trimmed_one_at_a_time(self):
+        # the trim holds about twice the body more: past TensorFold's 32 MiB of body, one at a time (found in review,
+        # 2026-12-23: three bodies of 250 MiB at once took the proxy past its MemoryMax=2G)
+        held = []
+        real = self.mod._tf_trim
+        def trim(body, most, responses):
+            held.append(self.mod._TF_ONE_BIG.locked())
+            return real(body, most, responses)
+        small = json.dumps(chat_images(24)).encode()
+        big = json.dumps(chat_images(24, text="x" * 500)).encode()
+        self.assertLess(len(small), len(big))
+        with mock.patch.object(self.mod, "_tf_trim", trim), \
+                mock.patch.object(self.mod, "TF_BODY_BYTES", (len(small) + len(big)) // 2):
+            self.assertEqual(self.mod.tensorfold_images(small, CHAT, 20)[1], (4, 20))
+            self.assertEqual(self.mod.tensorfold_images(big, CHAT, 20)[1], (4, 20))
+        self.assertEqual(held, [False, True])
+        self.assertFalse(self.mod._TF_ONE_BIG.locked())
 
     def test_a_key_written_with_an_escape_is_read(self):
         # "\u0069mage_url" decodes to image_url: the byte scans did not see it, the body went as it came and the engine

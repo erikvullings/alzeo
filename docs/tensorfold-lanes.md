@@ -96,16 +96,16 @@ Two settings depart from the recipe's, on both lanes:
   processor exceeded the per-image visual-token budget", which no client takes for a limit on images: a conversation
   that keeps its images stays refused. At 20 a share is 204 tokens and every image fits. Past 20, TensorFold refuses
   the request as "a request may hold at most 20 images", and the proxy (v6.74) acts first, on the chat, messages and
-  responses routes: a conversation keeps its latest images, from the newest back, within the 20 and the 20 MiB
-  TensorFold takes in one request, and from the first that does not fit, its earlier images are said in words in their
-  place; an earlier image past 10 MiB, which TensorFold refuses alone, is said in words alone, and the older ones that
-  fit stay. Never an image of the current turn, the person's message and the tool results it answers, but for an image
-  of a refused turn that the person wrote after, as Claude Code sends it. OpenCode 2 would trim its own on that
-  refusal; Claude Code, OpenCode 1 and an SDK keep theirs, and stayed refused at every turn without the proxy. A
-  responses conversation chained by `previous_response_id` keeps its earlier turns on the engine, where the proxy does
-  not see them: past 20 images in all, it is refused at every turn until it starts anew or sends its history itself.
-  Ordinary screenshots fitted up to 50 before (a share of 81 tokens each): such a conversation now reads its 20 latest
-  images, each with more tokens.
+  responses routes, with or without /v1: a conversation keeps its latest images, from the newest back, within the 20 and
+  the 20 MiB TensorFold takes in one request, and from the first that does not fit, its earlier images are said in words
+  in their place; an image past 10 MiB, which TensorFold refuses alone, is said in words alone, and the older ones that
+  fit stay. The current turn's images are no exception: a turn of more than 20 keeps its 20 latest, and the model is
+  told in each place what was left out and why, so that it can say so. OpenCode 2 would trim its own on that refusal;
+  Claude Code, OpenCode 1 and an SDK keep theirs, and stayed refused at every turn without the proxy. A responses
+  conversation chained by `previous_response_id` keeps its earlier turns on the engine, where the proxy does not see
+  them: past 20 images in all, it is refused at every turn until it starts anew or sends its history itself. Ordinary
+  screenshots fitted up to 50 before (a share of 81 tokens each): such a conversation now reads its 20 latest images,
+  each with more tokens.
   TensorFold shares its visual tokens between a request's images, so a turn that brings another image computes its
   prompt again from its first image, with the proxy or without it.
 
