@@ -96,7 +96,7 @@ Two settings depart from the recipe's, on both lanes:
   processor exceeded the per-image visual-token budget", which no client takes for a limit on images: a conversation
   that keeps its images stays refused. At 20 a share is 204 tokens and every image fits. Past 20, TensorFold refuses
   the request as "a request may hold at most 20 images", and the proxy (v6.74) acts first: a conversation keeps its
-  latest images within the 20 and the 20 MB TensorFold takes in one request, and its earlier ones are said in words in
+  latest images within the 20 and the 20 MiB TensorFold takes in one request, and its earlier ones are said in words in
   their place; never an image of the last message. OpenCode 2 would trim its own on that refusal; Claude Code, OpenCode 1
   and an SDK keep theirs, and stayed refused at every turn without the proxy. Ordinary screenshots fitted up to 50
   before (a share of 81 tokens each): such a conversation now reads its 20 latest images, each with more tokens.

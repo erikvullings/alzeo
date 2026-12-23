@@ -205,7 +205,7 @@ client sends onto the template's as on the Qwen4 35B-A3B lane, and writes it at 
 reads it first, off as `none` with `enable_thinking` false. A request that sets no sampling gets the model's own
 for its mode: temperature 1.0, top_p 0.95, top_k 20 with the reasoning, and on the Qwen4 35B-A3B FP8 lane 0.7,
 0.8 and 20 without it (Qwen's card, but its presence_penalty, which TensorFold does not apply); Cyber-Frost's
-card gives one set, served in both modes. Past 20 images, or 20 MB of them, the proxy (v6.74) says a conversation's
+card gives one set, served in both modes. Past 20 images, or 20 MiB of them, the proxy (v6.74) says a conversation's
 earliest images in words in their place, so that a client that keeps its images is not refused (unless its last
 message alone holds more). `/v1/systemone` is not
 served on them. Each request has a window of 524,288
