@@ -1,6 +1,6 @@
 # Changelog
 
-## v1.70.1 (2026-12-23): the TensorFold lanes sample as each model's card says, and a conversation past 20 images goes on
+## v1.70.1 (2026-12-24): the TensorFold lanes sample as each model's card says, and a conversation past 20 images goes on
 
 On the Qwen4 35B-A3B FP8 and Cyber-Frost 35B FP8 lanes, a request that sets no sampling now gets the model's own for
 its mode, where the units gave the recipe's temperature 0.6 to every request, and a request holds 20 images at most,
@@ -46,7 +46,7 @@ a long conversation of images that it serves.
   visual tokens between a request's images, so a turn that brings another image computes its prompt again from its first
   image, with the proxy or without it. Reading 24 images one by one on the reference box with the 20-image units, Claude
   Code 2.1.352 met eleven refusals and stopped behind v1.70.0's proxy; through this proxy it read all 24 with no refusal
-  and gave the 24 numbers. OpenCode 2.5.1 gave the 24 numbers too.
+  and gave the 24 numbers. OpenCode 2.5.1 gave the 24 numbers too, none of its 27 requests refused.
 - **An update while the Mistral 5 Nano lane serves.** The installer tells an engine of the box's own lanes on port
   30000 from another program by one check for each lane, and the Mistral 5 Nano lane (v1.70.0) had none: on a box where
   it served, an update stopped at its first step, "Port 30000 is already in use by another program" (found when this
@@ -68,6 +68,18 @@ a long conversation of images that it serves.
   v1.70.0's proxy, with no count and a refusal.
 - **Credit.** The lanes still run TensorFold as MiaAI-Lab's recipe builds it, the image unchanged, with all of the
   recipe's engine settings but these two; the cockpit's note, the lanes' page and the README say so.
+
+Proven on the reference box before the release, with this tree installed as an update while the Mistral 5 Nano lane
+served: on the Qwen4 35B-A3B FP8 lane, an image of exactly 10 MiB in an earlier message went as it came and one of
+11 MiB, which TensorFold refuses, was said in words; on the responses route, 24 images in 24 turns, which the engine
+alone refuses, were answered with their latest 20; on the Mistral 5 Nano lane, a 30.6 MB OpenCode conversation of 12
+images, of the shape v1.70.0's proxy refused, was served through the updated proxy in 10.0 s, counted at 8,842 tokens.
+The matrix then loaded six text lanes in turn as the cockpit's Load does, stock (qwen3.8-27b), qwen4-35b
+(qwen4-35b-a3b), qwen4-35b-fp8, cyber-frost-35b, deepseek-v41 and mistral-5-nano, and each served the eight clients
+(Claude Code, opencode, Hermes, pi, the Anthropic SDK for Python, fetch in Node and in Bun, LiteLLM): 47 of 48 at the
+first try. The 48th was Hermes on the Qwen4 35B-A3B lane, which SGLang serves: its file tool gave the file's line as
+"1|7351", the line number and then the content, and the model answered "1". It passed its four replays, it is the
+third miss on that one cell in 22 matrices since 6 December, and this release changes nothing that lane receives.
 
 What an update does: the installer writes both TensorFold units again; a TensorFold lane that serves keeps the
 recipe's 0.6 and 50 images until its next Load, as the cockpit says. A Mistral 5 Nano lane that serves goes on serving,
