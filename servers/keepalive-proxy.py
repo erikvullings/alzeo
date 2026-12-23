@@ -5115,14 +5115,16 @@ def _tf_image_bytes(block):
         url = url.get("url") if isinstance(url, dict) else url
         if not isinstance(url, str) or url[:5].lower() != "data:":
             return 0
-        comma = url.find(",")
+        comma = url.find(",", 5, 5 + 257)          # its header is 256 characters at most, or refused
         if comma < 0:
             return 0
         n = len(url) - comma - 1                    # the payload, read where it is and never copied
         if url[5:comma].lower().split(";")[1:2] != ["base64"]:
             if n > 3 * TF_IMAGE_BYTES:              # refused before it is decoded (payload.len > max * 3)
                 return n
-            return n - 2 * url.count("%", comma + 1, max(comma + 1, len(url) - 2))
+            # each byte is one character or a %XX: never fewer than a third of them, which no valid payload changes and
+            # a % without its two digits cannot take below (found in review, 2026-12-23: 1,000 % made -996)
+            return max(n - 2 * url.count("%", comma + 1, max(comma + 1, len(url) - 2)), (n + 2) // 3)
         return max(0, n * 3 // 4 - (2 if url.endswith("==") else 1 if url.endswith("=") else 0))
     src = block.get("source")
     data = src.get("data") if isinstance(src, dict) and isinstance(src.get("data"), str) else ""
@@ -5208,11 +5210,15 @@ def tensorfold_images(body, path, most=None):
         for at, block in enumerate(content):
             if not isinstance(block, dict):
                 continue
+            # Claude Code sends what the person writes after a refused turn in that same message: an image followed by
+            # two of their texts is a later turn's, as unread_media and ds4_images read it (found in review, 2026-12-23:
+            # a turn of 21 pasted images stayed refused at every turn, until /clear)
+            own = now and not _prompted_again(content, at)
             if block.get("type") == "tool_result" and isinstance(block.get("content"), list):
-                found += [(block["content"], k, now, _tf_image_bytes(b)) for k, b in enumerate(block["content"])
+                found += [(block["content"], k, own, _tf_image_bytes(b)) for k, b in enumerate(block["content"])
                           if isinstance(b, dict) and b.get("type") == "image"]
             elif block.get("type") in ("image_url", "image"):
-                found.append((content, at, now, _tf_image_bytes(block)))
+                found.append((content, at, own, _tf_image_bytes(block)))
     own = [e for e in found if e[2]]
     count, size = len(own), sum(e[3] for e in own)
     if count > most or size > TF_IMAGES_BYTES or any(e[3] > TF_IMAGE_BYTES for e in own):

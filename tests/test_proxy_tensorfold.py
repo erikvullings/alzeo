@@ -549,7 +549,10 @@ class TheImagesPastItsMost(unittest.TestCase):
         # base64 payload is not copied either
         import tracemalloc
         url = lambda head, d: {"type": "image_url", "image_url": {"url": f"data:image/png{head}," + d}}
-        for block, size in ((url("", "%41" * (10 << 20)), 10 << 20), (url(";base64", "A" * (40 << 20) + "=="), (30 << 20) - 1)):
+        # a header of 64 MiB was copied three times (found in review, 2026-12-23): TensorFold takes 256 characters of it
+        long_head = {"type": "image_url", "image_url": {"url": "data:" + "A" * (64 << 20) + ",x"}}
+        for block, size in ((url("", "%41" * (10 << 20)), 10 << 20), (url(";base64", "A" * (40 << 20) + "=="), (30 << 20) - 1),
+                            (long_head, 0)):
             tracemalloc.start()
             try:
                 n = self.mod._tf_image_bytes(block)
@@ -560,6 +563,10 @@ class TheImagesPastItsMost(unittest.TestCase):
             self.assertLess(peak, 1 << 20, f"{peak} bytes allocated to count {size} bytes")
         self.assertEqual(self.mod._tf_image_bytes(url("", "A%41")), 2)
         self.assertEqual(self.mod._tf_image_bytes(url("", "AB%4")), 4)
+        # a % without its two digits: never below a third of the characters, nor negative (found in review, 2026-12-23:
+        # 1,000 of them made -996, which widened the budget of the older images)
+        self.assertEqual(self.mod._tf_image_bytes(url("", "%" * 1000)), 334)
+        self.assertEqual(self.mod._tf_image_bytes(url("", "%%%%%%")), 2)
         self.assertEqual(self.mod._tf_image_bytes(url("", "%41" * ((10 << 20) + 1))), 3 * ((10 << 20) + 1))
 
     def test_after_a_reasoning_item_and_a_prefill_the_turns_own_images_are_kept_whole(self):
@@ -589,6 +596,22 @@ class TheImagesPastItsMost(unittest.TestCase):
             {"type": "function_call_output", "call_id": "b", "output": [ii(100 + i) for i in range(8)]}]},
             path="/v1/responses")
         self.assertEqual(left, (3, 20))
+
+    def test_a_refused_turn_the_person_wrote_after_is_trimmed(self):
+        # Claude Code sends what the person writes after a refused turn in that same message: two of their texts after an
+        # image make it a later turn's, as unread_media and ds4_images read it (found in review, 2026-12-23: a turn of 21
+        # pasted images stayed refused at every turn, until /clear)
+        imgs = [{"type": "image", "source": {"type": "base64", "media_type": "image/png", "data": f"CCC{i}"}} for i in range(21)]
+        head = [{"role": "user", "content": "hi"}, {"role": "assistant", "content": "hello"}]
+        text = lambda t: {"type": "text", "text": t}
+        _, out, left = self.trim({"model": QWEN4_FP8, "max_tokens": 8, "messages": head + [
+            {"role": "user", "content": imgs + [text("look"), text("only the last ones please")]}]}, path="/v1/messages")
+        self.assertEqual(left, (1, 20))
+        # one text after them, or a reminder of the turn's own: still the current turn, as it came
+        for tail in ([text("look")], [text("<system-reminder>x</system-reminder>"), text("look")]):
+            raw, out, left = self.trim({"model": QWEN4_FP8, "max_tokens": 8, "messages": head + [
+                {"role": "user", "content": imgs + tail}]}, path="/v1/messages")
+            self.assertEqual((out, left), (raw, None), tail)
 
     def test_a_key_written_with_an_escape_is_read(self):
         # "\u0069mage_url" decodes to image_url: the byte scans did not see it, the body went as it came and the engine
