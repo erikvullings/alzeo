@@ -1,5 +1,50 @@
 # Changelog
 
+## v1.70.1 (2026-12-23): the TensorFold lanes sample as each model's card says, and a conversation past 20 images goes on
+
+On the Qwen4 35B-A3B FP8 and Cyber-Frost 35B FP8 lanes, a request that sets no sampling now gets the model's own for
+its mode, where the units gave the recipe's temperature 0.6 to every request, and a request holds 20 images at most,
+where it held 50: past 20, some images were refused in words no client reads as a limit, and a conversation that kept
+them stayed refused at every turn. The proxy (v6.74) now keeps a conversation's latest images and says its earliest
+in words, so that no client is refused. Both lanes are still in beta.
+
+- **Sampling** ([#98](https://github.com/hasso5703/alzeo/issues/98)). With the reasoning: the checkpoint's
+  `generation_config.json`, temperature 1.0, top_p 0.95, top_k 20, the thinking set of Qwen4's card and Cyber-Frost's,
+  which TensorFold applies now that the units give no `--temperature`, `--top-p` or `--top-k` (such a flag sets both
+  modes). Without it, on the Qwen4 35B-A3B FP8 lane: Qwen's card's set, temperature 0.7, top_p 0.8, top_k 20, by
+  `--instruct-sampling`; its presence_penalty 1.5 is left out, since TensorFold does not apply penalties and refuses a
+  non-zero one at startup. Cyber-Frost's card gives one set, served in both modes. The engine says it at its start:
+  `sampling: temperature 1.0, top_k 20, top_p 0.95; thinking off: temperature 0.7, top_k 20, top_p 0.8`.
+  On the public reproduction of a thinking loop (Qwen/Qwen4-35B-A3B discussion 132, the request isbcd published), 400
+  completions of 40 tokens an arm on the reference box: six repeats in a row in 190 at 0.6, 86 at 1.0. The loop stays
+  possible at 1.0, as the report found on two other engines. It costs some speed on one stream: with the reasoning on
+  and the GPU clock capped at 2,000 MHz, the median of five runs
+  went from 56.3 to 52.5 tok/s on prose (6.7 % less), 6.0 % less on code and 11.0 % less on arithmetic; at 16 streams,
+  203.0 and 201.9 tok/s in all. The lanes' greedy figures do not change.
+- **Images** ([#102](https://github.com/hasso5703/alzeo/issues/102)). TensorFold shares 4,096 visual tokens between a
+  request's images (its server/images.zig), and its CUDA path takes no more. Qwen's processor grows a small image to at
+  least 65,536 pixels and makes no side shorter than 32 pixels, so a long strip takes more than a share under 198
+  tokens: worked out over every size the processor takes, 20 is the most images at which every image fits (a share of
+  204 tokens). On v1.70.0's unit, 48 images of 640 x 48 pixels, and 21 images with one of 6,369 x 32, were refused as
+  "the image processor exceeded the per-image visual-token budget", token for token as the arithmetic says. At 20, past
+  the most, TensorFold says "a request may hold at most 20 images", which OpenCode 2 reads as a limit on images; the
+  proxy acts first for every client (v6.74).
+- **The proxy, past a lane's images** (v6.74). TensorFold also takes 20 MiB of images in one request, 10 MiB each (its
+  server/images.zig). On a TensorFold lane, a conversation past the images its unit allows, or past those bytes, keeps
+  its latest images, from the newest back, as long as they fit both, and its earlier ones are said in words in their
+  place, as is an earlier image past 10 MiB. An image of the last message is never left out: past a limit alone, the
+  engine's refusal says so to the person. TensorFold shares its visual tokens between a request's images, so a turn
+  that brings another image computes its prompt again from its first image, with the proxy or without it. Reading 24
+  images one by one on the reference box with the 20-image units, Claude Code 2.1.352 met eleven refusals and stopped
+  behind v1.70.0's proxy; through this proxy it read all 24 with no refusal and gave the 24 numbers. OpenCode 2.5.1 met
+  one refusal ("a request may hold at most 20 images (--vision-max-images); it has 24"), cut its images by itself and
+  gave the 24 numbers.
+- **Credit.** The lanes still run TensorFold as MiaAI-Lab's recipe builds it, the image unchanged, with all of the
+  recipe's engine settings but these two; the cockpit's note, the lanes' page and the README say so.
+
+What an update does: the installer writes both TensorFold units again; a TensorFold lane that serves keeps the
+recipe's 0.6 and 50 images until its next Load, as the cockpit says. The proxy restarts on v6.74, as at every update.
+
 ## v1.70.0 (2026-12-22): Mistral 5 Nano with Alzeo GB10 Engine on a single 128 GB Spark
 
 Mistral 5 Nano takes text and images, calls tools and serves up to 32 requests at a time.
