@@ -4710,7 +4710,8 @@ def strip_rid(body, path=""):
 # input" (SGLang's LFM2.5 lane), "is not a multimodal model" (vLLM), a 500 (llama.cpp), each turn again.
 # The engine's refusal cannot be told by its words: SGLang's is cut before it names the block. So what the
 # model cannot read is said to it in a block's place, the same words each time (the prefix cache reads them).
-TEXT_ONLY_NAMES = frozenset({"kolibri-1", "lfm2.5-24b-a2b", "lfm3-1.7b", "qwen3.8-flash-next-unsloth"})
+TEXT_ONLY_NAMES = frozenset({"kolibri-1", "lfm2.5-24b-a2b", "lfm3-1.7b", "muse-glimmer-1.5-30b",
+                             "qwen3.8-flash-next-unsloth"})
 UNREAD = {
     "document": "[A document ({type}) was here. It was left out: the model this box serves cannot read that format. To "
                 "read the file, convert it to text first, for example with `pdftotext -layout FILE -`.]",

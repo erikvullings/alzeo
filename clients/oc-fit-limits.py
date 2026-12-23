@@ -262,6 +262,19 @@ def step_margin(output: int) -> int:
     return -(-floor // 5000) * 5000
 
 
+def window_holds_measured_step(window: int) -> bool:
+    """Whether the configured window is larger than the largest measured single-step growth."""
+    return window > WORST_STEP
+
+
+def step_window_warning(window: int) -> str:
+    if window > 0 and not window_holds_measured_step(window):
+        return (f"WARNING: engine window {window:,} is no larger than the measured worst step "
+                f"({WORST_STEP:,}); a positive fit can bound one prompt plus its answer, "
+                "but cannot guarantee that the following compaction step fits.")
+    return ""
+
+
 def lane_cap(served: str) -> tuple[int, int] | None:
     """The static pair oc-limits.sh gives the lane that serves, read from its installed
     invocation (the flash tier from the launcher, the 27B mode from the unit). A lane on
@@ -425,8 +438,13 @@ def models_window(base: str, served: str = "") -> int:
 
 def fit(pool: int, ceiling: int = 0, window: int = 0,
         cap: tuple[int, int] | None = None) -> tuple[int, int]:
-    """(context, output) that one request can always hold: in this pool, under the lane's
-    prompt ceiling, inside the engine's window, and at most the lane's own pair `cap`."""
+    """(context, output) bounded by the pool, lane ceiling, engine window, and optional pair cap.
+
+    Normally the window also leaves room for one measured worst compaction step. If a
+    capped lane's window is no larger than that step and the margin leaves no context,
+    retain only a direct prompt-plus-answer bound; that fallback cannot guarantee the
+    next compaction step will fit.
+    """
     budget = int(pool * USABLE * (1.0 - BOOT_MARGIN))
     output = min(OUTPUT_CAP, int(budget * OUTPUT_SHARE))
     context = budget - output
@@ -436,7 +454,13 @@ def fit(pool: int, ceiling: int = 0, window: int = 0,
     if ceiling > 0:                      # a per-lane prompt ceiling caps the context too
         context = min(context, max(0, ceiling - CEILING_MARGIN))
     if window > 0:                       # and the window holds the prompt and the answer
-        context = min(context, max(0, window - step_margin(output) - output))
+        window_context = window - step_margin(output) - output
+        # When the measured step itself is at least as large as the window, its guarantee
+        # is impossible. A capped lane can still fit one prompt and answer, but not the
+        # following worst-step growth; main() reports that lost guarantee explicitly.
+        if window_context <= 0 and cap and not window_holds_measured_step(window):
+            window_context = window - output
+        context = min(context, max(0, window_context))
     return (context // 1000) * 1000, (output // 1000) * 1000
 
 
@@ -525,6 +549,9 @@ def main(argv: list[str]) -> int:
     window = int(info.get("context_length") or 0) or models_window(base, served)
     ceiling = ceiling_from_env(env, served, window)
     cap = cap_for(served, window)
+    warning = step_window_warning(window)
+    if warning:
+        print(warning, file=sys.stderr)
     context, output = fit(pool, ceiling, window, cap)
     # on a box that serves OpenCode 2, a lane of V2_WINDOW gets its v2 limits fitted to this pool (v2_fit), the pair
     # above when they do not hold

@@ -94,6 +94,11 @@ class UninstallKnowsEveryResidue(unittest.TestCase):
         self.assertIsNotNone(m)
         self.assertIn(m.group(1), self.hf_repos)
 
+    def test_muse_inventory_excludes_unmanaged_bf16_checkpoint(self):
+        self.assertNotIn("meta-models/Muse-Glimmer-1.5-30B", self.hf_repos)
+        self.assertIn("meta-models/Muse-Glimmer-1.5-30B-NVFP4", self.hf_repos)
+        self.assertIn("meta-models/Muse-Glimmer-1.5-30B-NVFP4-assistant", self.hf_repos)
+
     def test_every_pinned_image_is_inventoried_by_repo_or_digest(self):
         # By whole entry: a local repo is listed with every tag it has, a pulled image by
         # its exact reference. A substring test let any lmsysorg/sglang digest through,

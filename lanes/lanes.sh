@@ -994,15 +994,21 @@ existing(){  # $1 a path
   local p="$1"; while [ ! -e "$p" ]; do p="$(dirname "$p")"; done; printf '%s\n' "$p"
 }
 
-# Whether the DFlash2 draft a 27B unit names is in the cache it mounts, at its revision (a ref
-# such as main read through refs/): its config and a weights file (a snapshot links a file only
-# once it is whole).
-draft_in_cache(){  # $1 the 27B unit
-  local repo rev hf snap f
+# Whether an SGLang unit's DFlash draft is whole in its cache. A draft can be named as a repo and
+# revision (the 27B), or as an absolute snapshot path in the container (Muse Glimmer).
+draft_in_cache(){  # $1 the unit
+  local repo rev hf snap f needs
   repo="$({ grep -oE -- '--speculative-draft-model-path [^ ]+' "$1" 2>/dev/null || true; } | head -1 | cut -d' ' -f2)"
   [ -n "$repo" ] || return 0   # no draft named: its image is all the lane needs
   rev="$({ grep -oE -- '--speculative-draft-model-revision [^ ]+' "$1" || true; } | head -1 | cut -d' ' -f2)"
   hf="$(unit_hf_cache "$1")"
+  hf="${hf:-${HF_CACHE:-$HOME/.cache/huggingface}}"
+  case "$repo" in
+    /root/.cache/huggingface/*)
+      needs="$(unit_path_needs "$repo" "$hf")"
+      [ -z "$needs" ]
+      return ;;
+  esac
   snap="$hf/hub/models--${repo//\//--}"
   [ -n "$rev" ] || rev=main
   if [ -f "$snap/refs/$rev" ]; then rev="$(cat "$snap/refs/$rev")"; fi

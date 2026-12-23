@@ -178,6 +178,17 @@ class AMediaThePersonSent(Base):
 
 
 class AnImage(Base):
+    def test_muse_text_only_replaces_old_and_tool_result_images(self):
+        self.serve("muse-glimmer-1.5-30b")
+        raw, _ = self.ask(read(PNG))
+        self.assertNotIn(">image", self.kinds(raw))
+        raw, _ = self.ask([{"role": "user", "content": [PNG, text("describe")]},
+                           {"role": "assistant", "content": [text("cannot read")]},
+                           {"role": "user", "content": "continue"}])
+        self.assertNotIn("image", self.kinds(raw))
+        raw, body = self.ask([{"role": "user", "content": [PNG, text("describe")]}])
+        self.assertEqual(raw, body)
+
     def test_on_a_lane_that_reads_images_nothing_changes(self):
         for name, engine in (("qwen3.8-27b", "sglang"), ("qwen3.8-flash-next", "sglang"), ("inkling-2-mini", "sglang"),
                              ("qwen3.8-flash-next-fp4", "vllm"), ("ornith-1.5-122b", "vllm"), ("nemotron-3.5-super-vl", "vllm")):

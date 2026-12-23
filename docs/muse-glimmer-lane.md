@@ -80,8 +80,11 @@ image and both checkpoints are pinned; the shared Hugging Face cache is retained
 
 The normal installer adds the lane on demand on eligible 128 GB hardware. To install it completely
 now, use `./install.sh --with-muse-glimmer`; to leave it out of an installer run, use
-`./install.sh --no-muse-glimmer`. A first Load fetches both pinned checkpoints and starts its unit.
-Switch with `./switch-model.sh muse-glimmer`; switch back with the target for the lane you want.
+`./install.sh --no-muse-glimmer`. A first cockpit Load prepares the image, fetches both pinned
+checkpoints and starts its unit. To switch from a terminal after an on-demand install, first run
+`./lanes/prepare-lane.sh muse-glimmer`, then `./switch-model.sh muse-glimmer`. The switch enables
+Muse at boot but does not stop the current lane or start Muse: run the stop/start commands it prints,
+or reboot. Switch back with the target for the lane you want.
 
 The installer accepts `MUSE_GLIMMER_TARGET=muse-glimmer` to select the pinned default explicitly;
 that is the only supported target today. Unknown target names are refused, not interpreted as

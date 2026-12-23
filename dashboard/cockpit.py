@@ -5554,6 +5554,19 @@ def served_snapshot(text: str, model: str, allow=None, rev: str | None = None):
     ~/.cache/huggingface when it names none): complete (registry.snapshot_complete, for what the
     lane serves), incomplete or absent. Another lane's cache, where the same model may be whole,
     is not the one this unit starts from."""
+    mounted = re.fullmatch(
+        r"/root/\.cache/huggingface/hub/(models--[^/]+)/snapshots/([0-9a-f]{40})/?", model)
+    if mounted:
+        state, where = "absent", None
+        caches = rg.cache_dirs([text]) or [str(Path.home() / ".cache/huggingface")]
+        for cache in caches:
+            snap = Path(cache) / "hub" / mounted.group(1) / "snapshots" / mounted.group(2)
+            if snap.is_dir():
+                where = snap
+                if rg.snapshot_complete(snap, allow):
+                    return "complete", snap
+                state = "incomplete"
+        return state, where
     if rev is None:
         m = re.search(r"--revision\s+([0-9a-f]{40})\b", text)
         rev = m.group(1) if m else None
@@ -5724,11 +5737,14 @@ def lane_startable(lane: str):
             return False
     # and an SGLang lane its draft, named the way SGLang takes it: the Liquid AI LFM2.5 24B-A2B lane's DSpark draft and
     # the Qwen4 35B-A3B lane's DFlash2 draft, which their switch fetches with their checkpoint (the 27B's DFlash2 draft
-    # is its preparation's, lane_prepared)
+    # is its preparation's, lane_prepared). Muse Glimmer names its DFlash assistant by an absolute cache snapshot path.
     draft = re.search(r"--speculative-draft-model-path\s+(\S+)", text)
     drev = re.search(r"--speculative-draft-model-revision\s+([0-9a-f]{40})\b", text)
     if lane in ("lfm25", "qwen4-35b") and draft and drev:
         if served_snapshot(text, draft.group(1), rev=drev.group(1))[0] != "complete":
+            return False
+    if lane == "muse-glimmer":
+        if not draft or served_snapshot(text, draft.group(1))[0] != "complete":
             return False
     if lane == "27b":
         try:
@@ -6219,6 +6235,8 @@ TARGET_DRAFT_PIN = {"nemotron": "NEMOTRON_BOLT_DRAFT_REV", "nemotron-super": "NE
                     "image-h3": "IMAGE_H3_ENCODER_PIN_REV",
                     # the Liquid AI LFM2.5 24B-A2B lane's DSpark draft, which its Download fetches with its checkpoint
                     "lfm25": "LFM25_DRAFT_REV",
+                    # Muse Glimmer's DFlash assistant, fetched with its checkpoint
+                    "muse-glimmer": "MUSE_DRAFT_REV",
                     # the Qwen4 35B-A3B lane's DFlash2 draft, which its Download fetches with its checkpoint
                     # both checkpoints of the Qwen4 lane take RadixArk's DFlash2 draft
                     "qwen4-35b": "QWEN4_35B_DRAFT_REV", "qwen4-35b-uncensored": "QWEN4_35B_DRAFT_REV",

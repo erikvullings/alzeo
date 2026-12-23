@@ -873,7 +873,7 @@ without a terminal.
   --with-inkling        install it whole now and prove it
   --no-muse-glimmer     leave the Muse Glimmer 1.5 30B lane (SGLang, 81 GB) out
                         of this run, the same way (./lanes/install-muse-glimmer.sh --uninstall)
-  --with-muse-glimmer   install it whole now and prove it
+  --with-muse-glimmer   install it whole now; proof may be skipped on an update
   --no-qwen4-35b        leave the Qwen4 35B-A3B lane (SGLang, 101 GB) out of this run,
                         the same way (./lanes/install-qwen4-35b.sh --uninstall)
   --with-qwen4-35b      install it whole now and prove it
@@ -2071,7 +2071,7 @@ if [ "$WITH_INKLING" -eq 1 ] && { [ "$NO_START" -eq 1 ] || [ "$NO_SERVICE" -eq 1
   exit 1
 fi
 if [ "$WITH_MUSE_GLIMMER" -eq 1 ] && { [ "$NO_START" -eq 1 ] || [ "$NO_SERVICE" -eq 1 ]; }; then
-  printf -- '--with-muse-glimmer needs the full install: it installs a systemd unit and proves it serves.\n' >&2
+  printf -- '--with-muse-glimmer needs the full install: it installs a systemd unit; an update may skip proof.\n' >&2
   printf -- 'Run ./install.sh without --no-start/--no-service, or ./lanes/install-muse-glimmer.sh on its own.\n' >&2
   exit 1
 fi
@@ -3066,6 +3066,8 @@ if [ -z "$SECONDARY" ] && ss -tlnH 2>/dev/null | awk '{print $4}' | grep -q ":$P
     echo "Note: the Liquid AI LFM3 lane is serving on :$PORT; this run updates the lanes beside it."
   elif docker inspect qwen38-inkling --format '{{join .Args " "}}' 2>/dev/null | grep -qE -- "--port ${PORT}(\s|$)"; then
     echo "Note: the Inkling 2 Mini lane is serving on :$PORT; this run updates the lanes beside it."
+  elif docker inspect qwen38-muse-glimmer --format '{{join .Args " "}}' 2>/dev/null | grep -qE -- "--port ${PORT}(\s|$)"; then
+    echo "Note: the Muse Glimmer 1.5 30B lane is serving on :$PORT; this run updates the lanes beside it."
   elif docker inspect qwen38-qwen4-35b --format '{{join .Args " "}}' 2>/dev/null | grep -qE -- "--port ${PORT}(\s|$)"; then
     echo "Note: the Qwen4 35B-A3B lane is serving on :$PORT; this run updates the lanes beside it."
   elif docker inspect qwen38-qwen4-35b-fp8 --format '{{join .Args " "}}' 2>/dev/null | grep -qE -- "--port ${PORT}(\s|$)"; then

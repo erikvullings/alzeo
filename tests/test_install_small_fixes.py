@@ -126,6 +126,38 @@ class ABusyProxyPortIsOursOnlyIfOurProxyHoldsIt(unittest.TestCase):
         self.assertNotIn("DIE", out)
 
 
+class ABusyEnginePortRecognizesMuse(unittest.TestCase):
+    START = TEXT.index('if [ -z "$SECONDARY" ] && ss -tlnH')
+    BLOCK = TEXT[START:TEXT.index("\nfi\n", TEXT.index("Port $PORT is already in use by another program", START)) + 4]
+
+    def run_block(self, container_port):
+        with tempfile.TemporaryDirectory(prefix="muse-port-") as directory:
+            d = pathlib.Path(directory)
+            (d / "ss").write_text("#!/bin/sh\necho 'LISTEN 0 128 0.0.0.0:30000 0.0.0.0:*'\n")
+            (d / "docker").write_text(
+                "#!/bin/sh\n"
+                f'[ "$2" = qwen38-muse-glimmer ] && echo "--port {container_port}"\n'
+            )
+            for name in ("ss", "docker"):
+                (d / name).chmod(0o755)
+            script = ("set -euo pipefail\ndie(){ echo \"DIE: $*\"; exit 1; }\n"
+                      "SECONDARY=; PORT=30000; STARTS_NONE=1; LANE=27b\n"
+                      + self.BLOCK + "\necho PASSED\n")
+            return subprocess.run(["bash", "-c", script], capture_output=True, text=True,
+                                  timeout=30, env={"PATH": f"{d}:/usr/bin:/bin"})
+
+    def test_running_muse_on_engine_port_is_accepted(self):
+        result = self.run_block(30000)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("Muse Glimmer", result.stdout)
+        self.assertIn("PASSED", result.stdout)
+
+    def test_muse_on_a_different_port_does_not_claim_busy_port(self):
+        result = self.run_block(30002)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("already in use by another program", result.stdout)
+
+
 class ContradictoryImageFlags(unittest.TestCase):
     def test_both_image_flags_are_refused_before_anything(self):
         cut = TEXT.index('step "1/10 Preflight checks"')

@@ -139,6 +139,28 @@ class PiGen(unittest.TestCase):
         # every request (400 "Unexpected message role.", pi 0.99.2, 2026-10-01)
         self.assertEqual(entry["compat"], {"supportsDeveloperRole": False})
 
+    def test_muse_exposes_xhigh_but_hides_unsupported_max(self):
+        spec = importlib.util.spec_from_file_location("oc_muse_glimmer", REPO / "clients/oc-muse-glimmer.py")
+        muse = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(muse)
+        art = json.loads(json.dumps(ARTIFACT))
+        art["provider"]["muse-glimmer"] = muse.provider(
+            "http://127.0.0.1:30001/v1", "/keys/api-key", 877000, 4096, "Muse Glimmer")
+        art["model"] = "muse-glimmer/muse-glimmer-1.5-30b"
+        with open(self.art, "w") as f:
+            f.write(json.dumps(art))
+        self.gen()
+        models, settings = self.read_pi()
+        entry = models["providers"]["muse-glimmer"]["models"][0]
+        mapping = entry["thinkingLevelMap"]
+        levels = ["off", "minimal", "low", "medium", "high", "xhigh", "max"]
+        shown = [level for level in levels if not (level in mapping and mapping[level] is None)
+                 and (level not in ("xhigh", "max") or level in mapping)]
+        self.assertEqual(shown, ["low", "medium", "high", "xhigh"])
+        self.assertEqual(mapping["xhigh"], "xhigh")
+        self.assertIsNone(mapping["max"])
+        self.assertEqual(settings["modelThinkingLevels"]["muse-glimmer/muse-glimmer-1.5-30b"], "low")
+
     def test_the_tokens_a_compaction_keeps_are_read_from_either_opencode_s_key(self):
         """OpenCode 2, the default since v1.56.0, writes compaction.keep.tokens: pi's settings held none of it,
         and pi kept its own 20,000 tokens (the reference box's 27B keeps 212,000, 2026-11-30)."""
