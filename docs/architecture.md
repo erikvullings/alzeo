@@ -22,19 +22,28 @@ transient allocations in it, and a pool pushed to zero freezes the box until a p
 
 ## What the box serves
 
-One command installs a boot-persistent, hardened serving stack on a single DGX Spark,
-and it is not one model: **large language models** (the Qwen3.8 family, nine
-switchable targets, 27B at 74.1 to 77.4 tok/s on SGLang 1.0.0 and Qwen3.8 Flash-Next (176B) on one box), **typed decisions**
-(a System One endpoint speaking TypeSafe's Jev contract: calibrated probabilities
-instead of generated text), **image generation** (Qwen-Image 2.1) and **video generation**
-(MiniMax-H3), and on vLLM **Aleph Alpha's Kolibri-1** since v1.29, **NVIDIA's Nemotron 3.5
-Bolt** since v1.34, **Nemotron 3.5 Super VL** since v1.35, **NVIDIA's FP4-Local build of the
-Flash-Next** since v1.37, **Ornith AI's Ornith 1.5 122B** since v1.38 and **Liquid AI's LFM3 1.7B** since
-v1.51, with, on SGLang, **Liquid AI's LFM2.5 24B-A2B** since v1.51 too and **Thinking Machines' Inkling 2 Mini**
-since v1.59 and **Qwen's Qwen4 35B-A3B** since v1.62, on TensorFold as MiaAI-Lab's recipe builds it **Qwen's Qwen4 35B-A3B FP8** and **Blackfrost AI's Cyber-Frost 35B FP8** since v1.65, with **ATH-MaaS's OvisOCR3**, which reads documents on the GPU
-beside the lane that serves, since v1.62 too. The one command installs
-all of it: the lane that serves, proved before the run ends, and every other lane on demand,
-built at its first Load from the cockpit (`--all-weights` builds and proves them all at install). One cockpit drives the twenty-two lanes, one Load button moves between the nineteen that take turns on the GPU, and text answers on the same OpenAI-compatible API.
+Alzeo runs on a single DGX Spark. On a 128 GB box the cockpit lists 23 lanes. Twenty take turns on
+the GPU. The two embedding services and [OvisOCR3](ocr-lane.md) can run beside compatible lanes.
+[Mistral 5 Nano](mistral-5-nano-lane.md#load-it) always takes turns with OCR, even at 128K.
+The installer normally prepares and checks the selected model first. Choosing **Load** in the cockpit
+prepares other lanes on demand. Use `--all-weights` to prepare and test the full set during installation.
+
+Each lane supplies its own serving engine.
+
+- **SGLang** serves the nine Qwen3.8 targets, including the 27B and Flash-Next. It also serves
+  Liquid AI's LFM2.5 24B-A2B (v1.51), Thinking Machines' Inkling 2 Mini (v1.59) and Qwen4 35B-A3B (v1.62).
+- **vLLM** serves Kolibri-1 (v1.29), Nemotron 3.5 Bolt (v1.34), Super VL (v1.35), Flash-Next FP4-Local
+  (v1.37), Ornith 1.5 122B (v1.38) and LFM3 1.7B (v1.51).
+- **Alzeo GB10 Engine** serves [Mistral 5 Nano](mistral-5-nano-lane.md). It builds on Mistral's vLLM fork
+  with custom kernels for GB10 and a three-token draft verified against the full target vocabulary.
+  The installer combines the pinned binary package with upstream dependencies and verifies the weights separately.
+- [TensorFold](tensorfold-lanes.md) serves the FP8 versions of Qwen4 35B-A3B and Cyber-Frost 35B
+  using MiaAI-Lab's recipe (v1.65). [DeepSeek V4.1 Flash](deepseek-v41-lane.md) uses ds4-dfm-rs.
+- The [lane list](../README.md#lanes) covers the GGUF, media and transcription engines too.
+
+For example, Alzeo runs the **Qwen3.8 27B** at 74.1 to 77.4 tok/s on SGLang 1.0.0 on the reference
+box and fits **Qwen3.8 Flash-Next** (176B) on one machine. It also offers **Qwen-Image 2.1** for
+image generation and **System One** for typed decisions through TypeSafe's Jev contract.
 
 Also on the box: Aleph Alpha's **Kolibri-1** for German and English (48 tok/s, 166 at 8
 streams), NVIDIA's **Nemotron 3.5 Bolt**, which reads images and video (140 tok/s alone on code,
@@ -46,11 +55,14 @@ a mixture of experts with vision and a 1M-token window (42 tok/s alone, 90 in al
 (87.7 tok/s alone and 3,912 in all at 128 requests, measured before its memory share was set), Thinking
 Machines' **Inkling 2 Mini** (a looped mixture of experts, its KV cache holding its whole 1M-token window, images in), Qwen's
 **Qwen4 35B-A3B** (a mixture of experts with 3B active and a DFlash2 draft, its KV cache holding its whole 1M-token window, text, images and video in),
-ATH-MaaS's **OvisOCR3**, which reads PDFs, scans and photos beside the lane that serves, **speech** on
+ATH-MaaS's **OvisOCR3**, which reads PDFs, scans and photos on the GPU, **speech** on
 the CPU (Qwen3-ASR hears 30 languages, Kokoro speaks seven), and a **System One** endpoint that answers with calibrated
 probabilities instead of text.
 
-Whatever the target, you get the same surface: an **OpenAI-compatible API** and the Anthropic protocol on port 30001 for every text lane, through a keepalive proxy built for agent CLIs (the engine itself answers on `127.0.0.1:30000`, on the box only), and **[opencode](https://opencode.ai) works out of the box** (the installer writes a ready-to-use provider config; the chat template ships pre-patched for agentic clients; OpenCode 2 is the default since v1.56.0 (2.5.1 since v1.67.0), `./install.sh --opencode 1` stays on or goes back to 1.19.6, [opencode.md](opencode.md)). The stack is built to grow: more targets, engines and drafters will slot into the same switch surface.
+The keepalive proxy exposes both the OpenAI and Anthropic interfaces for text models on port 30001.
+The engine itself normally listens on the box at `127.0.0.1:30000`. The installer prepares a provider
+configuration for [OpenCode](opencode.md). It defaults to OpenCode 2 (2.5.1 since v1.67.0).
+Use `./install.sh --opencode 1` for version 1.19.6.
 
 ## The parts, and how they talk
 
@@ -59,7 +71,7 @@ In words, what the diagram below draws:
 - **Agent CLIs and SDKs** (opencode, Claude Code) talk to the **keepalive proxy** on port 30001, which adds keepalives,
   aborts and guards and forwards each request.
 - The proxy forwards to the **text engine** on `127.0.0.1:30000`, which serves one lane at a time (the 27B, the flash,
-  FP4-Local, Kolibri, Bolt, Super VL or Ornith, among the text lanes), in the OpenAI and Anthropic dialects.
+  FP4-Local, Kolibri, Bolt, Super VL, Mistral 5 Nano or Ornith, among the text lanes), in the OpenAI and Anthropic dialects.
 - **You, from a browser** on a desk or a phone, reach the **Alzeo cockpit** on port 30090 and its Agent view (opencode's
   own web interface): health that is real, actions, jobs, the registry, recipes and logs.
 
@@ -69,8 +81,8 @@ In words, what the diagram below draws:
   (opencode, Claude)     +-------------+---------------+
                                        | forwards
                          +-------------v---------------+
-                         | text engine :30000          |  27B, flash, FP4-Local, Kolibri, Bolt,
-                         | (one lane at a time)        |  Super VL or Ornith, OpenAI + Anthropic
+                         | text engine :30000          |  Nano, 27B, Flash-Next and other lanes
+                         | (one lane at a time)        |  OpenAI + Anthropic
                          +-----------------------------+
   you, from a browser -->| Alzeo cockpit :30090        |  health that is real, actions,
   (desk or phone)        | + Agent view (opencode web) |  jobs, registry, recipes, logs

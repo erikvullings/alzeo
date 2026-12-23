@@ -108,6 +108,20 @@ class Base(unittest.TestCase):
 
 
 class ItsEnginePanel(Base):
+    def test_nano_sequence_capacity_comes_from_the_unit_for_the_served_model(self):
+        path = self.box / self.ck.MISTRAL_5_NANO_UNIT
+        models = [{"id": "mistral-5-nano", "root": "mistral-model", "max_model_len": 131072}]
+        original = self.ck.MISTRAL_5_NANO_UNIT_PATH
+        self.ck.MISTRAL_5_NANO_UNIT_PATH = path
+        try:
+            for n in (32, 12, None):
+                path.write_text(f"ExecStart=engine --max-num-seqs {n}\n" if n else "")
+                sample = self.ck.nemotron_engine_info(models)
+                self.assertEqual(sample["served_target"], "mistral-5-nano")
+                self.assertEqual(sample["info"]["max_running_requests"], n)
+        finally:
+            self.ck.MISTRAL_5_NANO_UNIT_PATH = original
+
     def test_what_it_serves_comes_from_the_engine_and_its_own_unit(self):
         out = self.ck.nemotron_engine_info()
         info = out["info"]

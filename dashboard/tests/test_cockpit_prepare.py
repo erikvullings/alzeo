@@ -6,13 +6,16 @@ the Kolibri unit names; the image the flash launcher or the 27B unit runs, with 
 the draft that lane keeps beside it, whole and set for its window), which can start as installed
 (built, and switched to: the checkpoint it serves whole, its chat template, the 27B's window),
 and runs the preparation of the target a Load loads as a job of its own, with no sudo."""
+import hashlib
 import importlib.util
+import json
 import os
 import shutil
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 HERE = Path(__file__).resolve()
 DASH = HERE.parents[1]
@@ -60,8 +63,15 @@ class Prepare(unittest.TestCase):
             f.unlink()
         self.cp.UNIT_TARGET_CACHE.clear()
         self.images = set()
-        self.cp.run = lambda argv, timeout=5.0, merge_err=False: (
-            "sha256:abc\n" if argv[:3] == ["docker", "image", "inspect"] and argv[-1] in self.images else "")
+        self.nano_build = "1234567890abcdef12345678" + "0" * 40
+
+        def inspect(argv, timeout=5.0, merge_err=False):
+            if argv[:3] != ["docker", "image", "inspect"] or argv[-1] not in self.images:
+                return ""
+            if "io.alzeo.nano.build" in argv[-2]:
+                return self.nano_build
+            return "sha256:abc\n"
+        self.cp.run = inspect
 
     def lane(self, name, built):
         d = self.tmp / f"lane-{name}"
@@ -79,7 +89,8 @@ class Prepare(unittest.TestCase):
                                                           "nemotron-super": None, "flash-local": None, "ornith-122b": None,
                                                           "flash-unsloth": None, "image-h3": None, "transcribe": None,
                                                           "lfm25": None, "lfm3": None, "inkling": None, "qwen4-35b": None,
-                                                          "qwen4-35b-fp8": None, "cyber-frost-35b": None, "deepseek-v41": None,
+                                                          "qwen4-35b-fp8": None, "cyber-frost-35b": None, "mistral-5-nano": None,
+                                                          "deepseek-v41": None,
                                                           "embeddings": None,
                                                           "clipstral": None, "ocr": None,
                                                           "flash": None, "27b": None})
@@ -87,6 +98,140 @@ class Prepare(unittest.TestCase):
         self.assertIs(self.cp.collect_lanes_ready()["kolibri"], False)
         self.images.add("qwen38-kolibri:1.0")
         self.assertIs(self.cp.collect_lanes_ready()["kolibri"], True)
+
+    def test_nano_load_accepts_only_the_profile_table_and_only_on_a_switch(self):
+        cp = self.cp
+        raw = "--max-model-len 262144 --gpu-memory-utilization 0.74 --max-num-seqs 32"
+        cfg = cp.nano_settings(raw)
+        self.assertEqual((cfg["window"], cfg["budget"]), ("256k", "shared"))
+        self.assertEqual({name: (v["compaction_v1"], v["compaction"]) for name, v in cfg["windows"].items()}, {
+            "128k": (54_000, 119_808), "256k": (153_000, 247_808),
+            "512k": (415_000, 505_808), "1m": (939_000, 1_019_808),
+        })
+        self.assertTrue(cp.nano_settings(raw + " --max-model-len 131072")["unknown"])
+        target = "mistral-5-nano"
+        base = {"target": target, "nano_window": "128k", "nano_budget": "compact", "nano_boot": "keep"}
+        only = {"target": target, "nano_boot": "only"}
+        self.assertEqual(cp.nano_options(only), {"nano_boot": "only"})
+        self.assertEqual(cp.switch_command(only)[-1], "--nano-boot-only")
+        for invalid in ({**only, "target":"stock"}, {**base, "nano_boot":"only"}, {**only, "other":True}):
+            with self.assertRaises(ValueError):
+                cp.nano_options(invalid)
+        for k, meta in cfg["windows"].items():
+            for budget in meta["memory"]:
+                for startup, flag in (("keep", "--nano-load"), ("select", "--nano-profile")):
+                    args = {**base, "nano_window": k, "nano_budget": budget, "nano_boot": startup}
+                    clean = {"target": target, **cp.nano_options(args)}
+                    self.assertEqual(cp.ACTIONS["switch"]["argv"](clean),
+                                     ["bash", str(REPO / "switch-model.sh"), target, flag, k, budget])
+        for bad in ({"nano_window": "1048576"}, {"nano_budget": 0.82}, {"nano_boot": ["keep"]},
+                    {"nano_budget": "compact; id"}, {"nano_boot": "true"}, {"extra": "argv"},
+                    {"target": "stock"}, {"nano_window": None}):
+            with self.subTest(bad=bad):
+                self.assertEqual(cp.start_action("switch", {**base, **bad}), (400, {"error": "invalid Nano settings"}))
+        self.assertEqual(cp.start_action("switch", {"target": target, "nano_budget": "compact"})[0], 400)
+        self.assertEqual(cp.start_action("clients", base)[0], 400)
+        self.assertEqual(cp.ACTIONS["switch"]["argv"]({"target": "stock"}), ["bash", str(REPO / "switch-model.sh"), "stock"])
+
+    def test_nano_load_checks_the_bound_snapshot_in_its_own_cache(self):
+        cache = self.tmp / "private-nano"
+        unit = "qwen38-mistral-5-nano.service"
+        lane = "mistral-5-nano"
+        pin = "f"*40
+        model = "mistralai/NemoChonk-Nano-95B-A7B-Preview"
+        src = cache / "hub" / ("models--" + model.replace("/", "--"))
+        snap = src / "snapshots" / pin
+        snap.mkdir(parents=True)
+        self.addCleanup(shutil.rmtree, cache)
+        tag = "qwen38-mistral-5-nano:1234567890abcdef12345678"
+        self.images.add(tag)
+        path = self.units / unit
+        text = (f"Environment=HF_HOME={cache}\n"
+                f"ExecStart=/usr/bin/docker run --mount type=bind,source={src},target=/checkpoint,readonly "
+                f"{tag} /checkpoint/snapshots/{pin} --revision {pin} --served-model-name {lane}\n")
+        path.write_text(text)
+        info = self.cp.unit_target(unit)
+        self.assertEqual(info, {"model": model, "target": lane, "nano": self.cp.nano_settings(text)})
+        self.assertEqual(info["nano"]["window"], "1m")
+        self.assertEqual(info["nano"]["budget"], "dedicated")
+        self.assertIs(self.cp.lane_startable(lane), False)
+        weights = {str(i): f"consolidated-{i:05d}-of-00004.safetensors" for i in range(1, 5)}
+        (snap / "consolidated.safetensors.index.json").write_text(json.dumps({"weight_map": weights}))
+        for name in (*weights.values(), "LICENSE.md", "tekken.json", "params.json"):
+            (snap / name).write_bytes(b"x")
+        self.assertIs(self.cp.lane_startable(lane), True)
+        for name in (*weights.values(), "LICENSE.md", "tekken.json", "params.json", "consolidated.safetensors.index.json"):
+            data = (snap / name).read_bytes()
+            (snap / name).write_bytes(b"")
+            self.assertIs(self.cp.lane_startable(lane), False, name)
+            (snap / name).unlink()
+            self.assertIs(self.cp.lane_startable(lane), False, name)
+            (snap / name).write_bytes(data)
+        new = text.replace(f"--mount type=bind,source={src},target=/checkpoint,readonly",
+                           f'/nano-preflight.sh --mounts {cache} {pin} /checkpoint)" "$${{mounts[@]}}"')
+        path.write_text(new)
+        self.assertEqual(self.cp.unit_target(unit)["model"], model)
+        self.assertIs(self.cp.lane_startable(lane), True)
+        for wrong in (text.replace("source=", "source=/other"), text.replace("--revision f", "--revision 1"),
+                      new.replace("--mounts ", "--mounts /other"), new.replace("mounts[@]", "other[@]")):
+            path.write_text(wrong)
+            self.assertIsNone(self.cp.unit_target(unit)["model"])
+            self.assertIs(self.cp.lane_startable(lane), False)
+
+    def test_nano_verifies_the_live_image_and_only_offers_rebuild_for_its_recipe(self):
+        cp = self.cp
+        container = "qwen38-mistral-5-nano"
+        recipe = cp.en.ENGINES[container + ".service"]
+        tag = recipe["unit_image"]
+        build = hashlib.sha256((recipe["pin"] + "\n").encode() + (REPO / "images/nano-gb10/Dockerfile").read_bytes()).hexdigest()
+        self.assertEqual(tag, container + ":" + build[:24])
+        current = "sha256:" + "1" * 64
+        other = "sha256:" + "2" * 64
+        live_id, label, name = current, build, tag
+
+        def docker(args, **kw):
+            if args[:2] == ["docker", "ps"] and "-a" not in args:
+                return f"{container}|{name}|Up"
+            if args[:3] == ["docker", "container", "inspect"]:
+                return live_id
+            if args[:3] == ["docker", "image", "inspect"]:
+                if "io.alzeo.nano.build" in args[-2]:
+                    return f"{current}|{label}"
+                return f'{current}|["{name}"]|[]'
+            return ""
+
+        with mock.patch.object(cp, "run", docker), mock.patch.object(cp, "kept_for", return_value=""):
+            def verified():
+                return cp.collect_containers()["containers"][container]["nano_verified"]
+
+            def rebuild():
+                return cp.image_plan(current, registry_check=False)["obtainable"]
+
+            self.assertTrue(verified())
+            self.assertTrue(rebuild())
+            live_id = other
+            self.assertFalse(verified())
+            live_id = current
+            label = build[:24] + "0" * 40
+            self.assertFalse(verified())
+            self.assertFalse(rebuild())
+            label = build
+            name = container + ":" + "f" * 24
+            self.assertFalse(verified())
+            self.assertFalse(rebuild())
+            name = "qwen38-pinned:mistral-5-nano-0123456789ab"
+            self.assertFalse(rebuild())
+
+    def test_the_mistral_5_nano_lane_is_prepared_by_the_tag_its_unit_names(self):
+        # its engine is built on the box, so its unit names a tag and no digest: the digest of a published image
+        # would never be there, and Load would wait for one that cannot come
+        (self.units / "qwen38-mistral-5-nano.service").write_text(
+            "ExecStart=/usr/bin/docker run qwen38-mistral-5-nano:1234567890abcdef12345678\n")
+        self.assertIs(self.cp.collect_lanes_ready()["mistral-5-nano"], False)
+        self.images.add("qwen38-mistral-5-nano:1234567890abcdef12345678")
+        self.assertIs(self.cp.collect_lanes_ready()["mistral-5-nano"], True)
+        self.nano_build = "a" * 64
+        self.assertIs(self.cp.collect_lanes_ready()["mistral-5-nano"], False)
 
     def test_the_nvidia_nemotron_transcribe_lane_is_prepared_by_its_image(self):
         # llama.cpp's image, pulled by the digest its unit names, as the Unsloth GGUF lane's (v1.51)

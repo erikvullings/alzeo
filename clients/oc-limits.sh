@@ -406,6 +406,9 @@ case "$CHOICE" in
     #     368,000 + 25,000 + 131,072 = 524,072  <=  524,288
     CTX=368000; OUT=131072; LABEL="local, 524K"
     ;;
+  mistral-5-nano)
+    exec python3 -IB "$(dirname "$0")/oc-mistral-5-nano.py" --pair "${SELECTOR:-1m}"
+    ;;
   deepseek-v41)
     # The DeepSeek V4.1 Flash 1214 lane (beta) is served by ds4-dfm-rs, one request at a time over the window in the
     # model's header, 524,288 tokens, which its installer writes there in place of the pack's 1,048,576 (the server

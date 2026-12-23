@@ -82,6 +82,7 @@ fi
 
 [[ "$OPENCODE_PORT" =~ ^[0-9]+$ ]] || die "OPENCODE_PORT must be a number"
 [[ "$AGENT_PORT" =~ ^[0-9]+$ ]] || die "AGENT_PORT must be a number"
+[ ! -f "$HOME/.config/qwen38/opencode.off" ] || die "OpenCode is disabled. Run ./install.sh --with-opencode to enable it."
 [ -f "$DASH_UNIT_PATH" ] || die "install the cockpit first: dashboard/install-dashboard.sh"
 command -v python3 >/dev/null || die "python3 required"
 command -v curl >/dev/null || die "curl required"

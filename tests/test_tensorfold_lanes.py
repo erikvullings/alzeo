@@ -435,15 +435,15 @@ class NeverTheDefault(unittest.TestCase):
         point = (REPO / "clients/oc-point-default.py").read_text()
         self.assertIn('.get(lane, "qwen38/qwen3.8-27b")', point)
 
-    def test_it_is_named_last_of_the_text_lanes(self):
+    def test_it_precedes_deepseek_in_the_registry_and_follows_it_on_the_page(self):
         reg = load("lane_registry_for_tensorfold", REPO / "lanes/lane_registry.py")
         text = [lane for lane, f in reg.LANES.items() if f["kind"] == "text"]
-        self.assertEqual(text[-2:], ["cyber-frost-35b", "deepseek-v41"])
+        self.assertEqual(text[-3:], ["cyber-frost-35b", "deepseek-v41", "mistral-5-nano"])
         # the cockpit shows it at the top, beside the two Qwen4 lanes after the DeepSeek lane (2026-12-17,
         # test_cockpit_top_of_rack), however the registry names it
         js = (REPO / "dashboard/static/js/base.js").read_text()
         units = re.search(r"^const LANE_UNITS = \[([^\]]*)\]", js, re.M).group(1).split(", ")
-        self.assertEqual(units[2:4], ["DEEPSEEK_V41_UNIT", "CYBER_FROST_35B_UNIT"])
+        self.assertEqual(units[3:5], ["DEEPSEEK_V41_UNIT", "CYBER_FROST_35B_UNIT"])
         oc = load("oc_tensorfold_for_test", REPO / "clients/oc-tensorfold.py")
         self.assertEqual(list(oc.LANES)[-1], "cyber-frost-35b")
 

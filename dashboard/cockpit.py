@@ -110,7 +110,7 @@ ENGINE_PORT, PROXY_PORT = (urllib.parse.urlsplit(base).port or (443 if base.star
 # (dashboard/agent_relay.py). Port 0 = no relay, no tab content. The bind is
 # "tailscale" (the tailnet address, resolved when the interface is up) or an address;
 # the relay answers on the box's own loopback whatever it is.
-AGENT_PORT = int(os.environ.get("COCKPIT_AGENT_PORT", "0") or 0)
+AGENT_PORT = 0 if (CONFIG_DIR / "opencode.off").exists() else int(os.environ.get("COCKPIT_AGENT_PORT", "0") or 0)
 AGENT_BIND = os.environ.get("COCKPIT_AGENT_BIND", "tailscale")
 AGENT_UPSTREAM = os.environ.get("COCKPIT_AGENT_UPSTREAM", "http://127.0.0.1:4096")
 AGENT_UNIT = "opencode-web.service"
@@ -273,7 +273,8 @@ UNITS = ("qwen38-sglang.service", "qwen38-flash.service", "qwen38-image.service"
          "qwen38-nemotron-super.service", "qwen38-flash-local.service", "qwen38-ornith-122b.service",
          "qwen38-flash-unsloth.service", "qwen38-image-h3.service", "qwen38-transcribe.service",
          "qwen38-lfm25.service", "qwen38-lfm3.service", "qwen38-inkling.service", "qwen38-muse-glimmer.service", "qwen38-qwen4-35b.service",
-         "qwen38-qwen4-35b-fp8.service", "qwen38-cyber-frost-35b.service", "qwen38-deepseek-v41.service",
+         "qwen38-qwen4-35b-fp8.service", "qwen38-cyber-frost-35b.service", "qwen38-mistral-5-nano.service",
+         "qwen38-deepseek-v41.service",
          "qwen38-embed.service", "qwen38-clipstral.service", "qwen38-ocr.service", "qwen38-keepalive.service")
 # The speech lane (install-speech.sh): Qwen3-ASR and Kokoro on the CPU, beside whichever engine serves. It is
 # none of the engines that take the GPU in turn (lifecycle.ENGINE_UNITS, UNITS above): no Load, no boot to
@@ -295,7 +296,8 @@ SGL_CONTAINERS = ("qwen38-sglang", "qwen38-flash", "qwen38-lfm25", "qwen38-inkli
 SGL_TEXT_CONTAINERS = tuple(c for c in SGL_CONTAINERS if c != "qwen38-ocr")
 CONTAINERS = SGL_CONTAINERS + ("qwen38-kolibri", "qwen38-nemotron", "qwen38-nemotron-super", "qwen38-flash-local",
                                "qwen38-ornith-122b", "qwen38-flash-unsloth", "qwen38-transcribe", "qwen38-lfm3",
-                               "qwen38-qwen4-35b-fp8", "qwen38-cyber-frost-35b", "qwen38-deepseek-v41", "qwen38-embed",
+                               "qwen38-qwen4-35b-fp8", "qwen38-cyber-frost-35b", "qwen38-mistral-5-nano",
+                               "qwen38-deepseek-v41", "qwen38-embed",
                                "qwen38-clipstral")
 
 UNIT2CONT = {"qwen38-sglang.service": "qwen38-sglang",
@@ -314,6 +316,7 @@ UNIT2CONT = {"qwen38-sglang.service": "qwen38-sglang",
              "qwen38-qwen4-35b.service": "qwen38-qwen4-35b",
              "qwen38-qwen4-35b-fp8.service": "qwen38-qwen4-35b-fp8",
              "qwen38-cyber-frost-35b.service": "qwen38-cyber-frost-35b",
+             "qwen38-mistral-5-nano.service": "qwen38-mistral-5-nano",
              "qwen38-deepseek-v41.service": "qwen38-deepseek-v41",
              "qwen38-embed.service": "qwen38-embed",
              "qwen38-clipstral.service": "qwen38-clipstral",
@@ -396,7 +399,7 @@ CODE_FILES = ("cockpit.py", "recipes.py", "lifecycle.py", "registry.py",
 # A change to one of them alone left the cockpit running the old code, and nothing said so (found
 # in review, 2026-10-17).
 REPO_CODE_FILES = ("lanes/engine-inputs.py", "clients/oc-fit-limits.py", "clients/oc-merge-limits.py",
-                   "clients/oc-permissions.py", "lanes/conformity.py", "lanes/boxmem.py", "lanes/lane_registry.py")
+                   "clients/oc-mistral-5-nano.py", "clients/oc-permissions.py", "lanes/conformity.py", "lanes/boxmem.py", "lanes/lane_registry.py")
 
 
 def code_fingerprint() -> dict:
@@ -928,6 +931,26 @@ def collect_units():
     return {"node_id": "local", "units": out}
 
 
+def nano_recipe_image_id(tag: str) -> str | None:
+    """Match the full local recipe label as well as the abbreviated build tag."""
+    entry = en.ENGINES[MISTRAL_5_NANO_UNIT]
+    if tag != entry["unit_image"]:
+        return None
+    try:
+        recipe = (REPO_DIR / "images/nano-gb10/Dockerfile").read_bytes()
+    except OSError:
+        return None
+    expected = hashlib.sha256((entry["pin"] + "\n").encode() + recipe).hexdigest()
+    if not tag.endswith(":" + expected[:24]):
+        return None
+    fmt = '{{.Id}}|{{index .Config.Labels "io.alzeo.nano.build"}}'
+    info = run(["docker", "image", "inspect", "--format", fmt, tag], timeout=4).strip()
+    image_id, _, label = info.partition("|")
+    if label == expected and re.fullmatch("sha256:[0-9a-f]{64}", image_id):
+        return image_id
+    return None
+
+
 @guard
 def collect_containers():
     # docker stats errors out wholesale if ANY named container is absent, so
@@ -947,6 +970,10 @@ def collect_containers():
         name, image, status = (line.split("|") + ["", ""])[:3]
         if name in CONTAINERS:
             rows.setdefault(name, {}).update(image=image, status=status)
+            if name == "qwen38-mistral-5-nano":
+                built = nano_recipe_image_id(image)
+                running = run(["docker", "container", "inspect", "--format", "{{.Image}}", name], timeout=4).strip()
+                rows[name]["nano_verified"] = bool(built and running == built)
     return {"node_id": "local", "containers": rows}
 
 
@@ -1169,6 +1196,8 @@ ORNITH_122B_UNIT_PATH = SYSTEMD_DIR / ORNITH_UNIT
 # (TABLE_LANES below), its name in a sentence and its refusals its own.
 LFM3_UNIT = "qwen38-lfm3.service"
 LFM3_UNIT_PATH = SYSTEMD_DIR / LFM3_UNIT
+MISTRAL_5_NANO_UNIT = "qwen38-mistral-5-nano.service"
+MISTRAL_5_NANO_UNIT_PATH = SYSTEMD_DIR / MISTRAL_5_NANO_UNIT
 # each lane's container, lane, served model and precision, by unit: the one table of the family
 # (Bolt's experts in IQ2_XXS, its Mamba layers NVFP4, the rest Q8_0; Super VL in NVFP4; FP4-Local's
 # experts and n-gram table in NVFP4, its other layers in MXFP8; Ornith's experts in NVFP4, its
@@ -1176,12 +1205,14 @@ LFM3_UNIT_PATH = SYSTEMD_DIR / LFM3_UNIT
 NEMOTRON_LANES = {NEMOTRON_UNIT: ("qwen38-nemotron", "nemotron", "nemotron-3.5-bolt", "iq2_xxs"),
                   NEMOTRON_SUPER_UNIT: ("qwen38-nemotron-super", "nemotron-super", "nemotron-3.5-super-vl", "nvfp4"),
                   FLASH_LOCAL_UNIT: ("qwen38-flash-local", "flash-local", "qwen3.8-flash-next-fp4", "nvfp4"),
-                  ORNITH_UNIT: ("qwen38-ornith-122b", "ornith-122b", "ornith-1.5-122b", "nvfp4")}
+                  ORNITH_UNIT: ("qwen38-ornith-122b", "ornith-122b", "ornith-1.5-122b", "nvfp4"),
+                  MISTRAL_5_NANO_UNIT: ("qwen38-mistral-5-nano", "mistral-5-nano", "mistral-5-nano", "mxfp4")}
 # the lane in a sentence, and what its engine drafts with
 B12X_LANE_NAME = {NEMOTRON_UNIT: "the Nemotron 3.5 Bolt lane", NEMOTRON_SUPER_UNIT: "the Nemotron 3.5 Super VL lane",
-                  FLASH_LOCAL_UNIT: "the Qwen3.8 Flash-Next FP4-Local lane", ORNITH_UNIT: "the Ornith 1.5 122B lane"}
+                  FLASH_LOCAL_UNIT: "the Qwen3.8 Flash-Next FP4-Local lane", ORNITH_UNIT: "the Ornith 1.5 122B lane",
+                  MISTRAL_5_NANO_UNIT: "the Mistral 5 Nano lane"}
 B12X_SPEC = {NEMOTRON_UNIT: "LiLiCorr (DFlash)", NEMOTRON_SUPER_UNIT: "LiLiCorr (DFlash)", FLASH_LOCAL_UNIT: "MTP",
-             ORNITH_UNIT: "MTP"}
+             ORNITH_UNIT: "MTP", MISTRAL_5_NANO_UNIT: "MTP"}
 # The vLLM lanes read from a table, the family's and the Liquid AI LFM3 lane's (no drafter), and the name of each in a
 # sentence: what the functions below (nemotron_*, b12x_*) read, whichever of them serves.
 TABLE_LANES = {**NEMOTRON_LANES, LFM3_UNIT: ("qwen38-lfm3", "lfm3", "lfm3-1.7b", "nvfp4")}
@@ -1197,6 +1228,8 @@ def nemotron_unit_path(unit: str) -> Path:
         return ORNITH_122B_UNIT_PATH
     if unit == LFM3_UNIT:
         return LFM3_UNIT_PATH
+    if unit == MISTRAL_5_NANO_UNIT:
+        return MISTRAL_5_NANO_UNIT_PATH
     return NEMOTRON_SUPER_UNIT_PATH if unit == NEMOTRON_SUPER_UNIT else NEMOTRON_UNIT_PATH
 
 
@@ -1232,6 +1265,11 @@ ORNITH_CANNOT = {
     "flush_cache": "The Ornith 1.5 122B lane has no cache flush route: vLLM evicts its prefix cache by itself.",
     "fit_opencode": "The Ornith 1.5 122B lane's opencode limits are its own, set when it is loaded: its window decides them, not its pool.",
 }
+# Nano derives its OpenCode limits from the selected per-request window.
+MISTRAL_5_NANO_CANNOT = {
+    "flush_cache": "The Mistral 5 Nano lane evicts prefixes automatically. This engine has no manual flush endpoint.",
+    "fit_opencode": "The Mistral 5 Nano lane sets OpenCode limits from the window you choose at load.",
+}
 # and on the Liquid AI LFM3 lane, in its own name
 LFM3_CANNOT = {
     "flush_cache": "The Liquid AI LFM3 lane has no cache flush route: vLLM evicts its prefix cache by itself.",
@@ -1241,7 +1279,8 @@ LFM3_CANNOT = {
 
 # the two of each lane of the family, by its unit
 B12X_CANNOT = {NEMOTRON_UNIT: NEMOTRON_CANNOT, NEMOTRON_SUPER_UNIT: NEMOTRON_SUPER_CANNOT,
-               FLASH_LOCAL_UNIT: FLASH_LOCAL_CANNOT, ORNITH_UNIT: ORNITH_CANNOT}
+               FLASH_LOCAL_UNIT: FLASH_LOCAL_CANNOT, ORNITH_UNIT: ORNITH_CANNOT,
+               MISTRAL_5_NANO_UNIT: MISTRAL_5_NANO_CANNOT}
 
 
 def b12x_cannot(name: str) -> str | None:
@@ -1493,7 +1532,7 @@ LLAMACPP_CANNOT = {FLASH_UNSLOTH_UNIT: FLASH_UNSLOTH_CANNOT}
 # every text lane, as the image and video views ask which one holds the GPU (llm_lane). One tuple, named for its family,
 # where two copies of it were written inline (tests/test_lane_lists_whole.py holds it to that family, v1.48).
 OTHER_TEXT_UNITS = (KOLIBRI_UNIT, NEMOTRON_UNIT, NEMOTRON_SUPER_UNIT, FLASH_LOCAL_UNIT, ORNITH_UNIT, FLASH_UNSLOTH_UNIT,
-                    LFM3_UNIT, "qwen38-qwen4-35b-fp8.service", "qwen38-cyber-frost-35b.service", DEEPSEEK_V41_UNIT)
+                    LFM3_UNIT, "qwen38-qwen4-35b-fp8.service", "qwen38-cyber-frost-35b.service", MISTRAL_5_NANO_UNIT, DEEPSEEK_V41_UNIT)
 
 
 def llamacpp_serving_unit() -> str | None:
@@ -2608,10 +2647,11 @@ def nemotron_engine_info(models: list | None = None):
             "kv_cache_dtype": labels.get("cache_dtype"),
             "mem_fraction_static": float(labels["gpu_memory_utilization"]) if labels.get("gpu_memory_utilization") else None,
             "quantization": TABLE_LANES[unit][3] if target else None,
+            "max_running_requests": _unit_int(nemotron_unit_path(unit), r"--max-num-seqs[ =](\d+)") if target else None,
             "speculative_algorithm": B12X_SPEC.get(unit) if target else None,
             # its draft length, from the unit that started it (the engine does not publish it)
             "speculative_num_draft_tokens": _unit_int(nemotron_unit_path(unit),
-                                                      r"--speculative-config\.num_speculative_tokens (\d+)") if target else None,
+                                                      r"(?m)(?:--speculative-config\.num_speculative_tokens |^Environment=ALZ_NANO_DRAFT_STEPS=)(\d+)") if target else None,
             "version": f"vLLM {version}" if version else None}
     # the one-prompt ceiling the proxy applies to it, read as for the SGLang lanes: the Flash
     # FP4-Local lane gets the flash lane's (proxy v6.43), and 0 read there instead said that no
@@ -3084,7 +3124,7 @@ def tool_targets_seen() -> dict:
 
 
 def fit_verdict(ctx: int, outp: int, usable: int, prompt_cap: int, window: int = 0, input_: int | None = None,
-                major: str | None = None) -> dict:
+                major: str | None = None, compaction: dict | None = None) -> dict:
     """Do these declared limits fit, and if not, which pair failed?
 
     Three independent constraints: the prompt alone must pass the proxy, which
@@ -3105,24 +3145,37 @@ def fit_verdict(ctx: int, outp: int, usable: int, prompt_cap: int, window: int =
     limit.context, each answer bounded by limit.output too, its compaction request's as well (opencode 2.5.1,
     model-request.ts outputLimit): the largest is min(prompt + output, limit.context), `request`; `prompt` says the first.
     opencode 1.x compacts on limit.input whatever the shape: the rule below reads it.
+
+    `compaction` is what opencode 2 runs with once its files are merged (oc-fit-limits.py, v2_compaction): its point,
+    `compacts_at`, is the input window less that buffer, the Nano lane's late one included. Read as if no buffer were
+    set, the Nano 1M limits compacted at 881,450 instead of 1,019,808, and the verdict promised room the client does not
+    leave (review of the Nano lane, R17). With automatic compaction off nothing stops the prompt short of limit.context.
     """
     f = _oc_fit()
     if major == "2" and f.v2_shape(ctx, input_):
-        prompt = f.v2_ceiling(ctx, input_) + f.WORST_STEP
+        settings = compaction or {}
+        compacts_at = None if settings.get("auto") is False else f.v2_ceiling(ctx, input_, settings.get("buffer"))
+        # it compacts before it sends past that point, and bounds each request by limit.context itself
+        # (session/model-request.ts outputLimit): one worst step on top can take the prompt to that bound, no further
+        prompt = ctx if compacts_at is None else min(compacts_at + f.WORST_STEP, ctx)
         request = min(prompt + outp, ctx)
         # "request" in every case: the largest request opencode 2 sends, the worst case the automatic fit's event says
         # even when the pair that failed is the prompt alone (code review of v1.63.0, 2026-12-07)
         if prompt > prompt_cap:
             return {"ok": False, "why": "the prompt alone exceeds what the proxy relays",
-                    "asked": prompt, "limit": prompt_cap, "prompt": prompt, "request": request}
+                    "asked": prompt, "limit": prompt_cap, "prompt": prompt, "request": request,
+                    "compacts_at": compacts_at}
         if window and max(request, ctx) > window:
             return {"ok": False, "why": "the prompt at opencode's compaction point plus the answer "
                                         "exceeds the engine's window",
-                    "asked": max(request, ctx), "limit": window, "prompt": prompt, "request": request}
+                    "asked": max(request, ctx), "limit": window, "prompt": prompt, "request": request,
+                    "compacts_at": compacts_at}
         if request > usable:
             return {"ok": False, "why": "prompt plus answer exceeds the pool",
-                    "asked": request, "limit": usable, "prompt": prompt, "request": request}
-        return {"ok": True, "why": "", "asked": request, "limit": usable, "prompt": prompt, "request": request}
+                    "asked": request, "limit": usable, "prompt": prompt, "request": request,
+                    "compacts_at": compacts_at}
+        return {"ok": True, "why": "", "asked": request, "limit": usable, "prompt": prompt, "request": request,
+                "compacts_at": compacts_at}
     if isinstance(input_, int) and input_ > 0:
         ctx = input_
     if ctx > prompt_cap:
@@ -3298,6 +3351,26 @@ def jsonc_load(text: str):
     return _OCM["load"](text)
 
 
+def _oc_limits(cfg, limits):
+    """Merge a global config without confusing a partial override with a new limit."""
+    def mapping(value):
+        if not isinstance(value, dict):
+            raise ValueError("provider, models and limit settings must be objects")
+        return value
+
+    for prov, pv in mapping(cfg.get("provider", {})).items():
+        if prov not in lc.LANE_PROVIDER.values():
+            continue
+        for mid, mv in mapping(mapping(pv).get("models", {})).items():
+            lim = mapping(mapping(mv).get("limit", {}))
+            seen = limits.setdefault(f"{prov}/{mid}", {"context": None, "output": None})
+            for field in ("context", "input", "output"):
+                if field in lim:
+                    if type(lim[field]) is not int or lim[field] < 0:
+                        raise ValueError(f"invalid OpenCode {field} limit")
+                    seen[field] = lim[field]
+
+
 @guard
 def collect_opencode():
     """What the installer and the switch act on: the --no-opencode marker, the config
@@ -3309,8 +3382,16 @@ def collect_opencode():
     out = {"node_id": "local", "enabled": not off.exists(),
            "off_note": off.read_text(errors="replace").strip()[:100] if off.exists() else None,
            "launcher": {"present": launcher.exists(), "ours": False, "cap": None, "major": None},
-           "real": {"present": real.exists(), "default": None, "limits": {}},
+           "real": {"present": real.exists() or real.with_suffix(".jsonc").exists(), "default": None, "limits": {}},
            "artifact": {"present": art.exists(), "default": None}}
+    if not out["enabled"]:
+        # Report presence only. Do not read an independent client's model,
+        # launcher or limits, or schedule a job to resize its context.
+        out.update(follows=None, why="OpenCode integration is off", fit=None)
+        return out
+    out["nano_refresh"] = (CONFIG_DIR / ".nano-web-restart").is_file()
+    # Match the major switch-model.sh will use, including pre-marker installs.
+    out["major_choice"] = opencode_major_choice() or "1"
     if launcher.exists():
         txt = launcher.read_text(errors="replace")
         out["launcher"]["ours"] = "dgx-spark-qwen38" in txt
@@ -3318,10 +3399,17 @@ def collect_opencode():
         out["launcher"]["cap"] = int(m.group(1)) if m else None
         # OpenCode 2's launcher (the default since v1.56.0) lifts no cap and says so: the page read "output cap ?"
         out["launcher"]["major"] = 2 if "starts OpenCode 2" in txt else 1
-    # the .jsonc beside it wins over it, key by key, as opencode merges them (oc-merge-limits.py, shadow)
-    for key, path in (("real", real), ("real", real.with_suffix(".jsonc")), ("artifact", art)):
+    # Read global settings in client order. OpenCode 2 ignores the older config.json.
+    paths = [("real", real), ("real", real.with_suffix(".jsonc")), ("artifact", art)]
+    if out["major_choice"] == "1":
+        paths.insert(0, ("real", real.with_name("config.json")))
+    # Every document read, in that order: the Agent's server and the oc launcher load the generated file over the
+    # global ones (OPENCODE_CONFIG), and opencode 2 takes its compaction settings from all of them (fit_verdict).
+    read_docs = []
+    for key, path in paths:
         if not path.exists():
             continue
+        out[key]["present"] = True
         try:
             cfg = jsonc_load(path.read_text())
         except (ValueError, OSError) as e:  # noqa: PERF203
@@ -3330,19 +3418,13 @@ def collect_opencode():
         if not isinstance(cfg, dict):
             out[key]["error"] = f"not a JSON object but a {type(cfg).__name__}"
             continue
+        read_docs.append(cfg)
         out[key]["default"] = cfg.get("model") or out[key]["default"]
         if key == "real":
-            for prov, pv in (cfg.get("provider") or {}).items():
-                if prov not in ("qwen38", "flashnext", "kolibri", "nemotron", "nemotron-super", "flash-local", "ornith-122b",
-                                "flash-unsloth", "lfm25", "lfm3", "inkling", "muse-glimmer", "qwen4-35b", "qwen4-35b-fp8", "cyber-frost-35b",
-                                "deepseek-v41"):
-                    continue
-                for mid, mv in (pv.get("models") or {}).items():
-                    lim = mv.get("limit") or {}
-                    seen = {"context": lim.get("context"), "output": lim.get("output")}
-                    if "input" in lim:  # only OpenCode 2's limits of the Qwen4 lane declare it (oc-fit-limits.py, v2_limits)
-                        seen["input"] = lim.get("input")
-                    out["real"]["limits"][f"{prov}/{mid}"] = seen
+            try:
+                _oc_limits(cfg, out[key]["limits"])
+            except ValueError as exc:
+                out[key]["error"] = str(exc)
     with LIFE_LOCK:
         states = dict(LIFE.get("states", {}))
     ok, why = lc.opencode_default_follows(out["real"]["default"], states)
@@ -3356,7 +3438,7 @@ def collect_opencode():
     pool = int(info.get("max_total_num_tokens") or 0)
     served = info.get("served_model_name") or ""
     out["fit"] = None
-    if pool and served:
+    if pool and served and not out["real"].get("error"):
         prov = {"qwen3.8-27b": "qwen38", "qwen3.8-flash-next": "flashnext", "kolibri-1": "kolibri",
                 "nemotron-3.5-bolt": "nemotron", "nemotron-3.5-super-vl": "nemotron-super",
                 "qwen3.8-flash-next-fp4": "flash-local", "ornith-1.5-122b": "ornith-122b",
@@ -3364,7 +3446,7 @@ def collect_opencode():
                 "lfm3-1.7b": "lfm3", "inkling-2-mini": "inkling", "muse-glimmer-1.5-30b": "muse-glimmer",
                 "qwen4-35b-a3b": "qwen4-35b",
                 "qwen4-35b-a3b-fp8": "qwen4-35b-fp8", "cyber-frost-35b-fp8": "cyber-frost-35b",
-                "deepseek-v4.1-flash": "deepseek-v41"}.get(served)
+                "deepseek-v4.1-flash": "deepseek-v41", "mistral-5-nano": "mistral-5-nano"}.get(served)
         lim = (out["real"]["limits"] or {}).get(f"{prov}/{served}") if prov else None
         if lim and lim.get("context"):
             ctx, outp = int(lim["context"]), int(lim.get("output") or 0)
@@ -3382,7 +3464,8 @@ def collect_opencode():
                 # "opencode asks for more than this engine can hold" on the reference box (2026-12-17)
                 usable = prompt_cap = pool
             window = int(info.get("context_length") or 0)
-            verdict = fit_verdict(ctx, outp, usable, prompt_cap, window, inp, opencode_major_choice())
+            verdict = fit_verdict(ctx, outp, usable, prompt_cap, window, inp, out["major_choice"],
+                                  _oc_fit().v2_compaction(read_docs))
             out["fit"] = {"pool": pool, "worst": fit_worst(verdict, ctx, outp),
                           "usable": usable, "served": served, "input": inp,
                           "prompt_cap": prompt_cap, "window": window, "context": ctx, "output": outp,
@@ -3542,6 +3625,11 @@ def _ocm_module():
 
 @guard
 def collect_agent():
+    if (CONFIG_DIR / "opencode.off").exists():
+        # A retained relay preference is not permission to probe a local server.
+        return {"node_id": "local", "enabled": False, "opted_out": True,
+                "relay": {"listening": False, "port": 0, "listeners": []},
+                "server": None, "unit": None, "unit_installed": False}
     out = {"node_id": "local", "enabled": AGENT_PORT > 0, "relay": relay_state(),
            # for the commands the view gives to whoever cannot reach the relay from where they are
            "cockpit": {"bind": BIND, "port": PORT, "user": BOX_USER, "host": socket.gethostname()},
@@ -3663,7 +3751,8 @@ _ENGINE_INPUTS: dict = {}
 # that list too and stays out here, as engine-inputs.py has it: it runs before the engine and is
 # no input of it, so a new guard restarts nothing (docs/engine-restarts.md).
 VLLM_UNITS = ("qwen38-kolibri.service", "qwen38-nemotron.service", "qwen38-nemotron-super.service",
-              "qwen38-flash-local.service", "qwen38-ornith-122b.service", "qwen38-lfm3.service")
+              "qwen38-flash-local.service", "qwen38-ornith-122b.service", "qwen38-lfm3.service",
+              "qwen38-mistral-5-nano.service")
 VLLM_LANE_FILES = ("vllm-auth/vllm_engine_auth.py",)
 # Each systemctl or docker call engine-inputs.py makes for this collector: a docker that no
 # longer answers held the whole 30 s tier with it, every panel of that tier frozen exactly
@@ -3708,6 +3797,8 @@ def stale_engines() -> dict:
         if unit == "qwen38-keepalive.service" or not path.is_file():
             continue
         extra = [str(CONFIG_DIR / f) for f in VLLM_LANE_FILES] if unit in VLLM_UNITS else []
+        if unit == MISTRAL_5_NANO_UNIT:
+            extra.extend(str(CONFIG_DIR / f) for f in ("nano-preflight.sh", "nano-warmup.py", "nano-prefix.py", "nano-claude-local.py"))
         try:
             reason = _owed_reason(unit, ei.running(str(path), str(CONFIG_DIR), hf, [],
                                                    extra=extra, timeout=ENGINE_INPUTS_TIMEOUT_S))
@@ -3940,8 +4031,8 @@ def lane_images() -> list:
         except Exception:  # noqa: BLE001
             continue
         for image in images:
-            # a mount's target and its flag that engine-inputs.py's local-tag pattern also takes (Kolibri's
-            # /qwen38-auth:ro), no image: said as one, it was "not on this disk" on every box
+            # Older installed copies of engine-inputs.py can still report /opt/qwen38-auth:ro
+            # as an image while the cockpit and the checkout are being upgraded separately.
             if re.search(r":(?:ro|rw)$", image):
                 continue
             here = bool(run(["docker", "image", "inspect", "--format", "{{.Id}}", image], timeout=10).strip())
@@ -4043,6 +4134,50 @@ UNIT_PATHS = {"qwen38-sglang.service": SYSTEMD_DIR / "qwen38-sglang.service",
 UNIT_TARGET_CACHE: dict = {}
 
 
+def _nano_module():
+    spec = importlib.util.spec_from_file_location("oc_nano_for_cockpit", HERE.parent / "clients/oc-mistral-5-nano.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+_NANO = _nano_module()
+_NANO_OPTIONS = _NANO.window_options()
+
+
+def nano_settings(text):
+    """The actual options in the installed unit, distinct from a running engine."""
+    try:
+        key, budget = _NANO.from_service(text)
+        return {"window": key, "budget": budget, "windows": _NANO_OPTIONS}
+    except ValueError:
+        return {"unknown": True, "windows": _NANO_OPTIONS}
+
+
+def switch_command(params):
+    cmd = ["bash", str(REPO_DIR / "switch-model.sh"), params["target"]]
+    if params.get("nano_boot") == "only":
+        cmd.append("--nano-boot-only")
+    elif "nano_window" in params:
+        cmd.extend(["--nano-load" if params["nano_boot"] == "keep" else "--nano-profile",
+                    params["nano_window"], params["nano_budget"]])
+    return cmd
+
+
+def nano_options(params):
+    if params == {"target": "mistral-5-nano", "nano_boot": "only"}:
+        return {"nano_boot": "only"}
+    names = {"nano_window", "nano_budget", "nano_boot"}
+    if not any(isinstance(k, str) and k.startswith("nano_") for k in params):
+        return {}
+    if (set(params) != names | {"target"} or params["target"] != "mistral-5-nano"
+            or any(not isinstance(params[k], str) for k in names)
+            or params["nano_window"] not in _NANO.WINDOWS or params["nano_budget"] not in _NANO.BUDGETS
+            or params["nano_boot"] not in ("keep", "select")):
+        raise ValueError("invalid Nano settings")
+    return {k: params[k] for k in sorted(names)}
+
+
 def unit_target(unit: str) -> dict:
     """{model, target} the unit is configured for, from its own file. Cached on mtime."""
     if unit == "qwen38-image.service":
@@ -4075,6 +4210,18 @@ def unit_target(unit: str) -> dict:
             return {"model": None, "target": None}
         m = re.search(r"(\S+) --revision [0-9a-f]{40}", "\n".join(_real_unit_lines(text)))
         model = m.group(1) if m else None
+        if unit == MISTRAL_5_NANO_UNIT:
+            clean = re.sub(r"/+", "/", "\n".join(_real_unit_lines(text)))
+            dirs = rg.cache_dirs([clean])
+            repo = rg.PIN_MODELS["MISTRAL_5_NANO_REV"]
+            mount = (f"--mount type=bind,source={dirs[0]}/hub/models--{repo.replace('/', '--')},"
+                     "target=/checkpoint,readonly") if len(dirs) == 1 else None
+            snap = re.search(r"\s/checkpoint/snapshots/([0-9a-f]{40}) --revision \1(?=\s|$)", clean)
+            bound = (snap and len(dirs) == 1
+                     and f"/nano-preflight.sh --mounts {dirs[0]} {snap[1]} /checkpoint)" in clean
+                     and '"$${mounts[@]}"' in clean)
+            model = repo if snap and ((mount and mount in clean) or bound) else None
+            return {"model": model, "target": TABLE_LANES[unit][1] if model else None, "nano": nano_settings(text)}
         return {"model": model, "target": TABLE_LANES[unit][1] if model else None}
     if unit in LLAMACPP_LANES:
         # its checkpoint, named in its unit by the path of its first GGUF part in the cache's snapshot (llama-server
@@ -4962,7 +5109,7 @@ def collect_lifecycle():
     with LIFE_LOCK:
         LIFE["states"] = states
     blocked = {}
-    for unit in lc.ENGINE_UNITS:
+    for unit in lc.ENGINE_UNITS + lc.NANO_SEPARATE:
         r = lc.blocked_reasons("unit", {"unit": unit, "verb": "start"}, states)
         if r:
             blocked[f"unit:start:{unit}"] = r
@@ -5062,9 +5209,9 @@ def lane_prepared(lane: str):
             "flash-local": FLASH_LOCAL_UNIT_PATH, "ornith-122b": ORNITH_122B_UNIT_PATH,
             "flash-unsloth": FLASH_UNSLOTH_UNIT_PATH, "image-h3": IMAGE_H3_UNIT_PATH,
             "transcribe": TRANSCRIBE_UNIT_PATH, "lfm25": LFM25_UNIT_PATH, "lfm3": LFM3_UNIT_PATH,
-            "inkling": INKLING_UNIT_PATH, "muse-glimmer": MUSE_GLIMMER_UNIT_PATH,
-            "qwen4-35b": QWEN4_35B_UNIT_PATH, "qwen4-35b-fp8": QWEN4_35B_FP8_UNIT_PATH,
-            "cyber-frost-35b": CYBER_FROST_35B_UNIT_PATH, "deepseek-v41": DEEPSEEK_V41_UNIT_PATH,
+            "inkling": INKLING_UNIT_PATH, "muse-glimmer": MUSE_GLIMMER_UNIT_PATH, "qwen4-35b": QWEN4_35B_UNIT_PATH, "qwen4-35b-fp8": QWEN4_35B_FP8_UNIT_PATH,
+            "cyber-frost-35b": CYBER_FROST_35B_UNIT_PATH, "mistral-5-nano": MISTRAL_5_NANO_UNIT_PATH,
+            "deepseek-v41": DEEPSEEK_V41_UNIT_PATH,
             "embeddings": EMBED_UNIT_PATH, "clipstral": CLIPSTRAL_UNIT_PATH, "ocr": OCR_UNIT_PATH,
             "flash": UNIT_PATHS["qwen38-flash.service"], "27b": UNIT_PATHS["qwen38-sglang.service"]}[lane]
     try:
@@ -5122,6 +5269,13 @@ def lane_prepared(lane: str):
             whole = False
         return bool(m) and whole and run(["docker", "image", "inspect", "--format", "{{.Id}}", m.group(0)],
                                          timeout=10).strip().startswith("sha256:")
+    if lane == "mistral-5-nano":
+        m = re.search(r"\bqwen38-mistral-5-nano:([0-9a-f]{24})\s", text)
+        if not m:
+            return False
+        build = run(["docker", "image", "inspect", "--format",
+                     '{{index .Config.Labels "io.alzeo.nano.build"}}', m.group(0).strip()], timeout=10).strip()
+        return bool(re.fullmatch(r"[a-f0-9]{64}", build)) and build.startswith(m.group(1))
     if lane in ("flash-local", "ornith-122b", "flash-unsloth", "transcribe", "lfm25", "lfm3", "inkling", "muse-glimmer", "qwen4-35b",
                 "qwen4-35b-fp8", "cyber-frost-35b"):
         # its image is pulled as published, by digest: the one digest its unit names (FP4-Local's and Ornith's one,
@@ -5379,8 +5533,8 @@ def collect_lanes_ready():
     runtime first when it is not)."""
     return {lane: lane_prepared(lane) for lane in ("image", "video", "kolibri", "nemotron", "nemotron-super", "flash-local", "ornith-122b",
                                                    "flash-unsloth", "image-h3", "transcribe", "lfm25", "lfm3", "inkling", "muse-glimmer",
-                                                   "qwen4-35b", "qwen4-35b-fp8", "cyber-frost-35b", "deepseek-v41", "embeddings",
-                                                   "clipstral", "ocr", "flash", "27b")}
+                                                   "qwen4-35b", "qwen4-35b-fp8", "cyber-frost-35b", "mistral-5-nano", "deepseek-v41",
+                                                   "embeddings", "clipstral", "ocr", "flash", "27b")}
 
 
 UNIT_OF_LANE = {"image": "qwen38-image.service", "video": "qwen38-video.service", "kolibri": KOLIBRI_UNIT,
@@ -5389,7 +5543,8 @@ UNIT_OF_LANE = {"image": "qwen38-image.service", "video": "qwen38-video.service"
                 "transcribe": TRANSCRIBE_UNIT, "lfm25": LFM25_UNIT, "lfm3": LFM3_UNIT, "inkling": INKLING_UNIT,
                 "muse-glimmer": MUSE_GLIMMER_UNIT,
                 "qwen4-35b": QWEN4_35B_UNIT, "qwen4-35b-fp8": "qwen38-qwen4-35b-fp8.service",
-                "cyber-frost-35b": "qwen38-cyber-frost-35b.service", "deepseek-v41": DEEPSEEK_V41_UNIT,
+                "cyber-frost-35b": "qwen38-cyber-frost-35b.service", "mistral-5-nano": MISTRAL_5_NANO_UNIT,
+                "deepseek-v41": DEEPSEEK_V41_UNIT,
                 "flash": "qwen38-flash.service", "27b": "qwen38-sglang.service"}
 
 
@@ -5440,9 +5595,9 @@ def lane_startable(lane: str):
             "flash-local": FLASH_LOCAL_UNIT_PATH, "ornith-122b": ORNITH_122B_UNIT_PATH,
             "flash-unsloth": FLASH_UNSLOTH_UNIT_PATH, "image-h3": IMAGE_H3_UNIT_PATH,
             "transcribe": TRANSCRIBE_UNIT_PATH, "lfm25": LFM25_UNIT_PATH, "lfm3": LFM3_UNIT_PATH,
-            "inkling": INKLING_UNIT_PATH, "muse-glimmer": MUSE_GLIMMER_UNIT_PATH,
-            "qwen4-35b": QWEN4_35B_UNIT_PATH, "qwen4-35b-fp8": QWEN4_35B_FP8_UNIT_PATH,
-            "cyber-frost-35b": CYBER_FROST_35B_UNIT_PATH, "deepseek-v41": DEEPSEEK_V41_UNIT_PATH}.get(lane) or UNIT_PATHS[unit]
+            "inkling": INKLING_UNIT_PATH, "muse-glimmer": MUSE_GLIMMER_UNIT_PATH, "qwen4-35b": QWEN4_35B_UNIT_PATH, "qwen4-35b-fp8": QWEN4_35B_FP8_UNIT_PATH,
+            "cyber-frost-35b": CYBER_FROST_35B_UNIT_PATH, "mistral-5-nano": MISTRAL_5_NANO_UNIT_PATH,
+            "deepseek-v41": DEEPSEEK_V41_UNIT_PATH}.get(lane) or UNIT_PATHS[unit]
     try:
         text = path.read_text(errors="replace")
     except OSError:
@@ -5505,6 +5660,8 @@ def lane_startable(lane: str):
                 return False
         return True
     model = unit_target(unit).get("model")
+    if lane == "mistral-5-nano" and not model:
+        return False
     if not model or model.startswith(("/", ".")):
         return True
     allow = None
@@ -5590,7 +5747,8 @@ def collect_lanes_startable():
     """30 s tier: which side lanes can start as installed (their Start), lane_startable."""
     return {lane: lane_startable(lane) for lane in ("image", "video", "kolibri", "nemotron", "nemotron-super", "flash-local", "ornith-122b",
                                                     "flash-unsloth", "image-h3", "transcribe", "lfm25", "lfm3", "inkling", "muse-glimmer",
-                                                    "qwen4-35b", "qwen4-35b-fp8", "cyber-frost-35b", "deepseek-v41", "flash",
+                                                    "qwen4-35b", "qwen4-35b-fp8", "cyber-frost-35b", "mistral-5-nano",
+                                                    "deepseek-v41", "flash",
                                                     "27b")}
 
 
@@ -5631,11 +5789,11 @@ def engine_table() -> dict:
 
 def proxy_unit_env() -> tuple[str, dict, bool]:
     """The proxy's unit as systemd runs it: what it shows, which holds its keys and is for this process alone, the three names
-    the cockpit reads of its environment (the interface, the certificate, the file of client keys), and whether a file it
+    the cockpit reads for connection settings plus the global prompt limit, and whether a file it
     takes its environment from could not be read."""
     show = run(["systemctl", "show", "qwen38-keepalive.service", "-p", "ExecStart", "-p", "Environment",
                 "-p", "EnvironmentFiles"], timeout=5) or ""
-    names = r"(?<![A-Za-z0-9_])(PROXY_BIND|QWEN38_TLS_CERT|QWEN38_CLIENT_KEYS_FILE)="
+    names = r"(?<![A-Za-z0-9_])(PROXY_BIND|QWEN38_TLS_CERT|QWEN38_CLIENT_KEYS_FILE|PROMPT_CEILING_TOKENS)="
     env = dict(re.findall(names + r"(\S*)", show))
     # and the files the unit reads its environment from, which systemctl show does not unfold: the docs put the
     # proxy's secrets there, a certificate or client keys among them (review of v1.45.1). The three names only; a file
@@ -5678,13 +5836,13 @@ def proxy_bearer() -> str:
 
 def collect_api() -> dict:
     """Where a client sends its requests: the keepalive proxy's port, the interface it listens on, whether it speaks
-    TLS and whether it takes keys of its own, read from its unit as systemd runs it (2026-10-18: the address
-    to give a client, plain and in sight, for whoever reads nothing else). Only these four are taken from the unit,
-    whose environment holds keys: nothing else of it leaves this function. The host is the page's to add, the address
+    TLS and whether it takes keys of its own, read from its unit as systemd runs it. Only these connection settings
+    and a numeric site limit leave this function. The environment also holds keys. The host is the page's to add, the address
     the browser reached the cockpit by, the one that works from there. The transcribe lane's own unit is read the
     same way, for its bind and port alone: it serves no text, so while it serves the proxy's address says nothing
     of it, and no key leaves its unit either."""
     show, env, unread = proxy_unit_env()
+    limit = env.get("PROMPT_CEILING_TOKENS", "")
     port = re.search(r"keepalive-proxy\.py (\d+)", show)
     # the box's addresses another machine can reach it by, the tailnet's first: the page opened on the box itself
     # (127.0.0.1) has no other to offer (captures of 2026-11-09). Container bridges are no one's way in
@@ -5698,6 +5856,7 @@ def collect_api() -> dict:
             "bind": env.get("PROXY_BIND") or "0.0.0.0", "tls": bool(env.get("QWEN38_TLS_CERT")),
             "client_keys": bool(env.get("QWEN38_CLIENT_KEYS_FILE")), "key_file": str(CONFIG_DIR / "api-key"),
             "env_unread": unread, "addresses": addrs,
+            "global_prompt_ceiling": int(limit) if re.fullmatch(r"[0-9]{1,15}", limit) else 0,
             "transcribe": {"installed": TRANSCRIBE_UNIT_PATH.exists(), "base": transcribe_base(), "port": transcribe_port()}}
 
 
@@ -5820,7 +5979,7 @@ SERVING_UNITS = {"qwen38-sglang.service", "qwen38-flash.service",
                  "qwen38-nemotron-super.service", "qwen38-flash-local.service", "qwen38-ornith-122b.service",
                  "qwen38-flash-unsloth.service", "qwen38-image-h3.service", "qwen38-transcribe.service",
                  "qwen38-lfm25.service", "qwen38-lfm3.service", "qwen38-inkling.service", MUSE_GLIMMER_UNIT, QWEN4_35B_UNIT,
-                 QWEN4_35B_FP8_UNIT, CYBER_FROST_35B_UNIT, DEEPSEEK_V41_UNIT, EMBED_UNIT, CLIPSTRAL_UNIT,
+                 QWEN4_35B_FP8_UNIT, CYBER_FROST_35B_UNIT, MISTRAL_5_NANO_UNIT, DEEPSEEK_V41_UNIT, EMBED_UNIT, CLIPSTRAL_UNIT,
                  OCR_UNIT, AGENT_UNIT}
 # enable: an embed lane's Load makes it the boot lane of its own (beside every lane), the one verb
 # the cockpit's Load of a lane with no switch target needs (the switch enables the others); disable
@@ -5839,7 +5998,7 @@ def _lane_unit_texts() -> list[str]:
                  KOLIBRI_UNIT_PATH, NEMOTRON_UNIT_PATH, NEMOTRON_SUPER_UNIT_PATH, FLASH_LOCAL_UNIT_PATH,
                  ORNITH_122B_UNIT_PATH, FLASH_UNSLOTH_UNIT_PATH, IMAGE_UNIT_PATH, VIDEO_UNIT_PATH, IMAGE_H3_UNIT_PATH,
                  TRANSCRIBE_UNIT_PATH, LFM25_UNIT_PATH, LFM3_UNIT_PATH, INKLING_UNIT_PATH, MUSE_GLIMMER_UNIT_PATH, QWEN4_35B_UNIT_PATH,
-                 QWEN4_35B_FP8_UNIT_PATH, CYBER_FROST_35B_UNIT_PATH, DEEPSEEK_V41_UNIT_PATH, EMBED_UNIT_PATH,
+                 QWEN4_35B_FP8_UNIT_PATH, CYBER_FROST_35B_UNIT_PATH, MISTRAL_5_NANO_UNIT_PATH, DEEPSEEK_V41_UNIT_PATH, EMBED_UNIT_PATH,
                  CLIPSTRAL_UNIT_PATH, OCR_UNIT_PATH):
         try:
             texts.append(path.read_text(errors="replace"))
@@ -5890,8 +6049,8 @@ ACTIONS = {
                               "video", "kolibri", "kolibri-nvfp4", "nemotron", "nemotron-super", "ornith-122b",
                               "flash-unsloth", "flash-unsloth-iq3", "image-h3", "transcribe", "lfm25", "lfm3",
                               "inkling", "muse-glimmer", "qwen4-35b", "qwen4-35b-uncensored", "qwen4-35b-fp8", "cyber-frost-35b",
-                              "deepseek-v41"]},
-        "argv": lambda p: ["bash", str(REPO_DIR / "switch-model.sh"), p["target"]],
+                              "mistral-5-nano", "deepseek-v41"]},
+        "argv": switch_command,
         # A switch can download a whole checkpoint (JOB_IDLE_S). Past its deadline the job's
         # whole process group is stopped (run_job): the download went on after the job said
         # "failed" (found in review, 2026-09-24).
@@ -5970,7 +6129,7 @@ ACTIONS["fetch"] = {
 # have pointed the boot at it (base.js, laneJourneySteps; review of v1.48.0, 2026-11-13).
 ACTIONS["clients"] = {
     "danger": "low",
-    "params": {"target": ["flash-local", "flash-unsloth", "flash-unsloth-iq3", "deepseek-v41"]},
+    "params": {"target": ["flash-local", "flash-unsloth", "flash-unsloth-iq3", "deepseek-v41", "mistral-5-nano"]},
     "argv": lambda p: ["bash", str(REPO_DIR / "switch-model.sh"), p["target"], "--clients"],
     "timeout": 300,
 }
@@ -5999,7 +6158,7 @@ def target_lane(target: str) -> str:
         return "muse-glimmer"
     if target in ("qwen4-35b", "qwen4-35b-uncensored"):
         return "qwen4-35b"
-    if target in ("qwen4-35b-fp8", "cyber-frost-35b", "deepseek-v41"):
+    if target in ("qwen4-35b-fp8", "cyber-frost-35b", "mistral-5-nano", "deepseek-v41"):
         return target
     if target in ("embeddings", "clipstral", "ocr"):
         return target
@@ -6049,7 +6208,7 @@ TARGET_PIN = {"stock": "STOCK_REV", "uncensored": "UNC_REV", "fp8": "FP8_REV", "
               "lfm3": "LFM3_REV", "inkling": "INKLING_REV", "muse-glimmer": "MUSE_REV", "qwen4-35b": "QWEN4_35B_REV",
               "qwen4-35b-uncensored": "QWEN4_35B_UNC_REV",
               "qwen4-35b-fp8": "QWEN4_35B_FP8_REV", "cyber-frost-35b": "CYBER_FROST_35B_REV",
-              "deepseek-v41": "DEEPSEEK_V41_REV"}
+              "mistral-5-nano": "MISTRAL_5_NANO_REV", "deepseek-v41": "DEEPSEEK_V41_REV"}
 # The Nemotron lanes load a drafter with the checkpoint, and their Download (the switch's --fetch)
 # fetches both: Library's state of such a target counts its drafter too. Bolt's read whole with its
 # drafter missing, which its Load then fetched (found on the reference box, 2026-10-15). The 27B's
@@ -6248,6 +6407,8 @@ def target_unit(target: str) -> Path:
         return QWEN4_35B_FP8_UNIT_PATH
     if target == "cyber-frost-35b":
         return CYBER_FROST_35B_UNIT_PATH
+    if target == "mistral-5-nano":
+        return MISTRAL_5_NANO_UNIT_PATH
     if target == "deepseek-v41":
         return DEEPSEEK_V41_UNIT_PATH
     if target.startswith("flash"):
@@ -8406,6 +8567,7 @@ def job_diag_bundle(job: Job):
         (tdp / "journal-flash-local.txt").write_text(run(["journalctl", "-u", FLASH_LOCAL_UNIT, "-n", "300", "--no-pager", "-o", "short-iso"], timeout=15))
         (tdp / "journal-ornith-122b.txt").write_text(run(["journalctl", "-u", ORNITH_UNIT, "-n", "300", "--no-pager", "-o", "short-iso"], timeout=15))
         (tdp / "journal-flash-unsloth.txt").write_text(run(["journalctl", "-u", FLASH_UNSLOTH_UNIT, "-n", "300", "--no-pager", "-o", "short-iso"], timeout=15))
+        (tdp / "journal-mistral-5-nano.txt").write_text(run(["journalctl", "-u", MISTRAL_5_NANO_UNIT, "-n", "300", "--no-pager", "-o", "short-iso"], timeout=15))
         (tdp / "journal-deepseek-v41.txt").write_text(run(["journalctl", "-u", DEEPSEEK_V41_UNIT, "-n", "300", "--no-pager", "-o", "short-iso"], timeout=15))
         (tdp / "journal-transcribe.txt").write_text(run(["journalctl", "-u", TRANSCRIBE_UNIT, "-n", "300", "--no-pager", "-o", "short-iso"], timeout=15))
         (tdp / "journal-embed.txt").write_text(run(["journalctl", "-u", EMBED_UNIT, "-n", "300", "--no-pager", "-o", "short-iso"], timeout=15))
@@ -8880,6 +9042,7 @@ def image_plan(image: str, registry_check: bool = True) -> dict:
     except ValueError:
         pass
     built = [n for n in tags if n.startswith(IMAGE_BUILT_HERE)]
+    built.extend(n for n in tags if n.startswith("qwen38-mistral-5-nano:") and nano_recipe_image_id(n) == full)
     if built:
         out["registry"].append({"name": built[0], "served": True, "how": "built here by its lane's preparation"})
     elif registry_check:
@@ -8972,6 +9135,7 @@ COMPILE_CACHES = {"sglang-cache": "qwen38-sglang.service", "lfm25-cache": LFM25_
                   "qwen4-35b-cache": QWEN4_35B_UNIT,
                   "kolibri-cache": KOLIBRI_UNIT, "nemotron-cache": NEMOTRON_UNIT, "nemotron-super-cache": NEMOTRON_SUPER_UNIT,
                   "flash-local-cache": FLASH_LOCAL_UNIT, "ornith-122b-cache": ORNITH_UNIT, "lfm3-cache": LFM3_UNIT,
+                  "mistral-5-nano-cache": MISTRAL_5_NANO_UNIT,
                   "ocr-cache": OCR_UNIT}
 COMPILE_CACHE_MIN = 100 * 2**20      # under it, a cache is no row: nothing to win
 DIFFUSION_UNITS = ("qwen38-image.service", "qwen38-image-h3.service", "qwen38-video.service")
@@ -9467,6 +9631,15 @@ def start_action(name: str, params: dict, origin: str = "ui") -> tuple[int, dict
         if val not in allowed:
             return 400, {"error": f"invalid {key}"}
         clean[key] = val
+    try:
+        extra = nano_options(params)
+    except ValueError as exc:
+        return 400, {"error": str(exc)}
+    if extra and name != "switch":
+        return 400, {"error": "invalid Nano settings"}
+    clean.update(extra)
+    if name == "unit" and clean["unit"] == AGENT_UNIT and (CONFIG_DIR / "opencode.off").exists():
+        return 409, {"error": "OpenCode integration is off. Re-enable with ./install.sh --with-opencode."}
     if name == "unit" and clean["verb"] in ("enable", "disable") and clean["unit"] not in ENABLE_UNITS:
         return 400, {"error": "invalid verb"}
     # lifecycle gates: the server refuses what the UI also disables
@@ -9996,12 +10169,69 @@ def registry_snapshot(max_age: float = 300.0) -> dict:
         return data
 
 
+def nano_download_need(snap: Path) -> int | None:
+    """Bytes missing at the chosen pin, using the installer's own per-file sizes."""
+    try:
+        installer = (REPO_DIR / "lanes/install-mistral-5-nano.sh").read_text()
+        counts = re.search(r"^sizes=\(([0-9 ]+)\)$", installer, re.MULTILINE)
+        if not counts:
+            return None
+        sizes = [int(n) for n in counts.group(1).split()]
+        pins = (REPO_DIR / "lanes/mistral-5-nano.sha256").read_text().splitlines()
+        if not sizes or min(sizes) < 1 or len(pins) != len(sizes):
+            return None
+        need = 0
+        for line, size in zip(pins, sizes):
+            entry = re.fullmatch(r"[a-f0-9]{64} +([A-Za-z0-9_][A-Za-z0-9_.-]*)", line)
+            if not entry:
+                return None
+            try:
+                f = (snap / entry[1]).stat()
+            except FileNotFoundError:
+                need += size
+                continue
+            if not stat.S_ISREG(f.st_mode) or f.st_size != size:
+                need += size
+        return need
+    except (OSError, ValueError):
+        return None
+
+
+def nano_load_space(out: dict, repo: Path, rev: str):
+    """Refresh this cache before Load. Another lane may have the same model on a different disk."""
+    snap = repo / "snapshots" / rev
+    need = nano_download_need(snap)
+    if need is not None:
+        out["need_bytes"] = need
+    if not snap.is_dir():
+        out["state"] = "absent"
+    elif need or not rg.nano_snapshot(snap):
+        out["state"] = "incomplete"
+    else:
+        out["state"] = "complete"
+    root = run(["docker", "info", "--format", "{{.DockerRootDir}}"], timeout=3).strip()
+    if os.path.isabs(root):
+        try:
+            docker = rg.mount_of(root)
+            st = os.statvfs(docker)
+            out["docker_free"] = st.f_bavail * st.f_frsize
+            out["shared_disk"] = os.stat(docker).st_dev == os.stat(out["mount"]).st_dev
+        except OSError:
+            pass
+
+
 def load_plan(target: str) -> dict:
     """What the Load sheet asks before it says what a Load downloads: Library's own word on the target's checkpoint
     (complete, incomplete, absent or unknown), and the room on the disk its lane's cache keeps it on."""
     row = next((t for t in registry_snapshot()["targets"] if t["target"] == target), {})
     try:
-        caches = rg.cache_dirs([target_unit(target).read_text(errors="replace")])
+        source = target_unit(target)
+        if target == "mistral-5-nano":
+            pending = PENDING_DIR / MISTRAL_5_NANO_UNIT
+            if pending.is_file() and not pending_stale(MISTRAL_5_NANO_UNIT):
+                source = pending
+        text = source.read_text(errors="replace")
+        caches = rg.cache_dirs(["\n".join(_real_unit_lines(text))])
     except OSError:
         caches = []
     hub = Path(caches[0] if caches else Path.home() / ".cache/huggingface") / "hub"
@@ -10013,6 +10243,12 @@ def load_plan(target: str) -> dict:
         while not where.exists() and where != where.parent:
             where = where.parent
     out = {"target": target, "state": row.get("state", "unknown"), "mount": rg.mount_of(where), "free": None}
+    if target == "mistral-5-nano" and out["state"] != "unknown":
+        if (len(caches) == 1 and row.get("repo") == rg.PIN_MODELS["MISTRAL_5_NANO_REV"]
+                and rg.REV_RE.fullmatch(row.get("rev") or "")):
+            nano_load_space(out, repo, row["rev"])
+        else:
+            out["state"] = "unknown"
     try:
         st = os.statvfs(out["mount"])
         out["free"] = st.f_bavail * st.f_frsize

@@ -1,6 +1,7 @@
 """dashboard/engines.py names each lane's engine and its version everywhere in the cockpit: a
 version said there must be the one the box installs. Each entry's pin is read back in the lane's installer; a pin
 that moves without the table fails here."""
+import hashlib
 import importlib.util
 import pathlib
 import re
@@ -57,7 +58,10 @@ class WhatEachEngineReports(unittest.TestCase):
         # The Inkling 2 Mini lane's image says a version that names no commit, 0.0.0.dev1+inkling2 in /server_info (read
         # from its unit on the reference box, 2026-11-24), where its pin is named by the image's build label (nightly
         # 03fde9cc): reports holds what the engine says (code review of v1.59.0)
-        said_instead = {"qwen38-inkling.service": "+inkling2"}
+        # Nano reports the base runtime. The lane displays the binary overlay digest.
+        runtime = (REPO / "images/nano-gb10/Dockerfile").read_text()
+        upstream = re.search(r"Mistral5-NemoChonk-Preview/tar.gz/([0-9a-f]{40})", runtime)[1]
+        said_instead = {"qwen38-inkling.service": "+inkling2", "qwen38-mistral-5-nano.service": "+g" + upstream[:9]}
         for unit, e in EN.ENGINES.items():
             with self.subTest(unit=unit):
                 if e["reports"] is None:
@@ -137,6 +141,23 @@ class EveryPinIsItsInstallers(unittest.TestCase):
             text += "".join((REPO / where(s)).read_text() for s in re.findall(r'^\. "\$HERE/lanes/(tensorfold-lane\.sh)"$', text, re.M))
             pin = EN.ENGINES[f["unit"]]["pin"]
             with self.subTest(lane=lane):
+                if lane == "mistral-5-nano":
+                    self.assertEqual(pin, assigned(f["installer"], "MISTRAL_5_NANO_IMAGE"))
+                    recipe = (REPO / "images/nano-gb10/Dockerfile").read_bytes()
+                    tag = hashlib.sha256((pin + "\n").encode() + recipe).hexdigest()[:24]
+                    unit = f["unit"]
+                    local = "qwen38-mistral-5-nano:" + tag
+                    self.assertEqual(EN.label(unit), "Alzeo GB10 Engine " + pin.rsplit(":", 1)[1][:8] + " · vLLM b12x")
+                    self.assertEqual(EN.page_table()[unit]["distribution"], "Alzeo GB10 Engine")
+                    self.assertEqual(EN.page_table()[unit]["engine"], "vLLM")
+                    self.assertEqual(EN.ENGINES[unit]["unit_image"], local)
+                    self.assertRegex(pin, r"^ghcr\.io/hasso5703/nano-gb10@sha256:[0-9a-f]{64}$")
+                    self.assertTrue(EN.runs_pin(unit, [local]))
+                    self.assertFalse(EN.runs_pin(unit, [local + "0"]))
+                    self.assertFalse(EN.runs_pin(unit, [pin]))  # the overlay alone is not the final runtime
+                    self.assertFalse(EN.runs_pin(unit, [local, "other:latest"]))
+                    self.assertEqual(EN.page_table()[unit]["unit_image"], local)
+                    continue
                 if "@sha256:" in pin:
                     self.assertIn(pin, text)
                     continue

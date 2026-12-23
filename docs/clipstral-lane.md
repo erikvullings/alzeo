@@ -105,6 +105,11 @@ Its own pages were 6.0 GiB at the most, with eight clients at once and four phot
 of the page cache, its cgroup counts the 2.6 GiB of the file it reads as well and goes to its cap, where the kernel takes those pages
 back: no request failed (measured on 2026-12-01).
 
+[Mistral 5 Nano](mistral-5-nano-lane.md) and Clipstral take turns.
+Stop Nano before starting Clipstral. Loading Nano in the cockpit stops Clipstral
+after confirmation. The [1M test with CPU services](mistral-5-nano-evidence.md#using-cpu-services-while-nano-reads-a-long-prompt)
+covered text embeddings and speech. We measured Clipstral on its own.
+
 ## Measured on the box
 
 On the reference box (ASUS Ascent GX10, 2026-12-01), in the lane's image with its unit's flags, the ten A725 cores at their

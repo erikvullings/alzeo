@@ -24,6 +24,7 @@ oc-merge-limits.py, and does nothing at all when the integration is off.
 import hashlib
 import importlib.util
 import json
+import math
 import re
 import os
 import subprocess
@@ -135,14 +136,63 @@ QWEN4_35B_UNIT = Path(os.environ.get("OC_QWEN4_35B_UNIT", "/etc/systemd/system/q
 V2_RESERVE_SHARE = 0.15
 V2_RESERVE_MIN = 16_000
 V2_HEADROOM = 0.01
+# vLLM Nano has a selectable window and an adaptive answer in oc-mistral-5-nano.py.
 V2_WINDOW = {"qwen4-35b-a3b": 1_048_576}
 
 
-def v2_ceiling(context: int, input_: int | None = None) -> int:
-    """OpenCode 2's compaction point for these limits (calculateCeiling with no compaction.buffer set)."""
+# compaction.buffer as OpenCode 2.5.1's schema takes it (packages/schema/src/config/compaction.ts): a share of the window
+# from "1%" to "99.x%", or a non-negative token count. config/normalize.ts drops any other value with a diagnostic.
+V2_PERCENT = re.compile(r"([1-9]\d?(\.\d+)?)%")
+
+
+def v2_buffer_ok(value) -> bool:
+    if isinstance(value, bool):
+        return False
+    if isinstance(value, int):
+        return value >= 0
+    if isinstance(value, float):            # JSON 8192.0 is the integer 8192 to opencode
+        return value.is_integer() and value >= 0
+    return isinstance(value, str) and V2_PERCENT.fullmatch(value) is not None
+
+
+def v2_compaction(docs) -> dict:
+    """The compaction settings OpenCode 2.5.1 runs with once it has read these documents, in its order (global
+    opencode.json, then opencode.jsonc, then OPENCODE_CONFIG): each one sets `auto` and `buffer` when it holds a valid
+    value (config/plugin/observers.ts, compaction), its buffer taken from the legacy `reserved` when it has no valid
+    `buffer` of its own (config/normalize.ts, prefer). Unset: automatic compaction on, opencode's own reserve."""
+    seen = {"auto": True, "buffer": None}
+    for doc in docs:
+        block = doc.get("compaction") if isinstance(doc, dict) else None
+        if not isinstance(block, dict):
+            continue
+        if isinstance(block.get("auto"), bool):
+            seen["auto"] = block["auto"]
+        native, legacy = (block.get(k) if v2_buffer_ok(block.get(k)) else None for k in ("buffer", "reserved"))
+        if native is not None or legacy is not None:
+            seen["buffer"] = native if native is not None else legacy
+    return seen
+
+
+def v2_buffer_tokens(window: int, buffer) -> int | None:
+    """compaction.buffer in tokens for this input window, as calculateCeiling reads it (session/compaction.ts of 2.5.1):
+    a count as it is, a share as Math.round(window x share / 100). None when unset or not one opencode takes."""
+    if not v2_buffer_ok(buffer):
+        return None
+    if isinstance(buffer, str):
+        return math.floor(window * float(buffer[:-1]) / 100 + 0.5)
+    return int(buffer)
+
+
+def v2_ceiling(context: int, input_: int | None = None, buffer=None) -> int:
+    """OpenCode 2's compaction point for these limits (calculateCeiling): the input window less compaction.buffer when
+    that leaves room, less max(15 %, 16,000) else, the reserve it falls back on when no buffer is set."""
     i = min(input_, context) if input_ and context else (input_ or context or 0)
     if i <= 0:
         return 0
+    tokens = v2_buffer_tokens(i, buffer)
+    # "A buffer that leaves no room, such as one set for a larger model, is ignored."
+    if tokens is not None and tokens < i:
+        return i - tokens
     return i - max(int(i * V2_RESERVE_SHARE), V2_RESERVE_MIN if i >= 2 * V2_RESERVE_MIN else 0)
 
 

@@ -50,7 +50,7 @@
   /* memory that flows, and the pool's quiet parts: page cache (steel), system and apps (slate) */
   --mem:#8ba3f5; --mem-lo:#5b76d8; --steel:rgba(139,163,245,.34); --slate:rgba(208,198,255,.20);
   /* each lane's own hue: its share of the pool, the pool's legend, the head's gauge and its line of light */
-  --lane-27b:#8c6cff; --lane-flash:#38bdf8; --lane-image:#f472b6; --lane-video:#fb923c; --lane-kolibri:#34d399; --lane-nemotron:#84cc16; --lane-nemotron-super:#eab308; --lane-flash-local:#22d3ee; --lane-ornith-122b:#f87171; --lane-flash-unsloth:#c084fc; --lane-image-h3:#e879f9; --lane-transcribe:#2dd4bf; --lane-lfm25:#3b82f6; --lane-lfm3:#818cf8; --lane-inkling:#94a3b8; --lane-muse-glimmer:#d8b4fe; --lane-qwen4-35b:#4ade80; --lane-qwen4-35b-fp8:#86efac; --lane-cyber-frost-35b:#bae6fd; --lane-deepseek-v41:#6b8afd; --lane-embeddings:#a3e635; --lane-clipstral:#ff8a3d; --lane-ocr:#e7b77a;
+  --lane-27b:#8c6cff; --lane-flash:#38bdf8; --lane-image:#f472b6; --lane-video:#fb923c; --lane-kolibri:#34d399; --lane-nemotron:#84cc16; --lane-nemotron-super:#eab308; --lane-flash-local:#22d3ee; --lane-ornith-122b:#f87171; --lane-flash-unsloth:#c084fc; --lane-image-h3:#e879f9; --lane-transcribe:#2dd4bf; --lane-lfm25:#3b82f6; --lane-lfm3:#818cf8; --lane-inkling:#94a3b8; --lane-muse-glimmer:#d8b4fe; --lane-qwen4-35b:#4ade80; --lane-qwen4-35b-fp8:#86efac; --lane-cyber-frost-35b:#bae6fd; --lane-deepseek-v41:#6b8afd; --lane-mistral-5-nano:#f59e0b; --lane-embeddings:#a3e635; --lane-clipstral:#ff8a3d; --lane-ocr:#e7b77a;
   /* what floats over the page (a sheet, the dock, a toast, the notices, the phone's drawer) is opaque */
   --raised:#1c1437; --raised-hi:#221943;
   --shadow-1:0 0 0 0 transparent;
@@ -776,7 +776,7 @@ details.why > div{margin-top:var(--s-3); color:var(--fg-2); font-size:var(--t-14
    at its own place: the name, the state and how it starts, what it does, what it costs (or how far its boot is) and the verb. */
 .rack{display:grid; grid-template-columns:repeat(3, minmax(0,1fr)); gap:var(--s-3); margin-top:var(--s-4)}
 .bay{position:relative; overflow:hidden; display:grid; grid-template-columns:36px minmax(0,1fr) auto; grid-template-rows:21px 19px 18px 21px; align-content:space-between;
-  column-gap:var(--s-3); height:118px; padding:13px var(--s-4); border-radius:var(--r-panel); border:1px solid var(--surface-border); background:var(--surface);
+  column-gap:var(--s-3); min-height:118px; padding:13px var(--s-4); border-radius:var(--r-panel); border:1px solid var(--surface-border); background:var(--surface);
   box-shadow:var(--shadow-1); text-align:left; color:var(--fg-1); font-size:var(--t-13); transition:border-color .2s, background .2s}
 button.bay:hover{border-color:var(--surface-border-hover); background:var(--surface-hover)}
 .bay .top, .bay .foot{display:contents}
@@ -792,7 +792,9 @@ button.bay:hover{border-color:var(--surface-border-hover); background:var(--surf
 .bay .facts-line, .bay .bootbar{grid-area:4 / 1 / 5 / 3; align-self:center; min-width:0; font-size:var(--t-12); line-height:21px; color:var(--fg-3); white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
 .bay .facts-line{display:flex; gap:var(--s-3)}
 .bay .facts-line span{flex:none}
-.bay .facts-line span:first-child{order:9; flex:0 1 auto; min-width:0; overflow:hidden; text-overflow:ellipsis}   /* the engine, the longest, after the short figures: it is what is cut */
+.bay .facts-line .figures{display:contents}
+.bay .facts-line .build{order:9; flex:0 1 auto; min-width:0; overflow:hidden; text-overflow:ellipsis}
+.bay .build i{font-style:normal}
 .bay .facts-line b{color:var(--fg-2); font-weight:500}
 /* a boot's words take the costs' place, and its bar the card's foot: the card grew by 26 px under the ones of its row */
 .bay .bootbar:not([hidden]) ~ .facts-line{visibility:hidden}
@@ -833,13 +835,13 @@ button.bay.soon:hover{border-color:var(--bay-soon-border)}
     url("/static/img/qwen4-27b.webp") right bottom / cover no-repeat}
 }
 .bay.soon .mark img{filter:grayscale(1)}
-/* a lane to come with no art of its own (NemoChonk-Nano-95B-A7B-Preview, 2026-12-17): the dashed card on the bay's own
+/* a lane to come with no art of its own: the dashed card on the bay's own
    ground, in every theme and at every width, its words the card's whole width; the art above is Qwen's */
 .bay.soon.plain, button.bay.soon.plain:hover{background:var(--surface)}
 :root[data-theme="paper"] .bay.soon.plain, :root[data-theme="paper"] button.bay.soon.plain:hover{background:var(--surface)}
 .bay.soon.plain :is(h3, .kind), .bay.soon.plain .foot .faint{max-width:none}
 
-/* the newest lane (Qwen4 35B-A3B, v1.62.0; 2026-12-04): first in the rack and in Lanes, a pill that says New beside
+/* Qwen4 35B-A3B introduced these styles in v1.62.0, with a pill that says New beside
    its name, and the crystal art made for Qwen4 (img/qwen4-27b.webp) under the veil of the card to come, with a solid border,
    its mark in colour and its words at full strength; what sits over the art keeps a ground of its own */
 .new-pill{flex:none; display:inline-flex; align-items:center; height:20px; padding:0 9px; border-radius:999px; font-size:var(--t-12);
@@ -855,6 +857,68 @@ button.bay.soon:hover{border-color:var(--bay-soon-border)}
 .bay .pills{position:absolute; top:13.5px; right:var(--s-4)}
 .bay.pills-1 h3{padding-right:64px}
 .bay.pills-2 h3{padding-right:118px}
+/* The badge identifies the package. Only the card itself is a button. */
+.engine-badge{display:inline-flex; align-items:center; position:relative; isolation:isolate; vertical-align:top;
+  padding:0 10px; gap:7px; color:#fbfaff; font-size:12px; line-height:20px; font-weight:650;
+  letter-spacing:-.01em; white-space:nowrap; font-variant-numeric:normal}
+.engine-badge::before{content:""; position:absolute; inset:0 2px; z-index:-1; transform:skewX(-10deg); border-radius:6px;
+  background:linear-gradient(112deg,#211641,#42307b 65%,#513795); box-shadow:inset 0 0 0 1px #b19cf580}
+.engine-badge::after{content:""; order:-1; width:3px; height:10px; margin:0 5px; background:#b5a2ff;
+  transform:skewX(-19deg); box-shadow:-5px 0 #8e73eb,5px 0 #69f2de; border-radius:1px}
+@media (forced-colors:active){
+  .engine-badge{color:CanvasText; outline:1px solid CanvasText; outline-offset:-1px}
+  .engine-badge::after{display:none}
+}
+.bay.nano-art, button.bay.nano-art:hover, .lane-panel.nano-art{
+  container-type:inline-size;
+  background-image:radial-gradient(ellipse at 94% 46%,color-mix(in srgb, #ff932c 10%, transparent), transparent 49%);
+  background-repeat:no-repeat
+}
+.bay.nano-art:not(.soon), button.bay.nano-art:hover{
+  height:150px; grid-template-rows:21px 19px 22px 21px 22px;
+  background-image:url("/static/img/m5-nano.svg"), radial-gradient(ellipse at 90% 50%, #ff932c1c, transparent 56%);
+  background-size:66px 66px, cover; background-position:right 21px top 48px, center
+}
+.bay.nano-art .facts-line{display:contents}
+.bay.nano-art .facts-line .figures{display:flex; grid-area:4 / 1 / 5 / 4; gap:var(--s-2); padding-right:66px}
+.bay.nano-art .figures span{min-width:0; flex:0 1 auto; overflow:hidden; text-overflow:ellipsis}
+.bay.nano-art .facts-line .build{grid-area:5 / 1 / 6 / 3; align-self:center; justify-self:start; max-width:100%}
+.bay.nano-art .build i{display:none}
+.bay.nano-art .foot .act{grid-row:5; justify-self:end; padding:0 6px; border-radius:var(--r-tag); background:var(--bay-veil-a)}
+.bay.nano-art .kind{padding-right:65px}
+.bay.nano-art.absent .mark img{filter:none; opacity:1}
+.bay.nano-art.absent h3{color:var(--fg-1)}
+.bay.nano-art.absent .foot .act{color:var(--brand-hi)}
+.lane-panel.nano-art .lane-slot{height:auto; min-height:92px}
+.lane-panel.nano-art .lane-slot .desc{-webkit-line-clamp:unset; align-self:stretch; padding-right:106px;
+  background:url("/static/img/m5-nano.svg") no-repeat right center / 96px 96px}
+.lane-panel.nano-art .facts.main dd{height:auto; white-space:normal; overflow-wrap:anywhere}
+@container (max-width:950px){
+  .lane-panel.nano-art .lane-slot .desc{padding-right:82px; background-size:76px 76px}
+}
+@container (max-width:326px){
+  /* Uptime remains in the serving header and the lane's expanded details. */
+  .bay.nano-art .facts-line .figures .uptime{display:none}
+}
+@container (max-width:258px){
+  .bay.nano-art .engine-badge{padding-inline:7px; gap:5px}
+  .bay.nano-art .foot .act{padding-inline:3px}
+  .bay.nano-art .foot .faint{max-width:80px}
+}
+@container (min-width:259px) and (max-width:306px){
+  .bay.nano-art .foot .faint{max-width:88px}
+}
+@container (max-width:306px){
+  .lane-panel.nano-art .lane-slot .desc{padding-right:68px; background-size:62px 62px}
+}
+@container (max-width:388px){
+  .nano-art .pills{gap:4px}
+  .nano-art .new-pill{font-size:11px; padding:0 6px}
+  .lane-panel.nano-art .who{gap:8px; align-items:start}
+  .lane-panel.nano-art .names > *{white-space:normal; overflow-wrap:anywhere}
+  .lane-panel.nano-art .lane-acts > .btn:not([hidden]){padding-inline:6px; white-space:normal; height:auto; min-height:44px}
+}
+button.bay.nano-art:hover{border-color:color-mix(in srgb, var(--lane-mistral-5-nano) 60%, var(--surface-border-hover))}
 .bay.fresh, button.bay.fresh:hover{background:
   linear-gradient(90deg, var(--bay-veil-a) 0%, var(--bay-veil-b) 60%, var(--bay-veil-c) 85%, var(--bay-veil-d) 100%),
   url("/static/img/qwen4-27b.webp") right center / cover no-repeat}
@@ -1077,6 +1141,19 @@ button.bay.fresh:hover{border-color:var(--bay-soon-border)}
 @keyframes pop{from{opacity:0; transform:translateY(10px) scale(.985)}}
 .sheet h2{font-size:var(--t-20); font-weight:600; line-height:1.25}
 .sheet .lede{color:var(--fg-2); white-space:pre-line}
+.sheet .nano-plan{min-width:0; margin:0; padding:var(--s-4); display:grid; gap:var(--s-3);
+  border:1px solid var(--control-border); border-radius:var(--r-ctl); background:color-mix(in srgb, var(--fg-1) 3%, transparent)}
+.nano-plan legend{padding:0 6px; font-size:var(--t-14); font-weight:600; color:var(--fg-1)}
+.nano-choices{display:grid; grid-template-columns:minmax(0,2fr) minmax(0,3fr); gap:var(--s-3)}
+.nano-choices label{display:grid; gap:5px; font-size:var(--t-14); color:var(--fg-2)}
+.nano-choices select{font:inherit; font-weight:600; color:var(--fg-1); background:var(--raised); border:1px solid var(--control-border);
+  padding:0 10px; height:42px; border-radius:var(--r-ctl); width:100%; min-width:0}
+#sh-nano-fit{display:grid; gap:5px; font-size:var(--t-14); font-variant-numeric:tabular-nums}
+#sh-nano-oc{color:var(--fg-2)}
+#sh-nano-boot-row{display:flex; align-items:center; gap:var(--s-2); cursor:pointer; font-size:var(--t-14)}
+#sh-nano-boot{width:17px; height:17px; flex:none}
+@media (max-width:430px){.sheet .nano-plan{padding:var(--s-3)}}
+@media (max-width:519px){.nano-choices{grid-template-columns:1fr}}
 .sheet .warns{display:flex; flex-direction:column; gap:var(--s-2)}
 .sheet .warns p{display:grid; grid-template-columns:auto 1fr; gap:var(--s-2); font-size:var(--t-14); color:var(--warn-ink);
   padding:var(--s-3); border-radius:var(--r-ctl); background:color-mix(in srgb, var(--warn) 9%, transparent);
@@ -1382,7 +1459,20 @@ body.agentmax .view{animation:none}
   .reservoir{height:44px}
   .reservoir .seg-m span{display:none}
   .pool-legend{grid-template-columns:repeat(2, minmax(0,1fr)); grid-auto-rows:38px; height:130px}
+  /* Keep the first lane in reach on a phone. Reserve three rows so the
+     controls stay still as events arrive. Scroll to the other five. */
+  #now-timeline{height:96px; overflow-y:auto; scrollbar-width:thin}
+  #now-timeline li{flex:none}
   .rack{grid-template-columns:minmax(0,1fr)}
+  /* Keep the build and the action readable as the box reports pool size and uptime. */
+  .bay:not(.soon){height:139px; grid-template-rows:21px 19px 18px 21px 21px}
+  .bay .facts-line{display:contents}
+  .bay .facts-line .figures{display:flex; grid-area:4 / 1 / 5 / 4; gap:var(--s-2)}
+  .bay .figures span{min-width:0; flex:0 1 auto; overflow:hidden; text-overflow:ellipsis}
+  .bay .facts-line .build{grid-area:5 / 1 / 6 / 3}
+  .bay .build i{display:none}
+  .bay .foot .act{grid-row:5}
+  .bay .bootbar{grid-area:4 / 1 / 6 / 3}
   .vitals{grid-template-columns:repeat(2, minmax(0,1fr))}
   .vital:nth-child(odd){border-left:0}
   .vital:nth-child(n+3){border-top:1px solid var(--rule-1)}

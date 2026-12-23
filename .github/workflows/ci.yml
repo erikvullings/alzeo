@@ -510,8 +510,8 @@ jobs:
           PREPARE_ONLY = ["embeddings", "clipstral", "ocr"]
           FLAG_LANES = ["image", "image-turbo", "video", "kolibri", "kolibri-nvfp4", "nemotron", "nemotron-super", "flash-local",
                         "ornith-122b", "flash-unsloth", "flash-unsloth-iq3", "image-h3", "transcribe", "lfm25", "lfm3",
-                        "inkling", "muse-glimmer", "qwen4-35b", "qwen4-35b-uncensored", "qwen4-35b-fp8",
-                        "cyber-frost-35b", "deepseek-v41"]
+                        "inkling", "muse-glimmer", "qwen4-35b", "qwen4-35b-uncensored", "qwen4-35b-fp8", "cyber-frost-35b", "deepseek-v41",
+                        "mistral-5-nano"]
           ref = choices
           switch_ref = sorted(ref + FLAG_LANES)
           prepare_ref = sorted(switch_ref + PREPARE_ONLY)
@@ -1096,15 +1096,19 @@ jobs:
           script = pathlib.Path("switch-model.sh").read_text()
           alw = pathlib.Path("dashboard/sudoers-cockpit.template").read_text()
           allowed = {m.strip() for m in re.findall(r"NOPASSWD:\s*(.+)$", alw, re.M)}
-          stage = dict(re.findall(r'^(STAGE_UNIT|STAGE_CEIL|IMG_STAGE|KOL_STAGE|NEM_STAGE|NSV_STAGE|FLL_STAGE|ORN_STAGE|FLU_STAGE|VID_STAGE|H3_STAGE|TRANSCRIBE_STAGE|LFM25_STAGE|LFM3_STAGE|INKLING_STAGE|MUSE_GLIMMER_STAGE|QWEN4_35B_STAGE|QWEN4_35B_FP8_STAGE|CYBER_FROST_35B_STAGE|DSV_STAGE)="\$CONFIG_DIR/([^"]+)"', script, re.M))
+          stage = dict(re.findall(r'^(STAGE_UNIT|STAGE_CEIL|IMG_STAGE|KOL_STAGE|NEM_STAGE|NSV_STAGE|FLL_STAGE|ORN_STAGE|FLU_STAGE|VID_STAGE|H3_STAGE|TRANSCRIBE_STAGE|LFM25_STAGE|LFM3_STAGE|INKLING_STAGE|MUSE_GLIMMER_STAGE|QWEN4_35B_STAGE|QWEN4_35B_FP8_STAGE|CYBER_FROST_35B_STAGE|DSV_STAGE|NANO_STAGE)="\$CONFIG_DIR/([^"]+)"', script, re.M))
           units = {"qwen38-sglang.service", "qwen38-flash.service"}
           engines = units | {"qwen38-image.service", "qwen38-video.service", "qwen38-kolibri.service", "qwen38-nemotron.service",
                              "qwen38-nemotron-super.service", "qwen38-flash-local.service", "qwen38-ornith-122b.service",
                              "qwen38-flash-unsloth.service", "qwen38-image-h3.service", "qwen38-transcribe.service",
                              "qwen38-lfm25.service", "qwen38-lfm3.service", "qwen38-inkling.service", "qwen38-muse-glimmer.service", "qwen38-qwen4-35b.service",
-                             "qwen38-qwen4-35b-fp8.service", "qwen38-cyber-frost-35b.service", "qwen38-deepseek-v41.service"}
+                             "qwen38-qwen4-35b-fp8.service", "qwen38-cyber-frost-35b.service", "qwen38-deepseek-v41.service",
+                             "qwen38-mistral-5-nano.service"}
           values = {
               "TEXT_UNIT_NAME": engines, "TARGET_UNIT_NAME": units, "OTHER_UNIT_NAME": engines,
+              # the units a switch to Nano at boot takes off the boot, and gives back on a rollback
+              "NANO_SIDE_UNIT": {"qwen38-ocr.service", "qwen38-clipstral.service"},
+              "NANO_BACK_UNIT": engines | {"qwen38-ocr.service", "qwen38-clipstral.service"},
               "IMAGE_UNIT_NAME": {"qwen38-image.service"},
               "VIDEO_UNIT_NAME": {"qwen38-video.service"},
               "KOLIBRI_UNIT_NAME": {"qwen38-kolibri.service"},
@@ -1123,6 +1127,7 @@ jobs:
               "QWEN4_35B_FP8_UNIT_NAME": {"qwen38-qwen4-35b-fp8.service"},
               "CYBER_FROST_35B_UNIT_NAME": {"qwen38-cyber-frost-35b.service"},
               "DEEPSEEK_V41_UNIT_NAME": {"qwen38-deepseek-v41.service"},
+              "MISTRAL_5_NANO_UNIT_NAME": {"qwen38-mistral-5-nano.service"},
               "TARGET_UNIT": {re.search(r'^SGL_UNIT="([^"]+)"', script, re.M).group(1)},
               "IMAGE_UNIT": {re.search(r'^IMAGE_UNIT="([^"]+)"', script, re.M).group(1)},
               "VIDEO_UNIT": {re.search(r'^VIDEO_UNIT="([^"]+)"', script, re.M).group(1)},
@@ -1142,6 +1147,7 @@ jobs:
               "QWEN4_35B_FP8_UNIT": {re.search(r'^QWEN4_35B_FP8_UNIT="([^"]+)"', script, re.M).group(1)},
               "CYBER_FROST_35B_UNIT": {re.search(r'^CYBER_FROST_35B_UNIT="([^"]+)"', script, re.M).group(1)},
               "DEEPSEEK_V41_UNIT": {re.search(r'^DEEPSEEK_V41_UNIT="([^"]+)"', script, re.M).group(1)},
+              "MISTRAL_5_NANO_UNIT": {re.search(r'^MISTRAL_5_NANO_UNIT="([^"]+)"', script, re.M).group(1)},
               "STAGE_UNIT": {"__HOME__/.config/qwen38/" + stage["STAGE_UNIT"]},
               "STAGE_CEIL": {"__HOME__/.config/qwen38/" + stage["STAGE_CEIL"]},
               "IMG_STAGE": {"__HOME__/.config/qwen38/" + stage["IMG_STAGE"]},
@@ -1162,6 +1168,7 @@ jobs:
               "QWEN4_35B_FP8_STAGE": {"__HOME__/.config/qwen38/" + stage["QWEN4_35B_FP8_STAGE"]},
               "CYBER_FROST_35B_STAGE": {"__HOME__/.config/qwen38/" + stage["CYBER_FROST_35B_STAGE"]},
               "DSV_STAGE": {"__HOME__/.config/qwen38/" + stage["DSV_STAGE"]},
+              "NANO_STAGE": {"__HOME__/.config/qwen38/" + stage["NANO_STAGE"]},
           }
           seen, bad = 0, []
           for raw in script.splitlines():
@@ -1505,6 +1512,8 @@ jobs:
           # a folder of its own on PYTHONPATH, which tests/run_suite.py hands each file on: this step moves HOME into
           # the witness below, where a user install is not seen.
           pip install --target "$RUNNER_TEMP/pillow" 'pillow==13.0.0'
+          pip install --target "$RUNNER_TEMP/numpy" 'numpy==2.5.5'
+          [ -z "${RUNNER_TEMP:-}" ] || export PYTHONPATH="$RUNNER_TEMP/numpy${PYTHONPATH:+:$PYTHONPATH}"
           [ -z "${RUNNER_TEMP:-}" ] || export PYTHONPATH="$RUNNER_TEMP/pillow${PYTHONPATH:+:$PYTHONPATH}"
           # This repo's tests are run on the box that serves production, so
           # "offline" has to be a checked property and not an intention. The
@@ -1592,6 +1601,7 @@ jobs:
           # so each of those has to be named by a step of its own.
           pip install 'jinja2==3.1.6'     # tests/test_lean_level.py renders with it
           pip install 'pillow==13.0.0'    # tests/test_ocr_server.py draws a TIFF with it (the OCR image's Pillow)
+          pip install 'numpy==2.5.5'     # Recompute Nano's bootstrap in the target test
           # tests/test_proxy_systemone.py's round trip through TypeSafe's own SDK. A failed
           # install is refused below on the runner, where the SDK is not optional.
           pip install 'typesafe-sdk==0.7.0' 2>/dev/null || echo "typesafe-sdk unavailable: the SDK round trip will skip"
@@ -1662,6 +1672,7 @@ jobs:
                  tests/test_proxy_override_headers.py tests/test_proxy_floor_stop.py \
                  tests/test_proxy_embeddings.py tests/test_proxy_ocr.py tests/test_proxy_tensorfold.py \
                  tests/test_proxy_qwen4_placeholder.py tests/test_deepseek_lane.py \
+                 tests/test_proxy_mistral_nano_effort.py \
                  tests/test_proxy_tool_targets.py tests/test_tools.py tests/test_oc_fit_limits.py \
                  tests/test_oc_merge_limits.py tests/test_patch_kv.py"
           echo $files | tr ' ' '\n' | xargs -P 4 -n 1 sh -c \

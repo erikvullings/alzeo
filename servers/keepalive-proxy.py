@@ -2055,6 +2055,59 @@ EFFORT_NONE_NAMES = frozenset({"inkling-2-mini"})
 MESSAGES_AND_COUNT = ("/v1/messages", "/v1/messages/count_tokens")
 
 
+# tekken.json, model_settings_builder.reasoning_effort. The engine validates
+# effort at the top level and rejects chat_template_kwargs, even an empty dict.
+_NANO_LEVELS = {"none": "low", "minimal": "low", "low": "low", "medium": "high",
+                "high": "high", "xhigh": "max", "max": "max"}
+
+
+def nano_effort(body, path):
+    """Align chat, Messages and the corresponding token counts on the three Nano levels."""
+    route = path.partition("?")[0]
+    messages = route in MESSAGES_AND_COUNT
+    if not body or (not messages and route not in ("/v1/chat/completions", "/tokenize", "/v1/tokenize")):
+        return body, None
+    names = _SERVED["names"]
+    if names and "mistral-5-nano" not in names:
+        return body, None
+    if not any(k in body for k in (b'"effort"', b'"reasoning_effort"', b'"chat_template_kwargs"')):
+        return body, None
+    try:
+        doc = json.loads(body)
+        if not isinstance(doc, dict) or (not names and doc.get("model") != "mistral-5-nano"):
+            return body, None
+        if messages:
+            field = doc.get("output_config")
+            if not isinstance(field, dict):
+                return body, None
+            level = field.get("effort")
+            if not isinstance(level, str) or level not in _NANO_LEVELS or _NANO_LEVELS[level] == level:
+                return body, None
+            field["effort"] = level = _NANO_LEVELS[level]
+        else:
+            kw = doc.get("chat_template_kwargs")
+            if kw is not None and (not isinstance(kw, dict) or set(kw) - {"reasoning_effort", "enable_thinking"}):
+                # Leave unknown template options to the server's validation.
+                return body, None
+            options = kw or {}
+            level = doc.get("reasoning_effort")
+            if level is None:
+                level = options.get("reasoning_effort")
+            toggle = options.get("enable_thinking")
+            if toggle is not None and not isinstance(toggle, bool):
+                return body, None
+            if level is not None and (not isinstance(level, str) or level not in _NANO_LEVELS):
+                return body, None
+            if kw is None and (level is None or level == _NANO_LEVELS[level]):
+                return body, None
+            level = "low" if toggle is False else _NANO_LEVELS.get(level, "high")
+            doc.pop("chat_template_kwargs", None)
+            doc["reasoning_effort"] = level
+        return rewritten(doc), level
+    except (ValueError, TypeError, RecursionError, OverflowError):
+        return body, None
+
+
 def thinking_display(body, path):
     """(the body to forward, True when changed). v6.68: on an SGLang lane, a Messages request whose thinking asks to be
     displayed as "updates" asks no display, which is what Claude Code sends once it was refused. vLLM takes the value
@@ -2855,6 +2908,25 @@ def _image_dims(raw):
     return None
 
 
+def _nano_serving():
+    return _SERVED["engine"] == "vllm" and "mistral-5-nano" in _SERVED["names"]
+
+
+# tekken.json, image: 14-pixel patches merged in pairs. Mistral Common
+# ImageEncoder._image_to_num_tokens rounds before padding the merged grid.
+_NANO_IMAGE_EDGE = 1540
+_NANO_IMAGE_STEP = 28
+
+
+def _nano_image_tokens(w, h):
+    scale = max(w, h) / _NANO_IMAGE_EDGE
+    if scale > 1:
+        w, h = max(1, round(w / scale)), max(1, round(h / scale))
+    # One separator per row. The final separator becomes the image end token.
+    cols, rows = math.ceil(w / _NANO_IMAGE_STEP), math.ceil(h / _NANO_IMAGE_STEP)
+    return (cols + 1) * rows
+
+
 def _image_tokens(w, h):
     """Prompt tokens one image of this size really costs.
 
@@ -2873,6 +2945,8 @@ def _image_tokens(w, h):
     """
     if w <= 0 or h <= 0:
         return None
+    if _nano_serving():
+        return _nano_image_tokens(w, h)
     if set(_SERVED.get("names") or ()) & INKLING_VISION_NAMES:
         return -(-w // INKLING_PATCH_PX) * -(-h // INKLING_PATCH_PX) + INKLING_WRAP_TOKENS
     f = MEDIA_PATCH_PX
@@ -2921,6 +2995,8 @@ INKLING_WRAP_TOKENS = 3
 
 def _image_ceiling():
     """The most tokens any image can cost: the processor clamps it to MEDIA_MAX_PIXELS."""
+    if _nano_serving():
+        return _nano_image_tokens(_NANO_IMAGE_EDGE, _NANO_IMAGE_EDGE)
     return MEDIA_MAX_PIXELS // (MEDIA_PATCH_PX * MEDIA_PATCH_PX) + MEDIA_WRAP_TOKENS
 
 
@@ -3032,7 +3108,10 @@ def _anthropic_for_count(j, media):
                 out.append(b)
         return out
     req = {"model": j.get("model") or "default"}
-    for k in ANTHROPIC_COUNT_FIELDS:
+    fields = ANTHROPIC_COUNT_FIELDS
+    if _nano_serving():
+        fields += ("output_config", "chat_template_kwargs")
+    for k in fields:
         if k in j:
             req[k] = j[k]
     if isinstance(req.get("messages"), list):
@@ -3239,11 +3318,20 @@ def warmup_hold(est, pool):
     return pool is None and est > (PROMPT_CEILING_TOKENS or 262144)
 
 
+def _nano_completion(path):
+    return path.partition("?")[0] == "/v1/completions" and _nano_serving()
+
+
+class _NanoMediaEstimate(int):
+    """Text tokens plus an image estimate from headers, without decoding client media."""
+
+
 def tokenize_count(body, path):
     """Exact prompt length from the engine's own count: /v1/messages/count_tokens for
     the Anthropic dialect (see _anthropic_for_count), /tokenize for the others (chat
     template applied to messages and tools; on llama.cpp, its own chat count route, or
     its /tokenize's content for a prompt), media priced from their headers on both.
+    Pre-tokenized Nano completions already carry the exact sequence of IDs.
     None when nothing exact is possible for THIS body (malformed, unknown shape,
     rejected by the engine with a 4xx): the caller then judges it by its size
     (NOCOUNT_CHARS_PER_TOKEN). Raises
@@ -3262,6 +3350,12 @@ def tokenize_count(body, path):
             req = _anthropic_for_count(j, media)
         elif isinstance(j.get("messages"), list):
             req["messages"] = _strip_media(j["messages"], media)
+            if _nano_serving():
+                # TokenizeChatRequest.to_chat_completion_request on the pinned engine.
+                for k in ("reasoning_effort", "chat_template_kwargs", "add_generation_prompt",
+                          "continue_final_message", "add_special_tokens", "documents", "response_format"):
+                    if k in j:
+                        req[k] = j[k]
             if j.get("tools"):
                 req["tools"] = j["tools"]
         elif isinstance(j.get("prompt"), (str, list)):
@@ -3299,6 +3393,16 @@ def tokenize_count(body, path):
         return None
     if COUNT_BODY_MAX_BYTES > 0 and len(payload) > COUNT_BODY_MAX_BYTES:
         raise TooLongToCount(len(payload))
+    # Nano's completion renderer consumes a flat ID list verbatim. /tokenize
+    # accepts text only. Estimating from JSON bytes can overcount by 2x on
+    # Compact, even for an input that fits both the pool and the window.
+    prompt = j.get("prompt")
+    if (_nano_completion(path) and j.get("model") == "mistral-5-nano"
+            and isinstance(prompt, list) and prompt
+            and not any(k in j for k in ("messages", "suffix", "prompt_embeds", "truncate_prompt_tokens",
+                                         "image_data", "video_data", "audio_data", "mm_payload", "session_id"))
+            and all(type(token) is int and token >= 0 for token in prompt)):
+        return len(prompt)
     try:
         r = urllib.request.Request(UPSTREAM + route, data=payload,
                                    headers={"Authorization": f"Bearer {key}",
@@ -3318,6 +3422,8 @@ def tokenize_count(body, path):
         n = len(got) if field == "tokens" and isinstance(got, list) else int(got)
     except Exception:
         return None
+    if n >= 0 and media[0] and _nano_serving():
+        return _NanoMediaEstimate(n + media[0])
     return n + media[0] if n >= 0 else None
 
 
@@ -5143,7 +5249,7 @@ def route_model_name(body, path):
 LANE_NAMES = frozenset({"qwen3.8-27b", "qwen3.8-flash-next", "qwen3.8-flash-next-fp4", "ornith-1.5-122b",
                         "nemotron-3.5-bolt", "nemotron-3.5-super-vl", "kolibri-1", "qwen3.8-flash-next-unsloth",
                         "lfm2.5-24b-a2b", "lfm3-1.7b", "inkling-2-mini", "qwen4-35b-a3b", "qwen4-35b-a3b-fp8",
-                        "muse-glimmer-1.5-30b", "cyber-frost-35b-fp8", "deepseek-v4.1-flash"})
+                        "muse-glimmer-1.5-30b", "cyber-frost-35b-fp8", "deepseek-v4.1-flash", "mistral-5-nano"})
 PAIR_FILE = os.path.expanduser(os.environ.get("QWEN38_PAIR_FILE") or "~/.config/qwen38/pair.json")
 PAIR_DIR = os.path.join(os.path.dirname(PAIR_FILE), "pair")
 # made by pair.py, a directory renamed into place whole: a certificate never meets another key
@@ -6374,8 +6480,9 @@ class _PeerHTTPS(urllib.request.HTTPSHandler):
 # was sent shared requests until its list was read again, minutes later for a box left idle (found in review,
 # 2026-11-04). Set by the entry alone: a client's is dropped with its credentials.
 PAIR_CKPT = "X-Alzeo-Pair-Checkpoint"
+PAIR_WINDOW = "X-Alzeo-Pair-Window"
 PAIR_DROP_OUT = frozenset({"authorization", "x-api-key", "proxy-authorization", "cookie", PAIR_HOP.lower(),
-                           PAIR_CKPT.lower()})
+                           PAIR_CKPT.lower(), PAIR_WINDOW.lower()})
 PAIR_DROP_IN = frozenset({"x-accel-buffering", "set-cookie", "x-alzeo-pair-ended"})
 
 
@@ -7678,7 +7785,7 @@ class H(BaseHTTPRequestHandler):
         # b12291), so a client that left, and the memory floor's stop, left it generating to its end. Nothing here
         # reads it, and SGLang and vLLM ignore it.
         h = {k: v for k, v in self.headers.items() if k.lower() not in HOP and k.lower() != PAIR_HOP.lower()
-             and k.lower() not in ("x-conversation-id", "x-api-key")   # its key goes on as Authorization (presented_key)
+             and k.lower() not in ("x-conversation-id", "x-api-key", PAIR_WINDOW.lower())   # its key goes on as Authorization (presented_key)
              and not (k.lower().startswith("x-override-") and (k.lower() != "x-override-rid" or not_its_own))
              and not (not_its_own and k.lower() == "x-request-id")}
         auth = _upstream_auth(self)
@@ -9596,6 +9703,17 @@ class H(BaseHTTPRequestHandler):
             # a request the other box sent on is this box's to serve: sent back, two boxes would hand it to each other.
             # Unless that box serves the model too and from another checkpoint than this one now: it
             # is told so, reads this box's list again and serves it itself
+            # A Nano reload can change the window while retaining the same weights.
+            # served_models() above follows engine restarts independently of the
+            # entry's cached peer listing. Refuse before touching generation.
+            window = self.headers.get(PAIR_WINDOW)
+            if name == "mistral-5-nano" and window is not None and (
+                    not _SERVED["window"] or window != str(_SERVED["window"])):
+                me = (conf or {}).get("name") or "this box"
+                self._pair_refuse(409, "model_not_served", f"this box ({me}) serves {name} with a different "
+                                  f"context window now", {me: list(local)})
+                self._done("409 pair another context window here")
+                return True
             want = (self.headers.get(PAIR_CKPT) or "").strip().lower()
             if want and want != unit_revision():
                 me = (conf or {}).get("name") or "this box"
@@ -9692,6 +9810,11 @@ class H(BaseHTTPRequestHandler):
             if name in (row.get("models") or ()) and row.get("running") is not None \
                     and _PAIR_COOL.get(p["name"], 0) <= now:
                 # this box's checkpoint (unit_texts' reading, kept 10 s), read once a box is a candidate
+                if name == "mistral-5-nano":
+                    limits = [m.get("max_model_len") for m in row.get("rows") or [] if m.get("id") == name]
+                    if (len(limits) != 1 or type(limits[0]) is not int or limits[0] <= 0
+                            or limits[0] != _SERVED["window"]):
+                        continue
                 mine = mine or unit_revision()
                 if mine is None or row.get("revision") != mine:
                     # another checkpoint under the same name, or one not said: each box keeps its own
@@ -10114,6 +10237,8 @@ class H(BaseHTTPRequestHandler):
              if k.lower() not in HOP and k.lower() not in PAIR_DROP_OUT and not k.lower().startswith("x-override-")}
         if checkpoint:
             h[PAIR_CKPT] = checkpoint
+            if name == "mistral-5-nano" and local and name in local:
+                h[PAIR_WINDOW] = str(_SERVED["window"])
         req = urllib.request.Request(peer["proxy"] + self.path, data=body, headers=h, method=self.command)
         log(f"{self._peer} -> pair {peer['name']} for {name}")
         done, left = threading.Event(), threading.Event()
@@ -10219,7 +10344,7 @@ class H(BaseHTTPRequestHandler):
                     # another model, or the same one from another checkpoint, which it still serves: its row
                     # keeps the name then; dropped, peer_may_serve said no box served it (the 6th review of v1.43.0)
                     if refusal_serves(data, name):
-                        log(f"{self._peer} pair: {peer['name']} serves {name} from another checkpoint now; the lists "
+                        log(f"{self._peer} pair: {peer['name']} serves {name} with a different checkpoint or window; the lists "
                             f"are read again")
                         return "moved checkpoint"
                     log(f"{self._peer} pair: {peer['name']} serves another model now; the lists are read again")
@@ -10554,7 +10679,7 @@ class H(BaseHTTPRequestHandler):
 
     def _served_name(self, body):
         """The body as the engine that serves now takes it (route_reasoning_effort, ds4_effort, ds4_reasoning,
-        route_model_name, thinking_display, qwen4_effort, qwen4_sampling, qwen_effort_none, nemotron_effort, ornith_effort,
+        route_model_name, nano_effort, thinking_display, qwen4_effort, qwen4_sampling, qwen_effort_none, nemotron_effort, ornith_effort,
         escape_native_placeholder, ds4_image_token), and the media its model does not read said in words (unread_media,
         ds4_images), each change said once. Before a hold and again once its engine answers, from the body its client
         sent: the engine that came back may be another."""
@@ -10614,6 +10739,9 @@ class H(BaseHTTPRequestHandler):
             shown = repr(renamed[:60]) + ("..." if len(renamed) > 60 else "")
             log(f"{self._peer} model {shown} is not what this lane serves (vLLM answers 404 to it): "
                 f"relayed as {(_SERVED['names'] or ('?',))[0]}")
+        body, nano_level = nano_effort(body, self.path)
+        if nano_level and _effort_move_logged.first("nano " + nano_level):
+            log(f"{self._peer} Mistral 5 Nano reasoning effort mapped to {nano_level}")
         body, undisplayed = thinking_display(body, self.path)
         if undisplayed and _display_logged.first("updates"):
             log(f"{self._peer} thinking.display updates is not a value SGLang takes before 1.0.0: relayed without it (its "
@@ -10876,6 +11004,10 @@ class H(BaseHTTPRequestHandler):
         if gen:
             pool = pool_tokens()
             est = nomination_estimate(len(body), pool)
+            if _nano_completion(self.path):
+                # Even compact JSON needs one digit and a separator per ID. The
+                # normal 2.5-byte average can miss an explicit ceiling below the window.
+                est = max(est, len(body) / 2)
             if wedge_possible(pool):
                 est += video_parts(body) * _video_ceiling()    # 2026-10-16: see VIDEO_TOTAL_PIXELS
             if pool is None:
@@ -10931,7 +11063,11 @@ class H(BaseHTTPRequestHandler):
                     reason = (f"about ~{int(guess)} tokens by size (a shape the engine's tokenizer "
                               f"cannot count, so the size decides)") if guess > limit else None
                 elif count > limit:
-                    reason = f"{count} prompt tokens (counted by the engine)"
+                    reason = f"{count} prompt tokens"
+                    if isinstance(count, _NanoMediaEstimate):
+                        reason += " (including estimated image tokens)"
+                    elif not _nano_completion(self.path):
+                        reason += " (counted by the engine)"
                 else:
                     reason = None
                     log(f"{self._peer} oversize check: {count} tokens fit ({limit} usable of pool {pool})")

@@ -367,6 +367,32 @@ class PiGen(unittest.TestCase):
         self.assertEqual(entry["input"], ["text", "image"])
         self.assertEqual(settings["modelThinkingLevels"]["ornith-122b/ornith-1.5-122b"], "high")
 
+    def test_nano_exposes_all_three_native_levels_including_max(self):
+        oc = load("oc_nano_for_pi", REPO / "clients/oc-mistral-5-nano.py")
+        key = "mistral-5-nano"
+        default = f"{key}/{key}"
+        _, prompt, out, _ = oc.WINDOWS["128k"]
+        provider = oc.provider("http://127.0.0.1:30001/v1", "/keys/api-key", prompt, out, key, "2")
+        with open(self.art, "w") as f:
+            json.dump({"model": default, "provider": {key: provider}}, f)
+        self.gen()
+        models, settings = self.read_pi()
+        entry = models["providers"][key]["models"][0]
+        self.assertTrue(entry["reasoning"])
+        self.assertIs(entry["compat"]["supportsReasoningEffort"], True)
+        self.assertEqual(settings["modelThinkingLevels"][default], "high")
+        # Pi 1.2.0 hides xhigh and max unless each one has an explicit mapping.
+        mapping = entry["thinkingLevelMap"]
+        levels = ["off", "minimal", "low", "medium", "high", "xhigh", "max"]
+        shown = [t for t in levels if mapping.get(t, t) is not None
+                 and (t not in ("xhigh", "max") or t in mapping)]
+        self.assertEqual(shown, ["low", "high", "max"])
+        self.assertEqual([mapping.get(t, t) for t in shown], shown)
+        omp_models, _ = self.read_omp()
+        omp_entry = omp_models["providers"][key]["models"][0]
+        self.assertEqual(omp_entry["thinking"], {"mode": "effort", "efforts": ["high", "low", "max"],
+                                                 "defaultLevel": "high"})
+
     def test_lfm25_offers_the_one_level_its_template_holds_and_sends_none(self):
         """The Liquid AI LFM2.5 24B-A2B lane's template reasons on every request and reads no level and no switch (its
         chat_template.jinja at the pinned revision): pi offered all its levels on it, off first, and started there."""

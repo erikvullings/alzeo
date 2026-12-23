@@ -635,19 +635,19 @@ class TheBootLaneConvergence(unittest.TestCase):
         self.assertIn("systemctl is-enabled --quiet qwen38-video.service", self.text)
 
     def test_the_text_unit_is_not_enabled_on_that_path(self):
-        i = self.text.index('if [ -z "$ATS_CANNOT" ] && [ "$IMAGE_BOOT" -eq 0 ] && [ "$VIDEO_BOOT" -eq 0 ] && [ "$KOLIBRI_BOOT" -eq 0 ] && [ "$NEMOTRON_BOOT" -eq 0 ] && [ "$NEMOTRON_SUPER_BOOT" -eq 0 ] && [ "$FLASH_LOCAL_BOOT" -eq 0 ] && [ "$ORNITH_122B_BOOT" -eq 0 ] && [ "$FLASH_UNSLOTH_BOOT" -eq 0 ] && [ "$IMAGE_H3_BOOT" -eq 0 ] && [ "$TRANSCRIBE_BOOT" -eq 0 ] && [ "$LFM25_BOOT" -eq 0 ] && [ "$LFM3_BOOT" -eq 0 ] && [ "$INKLING_BOOT" -eq 0 ] && [ "$QWEN4_35B_BOOT" -eq 0 ] && [ "$QWEN4_35B_FP8_BOOT" -eq 0 ] && [ "$CYBER_FROST_35B_BOOT" -eq 0 ] && [ "$DEEPSEEK_V41_BOOT" -eq 0 ] && [ -z "$STARTS_NONE" ]; then')
+        i = self.text.index('if [ -z "$ATS_CANNOT" ] && [ "$SIDE_BOOT" -eq 0 ] && [ -z "$STARTS_NONE" ]; then')
         # the condition's line and the one after it, however many lanes the condition names
         self.assertIn('sudo systemctl enable "$UNIT_NAME"', self.text[i:self.text.index("\n", self.text.index("\n", i) + 1)])
         self.assertEqual(self.text.count('sudo systemctl enable "$UNIT_NAME"'), 1)
 
     def test_that_path_updates_without_starting_anything(self):
-        i = self.text.index('if [ -z "$ATS_CANNOT" ] && [ "$IMAGE_BOOT" -eq 0 ] && [ "$VIDEO_BOOT" -eq 0 ] && [ "$KOLIBRI_BOOT" -eq 0 ] && [ "$NEMOTRON_BOOT" -eq 0 ] && [ "$NEMOTRON_SUPER_BOOT" -eq 0 ] && [ "$FLASH_LOCAL_BOOT" -eq 0 ] && [ "$ORNITH_122B_BOOT" -eq 0 ] && [ "$FLASH_UNSLOTH_BOOT" -eq 0 ] && [ "$IMAGE_H3_BOOT" -eq 0 ] && [ "$TRANSCRIBE_BOOT" -eq 0 ] && [ "$LFM25_BOOT" -eq 0 ] && [ "$LFM3_BOOT" -eq 0 ] && [ "$INKLING_BOOT" -eq 0 ] && [ "$QWEN4_35B_BOOT" -eq 0 ] && [ "$QWEN4_35B_FP8_BOOT" -eq 0 ] && [ "$CYBER_FROST_35B_BOOT" -eq 0 ] && [ "$DEEPSEEK_V41_BOOT" -eq 0 ] && [ -z "$STARTS_NONE" ]; then')
+        i = self.text.index('if [ -z "$ATS_CANNOT" ] && [ "$SIDE_BOOT" -eq 0 ] && [ -z "$STARTS_NONE" ]; then')
         early = self.text[i:self.text.index("exit 0", i)]
         self.assertNotIn("systemctl start", early)
         self.assertIn("--no-smoke", early)
 
     def test_that_path_respects_a_left_out_video_lane(self):
-        i = self.text.index('if [ -z "$ATS_CANNOT" ] && [ "$IMAGE_BOOT" -eq 0 ] && [ "$VIDEO_BOOT" -eq 0 ] && [ "$KOLIBRI_BOOT" -eq 0 ] && [ "$NEMOTRON_BOOT" -eq 0 ] && [ "$NEMOTRON_SUPER_BOOT" -eq 0 ] && [ "$FLASH_LOCAL_BOOT" -eq 0 ] && [ "$ORNITH_122B_BOOT" -eq 0 ] && [ "$FLASH_UNSLOTH_BOOT" -eq 0 ] && [ "$IMAGE_H3_BOOT" -eq 0 ] && [ "$TRANSCRIBE_BOOT" -eq 0 ] && [ "$LFM25_BOOT" -eq 0 ] && [ "$LFM3_BOOT" -eq 0 ] && [ "$INKLING_BOOT" -eq 0 ] && [ "$QWEN4_35B_BOOT" -eq 0 ] && [ "$QWEN4_35B_FP8_BOOT" -eq 0 ] && [ "$CYBER_FROST_35B_BOOT" -eq 0 ] && [ "$DEEPSEEK_V41_BOOT" -eq 0 ] && [ -z "$STARTS_NONE" ]; then')
+        i = self.text.index('if [ -z "$ATS_CANNOT" ] && [ "$SIDE_BOOT" -eq 0 ] && [ -z "$STARTS_NONE" ]; then')
         early = self.text[i:self.text.index("exit 0", i)]
         call = early.index('side_install video "$(side_mode video')
         self.assertIn('if [ "$WANT_VIDEO" -eq 1 ]', early[:call])

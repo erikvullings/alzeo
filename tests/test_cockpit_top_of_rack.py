@@ -1,7 +1,4 @@
-"""The top of the cockpit's rack (the Now view) and of its Lanes view: the two Qwen4 lanes, then the DeepSeek V4.1 Flash
-1214 lane and Cyber-Frost 35B FP8 beside them; DeepSeek's card says New and Beta and wears DeepSeek's whale; Qwen's
-crystal art stays behind Qwen4's card alone; and the Now view announces NemoChonk-Nano-95B-A7B-Preview, a lane to come,
-right after Qwen4 27B's card. Read from the page's sources, as the other page tests read them: no browser, no box."""
+"""Nano leads Now and Lanes. Check the order, badges and card art in the page sources."""
 import hashlib
 import re
 import unittest
@@ -31,11 +28,11 @@ def soons():
 class TopOfTheRack(unittest.TestCase):
     def test_deepseek_and_cyber_frost_follow_the_two_qwen4_lanes(self):
         units = re.search(r"^const LANE_UNITS = \[([^\]]*)\]", BASE, re.M).group(1).split(", ")
-        self.assertEqual(units[:4], ["QWEN4_35B_UNIT", "QWEN4_35B_FP8_UNIT", "DEEPSEEK_V41_UNIT", "CYBER_FROST_35B_UNIT"])
+        self.assertEqual(units[:5], ["MISTRAL_5_NANO_UNIT", "QWEN4_35B_UNIT", "QWEN4_35B_FP8_UNIT", "DEEPSEEK_V41_UNIT", "CYBER_FROST_35B_UNIT"])
         self.assertEqual(len(units), len(set(units)), "a lane listed twice")
 
-    def test_deepseek_says_new_and_beta_and_qwen4_keeps_new(self):
-        self.assertEqual(js_set(BASE, "NEW_LANES"), {"QWEN4_35B_UNIT", "DEEPSEEK_V41_UNIT"})
+    def test_nano_is_new_and_deepseek_keeps_both_badges(self):
+        self.assertEqual(js_set(BASE, "NEW_LANES"), {"MISTRAL_5_NANO_UNIT", "DEEPSEEK_V41_UNIT"})
         self.assertEqual(js_set(BASE, "BETA_LANES"), {"DEEPSEEK_V41_UNIT"})
         # both views draw a card's pills from one place, New before Beta
         self.assertIn("lanePills(unit)", NOW)
@@ -64,10 +61,11 @@ class TopOfTheRack(unittest.TestCase):
         self.assertIn("icons/deepseek-color.svg", notice)
         self.assertIn("deba5f98a5c1796e20fcac3149bcd7eb8a32f0bdd04d048819400b1f28bd1439", notice)
 
-    def test_nemochonk_nano_is_announced_right_after_qwen4_27b(self):
+    def test_nano_has_its_own_art_and_only_qwen4_27b_is_still_announced(self):
         block = soons()
-        self.assertEqual(re.findall(r"title: '([^']+)'", block), ["Qwen4 27B", "NemoChonk-Nano-95B-A7B-Preview"])
-        self.assertRegex(block, r"maker: 'mistral', art: false, title: 'NemoChonk-Nano-95B-A7B-Preview'")
+        self.assertEqual(re.findall(r"title: '([^']+)'", block), ["Qwen4 27B"])
+        for page in (NOW, LANES):
+            self.assertRegex(page, r"MISTRAL_5_NANO_UNIT[^\n]*nano-art")
         self.assertRegex(block, r"maker: 'qwen', art: true, title: 'Qwen4 27B'")
         # each card follows the one before it, the first the rack's first bay
         self.assertRegex(NOW, r"SOON_BAYS\.forEach\(b => \{ if \(after\.nextSibling !== b\) rack\.insertBefore\(b, after\.nextSibling\); after = b; \}\)")

@@ -797,7 +797,7 @@ class TheWholeScripts(unittest.TestCase):
         self.assertIn("Left out, as they need a 128 GB one: image (Qwen-Image 2.1), video (MiniMax-H3), Qwen3.8 Flash-Next, Kolibri-1, "
                       "Nemotron 3.5 Super VL, Qwen3.8 Flash-Next FP4-Local, Ornith 1.5 122B, Qwen3.8 Flash-Next Unsloth GGUF, "
                       "MiniMax-H3-Image, NVIDIA Nemotron Transcribe, Liquid AI LFM2.5 24B-A2B, Liquid AI LFM3, Inkling 2 Mini, Qwen4 35B-A3B, "
-                      "Qwen4 35B-A3B FP8, Cyber-Frost 35B FP8, DeepSeek V4.1 Flash 1214, pplx-embed v1 0.6B, "
+                      "Qwen4 35B-A3B FP8, Cyber-Frost 35B FP8, DeepSeek V4.1 Flash 1214, Mistral 5 Nano, pplx-embed v1 0.6B, "
                       "Mistral Multimodal Embed 1B, OvisOCR3.", out)
         self.assertIn("Context mode: native (262144 tokens), the one a 64 GB DGX Spark holds.", out)
         self.assertNotIn("needs a ~121 GB", out)

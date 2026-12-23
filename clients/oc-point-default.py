@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Point an opencode.json at the served lane: default model + picker name.
 
-Usage: oc-point-default.py <config.json> <lane: 27b|flash|kolibri|nemotron|nemotron-super|flash-local|ornith-122b|flash-unsloth|lfm25|lfm3|inkling|muse-glimmer|qwen4-35b|qwen4-35b-fp8|cyber-frost-35b|deepseek-v41> <choice> <window>
+Usage: oc-point-default.py <config.json> <lane: 27b|flash|kolibri|nemotron|nemotron-super|flash-local|ornith-122b|flash-unsloth|lfm25|lfm3|inkling|muse-glimmer|qwen4-35b|qwen4-35b-fp8|cyber-frost-35b|deepseek-v41|mistral-5-nano> <choice> <window>
 <window> is the served context window in tokens (1010000 or 262144, empty if
 unknown): it sets the "(local, 1M|262K)" suffix on the served entry's name.
 
@@ -94,7 +94,8 @@ LABEL = {"stock": "Qwen3.8-27B NVFP4 + DFlash2",
          "cyber-frost-35b": "Cyber-Frost 35B FP8 + DFlash2 (TensorFold)",
          # DeepSeek's V4.1-Flash-1214 in Baekpica's VQ-GGUF pack, a lane of its own on ds4-dfm-rs, in beta, named by its
          # pack as the cockpit names it.
-         "deepseek-v41": "DeepSeek V4.1 Flash 1214 VQ-GGUF (beta)"}
+         "deepseek-v41": "DeepSeek V4.1 Flash 1214 VQ-GGUF (beta)",
+         "mistral-5-nano": "Mistral 5 Nano (preview)"}
 
 
 def label_for(choice: str, window: str) -> str | None:
@@ -107,6 +108,8 @@ def label_for(choice: str, window: str) -> str | None:
         ctx = 0
     if ctx >= 1_000_000:
         suffix = " (local, 1M)"
+    elif choice == "mistral-5-nano" and ctx in (131_072, 262_144, 524_288):
+        suffix = f" (local, {ctx // 1024}K)"
     elif ctx:
         suffix = f" (local, {ctx // 1000}K)"
     else:
@@ -143,7 +146,8 @@ def point(path: str, lane: str, choice: str, window: str, name_only: bool) -> No
             "qwen4-35b": "qwen4-35b/qwen4-35b-a3b",
             "qwen4-35b-fp8": "qwen4-35b-fp8/qwen4-35b-a3b-fp8",
             "cyber-frost-35b": "cyber-frost-35b/cyber-frost-35b-fp8",
-            "deepseek-v41": "deepseek-v41/deepseek-v4.1-flash"}.get(lane, "qwen38/qwen3.8-27b")
+            "deepseek-v41": "deepseek-v41/deepseek-v4.1-flash",
+            "mistral-5-nano": "mistral-5-nano/mistral-5-nano"}.get(lane, "qwen38/qwen3.8-27b")
     prov, mid = want.split("/")
     try:
         text = ocm.read(path)
@@ -157,18 +161,21 @@ def point(path: str, lane: str, choice: str, window: str, name_only: bool) -> No
         print(f"NOTE: provider '{prov}' is not in {path} (config predates this target);")
         print("      re-run ./install.sh once to regenerate it, keeping your choices.")
         return
+    if prov == ocm.NANO and not ocm.nano_available(path, cfg):
+        print(f"NOTE: the Nano provider in {path} is excluded or privately configured. Keeping your choice.")
+        return
     new = copy.deepcopy(cfg)
     new_text = text
     kept = []
     for key in () if name_only else ("model", "small_model"):
-        cur = cfg.get(key)
-        if cur == want:
+        if (key == "small_model" and ("model" in kept or new.get("model") != want)
+                and cfg.get(key) is None):
             continue
-        if isinstance(cur, str) and cur.split("/", 1)[0] not in ocm.OURS:
-            kept.append((key, cur))
+        if not ocm.manages_selection(path, cfg, key, writing=True):
+            kept.append(key)
             continue
-        if cur is None and key == "small_model" and new.get("model") != want:
-            continue            # unset under a default kept elsewhere: opencode derives it from that one
+        if cfg.get(key) == want:
+            continue
         new[key] = want
         new_text = ocm.set_member(new_text, [], key, json.dumps(want))
     shown = ""
@@ -179,6 +186,7 @@ def point(path: str, lane: str, choice: str, window: str, name_only: bool) -> No
         if m.get("name") != name:
             new["provider"][prov]["models"][mid]["name"] = name
             new_text = ocm.set_member(new_text, ["provider", prov, "models", mid], "name", json.dumps(name))
+    new_text, buffer_update = ocm.nano_buffer(path, new_text, new)
     moved = cfg.get("model") != new.get("model") or cfg.get("small_model") != new.get("small_model")
     if new_text == text:
         print(f"opencode entry {want} ({path}){shown}: unchanged" if name_only else
@@ -190,9 +198,9 @@ def point(path: str, lane: str, choice: str, window: str, name_only: bool) -> No
             sys.exit(1)
         what = f"opencode default model -> {want}" if moved else f"opencode entry {want}"
         print(f"{what} ({path}){shown} (backup {saved})")
-    for key, cur in kept:
-        print(f"NOTE: {key} in {path} is {cur}, not this box's: left as it is. This box serves")
-        print(f"      {want}; pick it in opencode, or set \"{key}\" to it yourself.")
+    ocm.record_nano_buffer(buffer_update)
+    for key in kept:
+        print(f"NOTE: personal {key} in the OpenCode settings left as it is. This box serves {want}.")
 
 
 if __name__ == "__main__":

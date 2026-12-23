@@ -217,6 +217,29 @@ class Update:
         return self.rc == 97 and wall.WALL in self.out
 
 
+class TextBootGuard(unittest.TestCase):
+    def test_only_a_text_boot_enables_the_text_unit(self):
+        # Exercise the installer's actual sum and condition with every boot choice.
+        flags = re.findall(r"^([A-Z0-9_]+_BOOT)=0$", TEXT, re.M)
+        self.assertIn("MISTRAL_5_NANO_BOOT", flags)
+        self.assertEqual(len(flags), len(set(flags)))
+        total = re.search(r"^SIDE_BOOT=.*$", TEXT, re.M)[0]
+        self.assertCountEqual(re.findall(r"\b([A-Z0-9_]+_BOOT)\b", total.partition("=")[2]), flags)
+        enable = '  sudo systemctl enable "$UNIT_NAME"'
+        self.assertEqual(TEXT.count(enable), 1)
+        guard = TEXT[:TEXT.index(enable)].splitlines()[-1]
+        script = f'set -eu\n{total}\n{guard}\n  echo enable\nelse\n  echo keep\nfi'
+        for active in (None, "ATS_CANNOT", "STARTS_NONE", *flags):
+            with self.subTest(active=active):
+                env = {flag: "0" for flag in flags}
+                env.update(ATS_CANNOT="", STARTS_NONE="")
+                if active:
+                    env[active] = "1"
+                result = subprocess.run(["bash", "-c", script], env=env, capture_output=True,
+                                        text=True, timeout=5, check=True)
+                self.assertEqual(result.stdout.strip(), "keep" if active else "enable")
+
+
 class NoLaneAtBoot(unittest.TestCase):
     """Nothing is enabled, started or fetched, the rest of the box is brought up to date, and the end says how to
     load a lane."""
@@ -247,6 +270,27 @@ class NoLaneAtBoot(unittest.TestCase):
         self.assertIn("  load one  : Load on a lane in the cockpit's Lanes view, or ./switch-model.sh <target> and the "
                       "command it prints: it starts at boot from then on", u.out)
         self.assertIn("  for now   : sudo systemctl start <its unit> starts a lane that is ready, and leaves the boot as it is", u.out)
+
+    def test_nano_without_opencode_keeps_an_active_lane_and_respects_both_opt_outs(self):
+        # Update passes --no-opencode when opencode=None. Exercise the path from an existing unit
+        # through client refresh and the install record, also when the unit is intentionally left out.
+        nano = "qwen38-mistral-5-nano.service"
+        for leave_out in (False, True):
+            with self.subTest(leave_out=leave_out):
+                extra = ("--no-mistral-5-nano", "--no-cockpit") if leave_out else ()
+                u = Update(units=(SGL, FLASH, FP4, nano), active=(nano,), args=extra, opencode=None)
+                self.beside(u)
+                self.assertEqual((u.lanes("enabled"), u.lanes("active")), ([], [nano]))
+                self.assertNotIn("unbound variable", u.out)
+                self.assertIn("Mistral 5 Nano", u.out)
+                self.assertEqual(json.loads((u.cfg / "installed.json").read_text())["path"], "side-boot")
+                self.assertTrue((u.cfg / "opencode.off").is_file())
+                self.assertFalse((u.cfg / "opencode.json").exists())
+                self.assertFalse((u.home / ".config/opencode/opencode.json").exists())
+                self.assertEqual((u.cfg / "cockpit.off").is_file(), leave_out)
+                self.assertEqual(any(c.startswith("dashboard/install-dashboard.sh ") for c in u.calls), not leave_out)
+                self.assertEqual([c for c in u.calls if c.startswith("install-mistral-5-nano.sh ")],
+                                 [] if leave_out else ["install-mistral-5-nano.sh --units-only"])
 
     def test_no_opencode_runs_to_the_record_with_the_qwen4_unit_here(self):
         """Issue #91 (11/12/2026): with --no-opencode on a box that has the Qwen4 lane's unit, this run died on
@@ -553,7 +597,7 @@ class WhatSystemdSaysOfALaneAtRest(unittest.TestCase):
     def stopped(self, *states, result="success", restart="always", at="127608705904"):
         with tempfile.TemporaryDirectory() as t:
             fake = pathlib.Path(t) / "systemctl"
-            fake.write_text(f"""#!/bin/bash
+            fake.write_text(rf"""#!/bin/bash
 case "$*" in
   *ActiveState*) set -- {' '.join(states)}; n=$(cat {t}/n 2>/dev/null || echo 0); echo $((n + 1)) > {t}/n
                  [ "$n" -lt $# ] && shift "$n" || shift $(($# - 1)); echo "$1" ;;

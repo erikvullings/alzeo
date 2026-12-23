@@ -3,6 +3,7 @@
 the room on the disk its lane's cache keeps it on (the cache its unit names, and the repository's own disk when it is on
 another): the sheet promised a time with the download left out, and said nothing of a disk too full (2026-11-30).
 """
+import hashlib
 import importlib.util
 import os
 import shutil
@@ -64,6 +65,63 @@ class ThePlan(unittest.TestCase):
         self.assertAlmostEqual(out["free"], st.f_bavail * st.f_frsize, delta=2 ** 30)
         self.assertEqual(asked, [str(self.hf / "hub" / "models--NVIDIA--x")])           # the repository's own disk
         self.assertEqual(self.plan("kolibri", repo="NVIDIA/not-here")[1], [str(self.hf / "hub")])
+
+    def test_load_plans_for_the_pending_nano_disk_until_the_base_changes(self):
+        unit = self.box / "qwen38-mistral-5-nano.service"
+        unit.write_text(f"Environment=HF_HOME={self.box}/old\n")
+        self.addCleanup(unit.unlink)
+        pending = self.box / "waiting"
+        pending.mkdir()
+        self.addCleanup(shutil.rmtree, pending)
+        (pending / unit.name).write_text(f"Environment=HF_HOME={self.box}/new\n")
+        (pending / (unit.name + ".base")).write_text(hashlib.sha256(unit.read_bytes()).hexdigest() + "\n")
+        name = "mistralai/NemoChonk-Nano-95B-A7B-Preview"
+        with mock.patch.object(self.ck, "PENDING_DIR", pending), mock.patch.object(self.ck, "UNIT_DIR", self.box):
+            for expected in ("new", "old"):
+                _, asked = self.plan("mistral-5-nano", "absent", name)
+                self.assertEqual(asked[0], str(self.box / expected / "hub"))
+                unit.write_text(unit.read_text() + "# a later switch\n")
+
+    def test_nano_load_counts_only_bytes_in_its_own_cache_at_the_selected_revision(self):
+        cache = self.box / "nano"
+        cache.mkdir()
+        unit = self.box / "qwen38-mistral-5-nano.service"
+        unit.write_text(f"# HF_HOME={self.hf}\nEnvironment=HF_HOME={cache}\n")
+        self.addCleanup(unit.unlink)
+        self.addCleanup(shutil.rmtree, cache)
+        name = "mistralai/NemoChonk-Nano-95B-A7B-Preview"
+        repo = cache / "hub" / ("models--" + name.replace("/", "--"))
+        old = repo / "snapshots" / ("1" * 40)
+        old.mkdir(parents=True)
+        (old / "LICENSE.md").write_bytes(b"x" * 3010)
+        # Another unit can use a separate cache containing all the weights.
+        run = self.ck.Ran(str(cache))
+        run.ok = True
+        with mock.patch.object(self.ck, "run", return_value=run):
+            out, asked = self.plan("mistral-5-nano", "complete", name)
+            self.assertEqual(asked[0], str(repo))
+            self.assertEqual(out["state"], "absent")
+            self.assertEqual(out["need_bytes"], sum((3010, 19998636842, 19978548978, 19998712196,
+                                                     3314684526, 5169469, 3908, 33528416)))
+            self.assertTrue(out["shared_disk"])
+            self.assertGreaterEqual(out["docker_free"], 0)
+            current = repo / "snapshots" / ("0" * 40)
+            current.mkdir()
+            (current / "LICENSE.md").write_bytes(b"x" * 3010)
+            (current / "tekken.json").write_bytes(b"partial")
+            partial, _ = self.plan("mistral-5-nano", "complete", name)
+            self.assertEqual(partial["state"], "incomplete")
+            self.assertEqual(partial["need_bytes"], out["need_bytes"] - 3010)
+            # A stale library view must not hide a change on disk.
+            shutil.rmtree(current)
+            again, _ = self.plan("mistral-5-nano", "incomplete", name)
+            self.assertEqual(again["state"], "absent")
+
+    def test_nano_unknown_pin_stays_unknown(self):
+        with mock.patch.object(self.ck, "registry_snapshot", return_value={"targets": []}):
+            plan = self.ck.load_plan("mistral-5-nano")
+        self.assertEqual(plan["state"], "unknown")
+        self.assertNotIn("need_bytes", plan)
 
     def test_a_target_the_scan_does_not_know_is_unknown_and_never_absent(self):
         with mock.patch.object(self.ck, "registry_snapshot", lambda *a, **k: {"targets": []}):

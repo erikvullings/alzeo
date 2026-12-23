@@ -30,6 +30,7 @@ jobs:
         run: |
           pip install 'jinja2==3.1.6'     # tests/test_lean_level.py renders with it
           pip install 'pillow==13.0.0'    # tests/test_ocr_server.py draws a TIFF with it (the OCR image's Pillow)
+          pip install 'numpy==2.5.5'     # Recompute Nano's bootstrap in the target test
           # tests/test_proxy_systemone.py's round trip through TypeSafe's own SDK. A failed
           # install is refused by the run on a runner, where the SDK is not optional.
           pip install 'typesafe-sdk==0.7.0' 2>/dev/null || echo "typesafe-sdk unavailable: the SDK round trip will skip"

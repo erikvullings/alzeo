@@ -59,7 +59,7 @@ def run(tagged, old=False, inventory=False):
     """The reclaim commands uninstall.sh prints for its images, or (inventory) their rows in its inventory."""
     text = (REPO / "uninstall.sh").read_text()
     head = text[text.index("image_refs() {"):text.index("\n}\n", text.index("inventory_images() {")) + 3]
-    base = next(ln for ln in text.splitlines() if ln.startswith("BASE_IMAGES="))
+    base = "\n".join(ln for ln in text.splitlines() if ln.startswith("BASE_IMAGES="))
     local = next(ln for ln in text.splitlines() if ln.startswith("LOCAL_IMAGE_REPOS="))
     tail_start = text.index('echo "To also reclaim disk space')
     # up to the weights, which are read per cache since v1.18.7 (a loop over the caches)
@@ -74,7 +74,7 @@ def run(tagged, old=False, inventory=False):
         script = ("set -euo pipefail\nFOUND_IMAGES=()\n" + local + "\n" + base + "\n" + head
                   + "inventory_images\n" + tail)
         r = subprocess.run(["bash", "-c", script], capture_output=True, text=True, timeout=30,
-                           env={"PATH": f"{t}:/usr/bin:/bin", "FAKE_TAGGED": "1" if tagged else "0",
+                           env={"PATH": f"{t}:/usr/bin:/bin", "REPO_DIR": str(REPO), "FAKE_TAGGED": "1" if tagged else "0",
                                 "FAKE_OLD": "1" if old else "0"})
         assert r.returncode == 0, r.stdout + r.stderr
         return r.stdout

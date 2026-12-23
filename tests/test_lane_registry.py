@@ -1052,7 +1052,8 @@ class InstallShSaysTheSame(unittest.TestCase):
         for b in blocks:
             lane = LANE_OF_VAR.get(b.group(2), b.group(2))
             inst = re.findall(r'"\$REPO_DIR/lanes/(install-[a-z0-9-]+\.sh)"', b.group(3))
-            inst += [f"install-{x}.sh" for x in re.findall(r"^\s*(?:if\s+)?side_install ([a-z0-9-]+) ", b.group(3), re.M)]
+            # "if ! side_install": the Nano block, which tells a failed install from its clients' step after it
+            inst += [f"install-{x}.sh" for x in re.findall(r"^\s*(?:if\s+(?:!\s+)?)?side_install ([a-z0-9-]+) ", b.group(3), re.M)]
             copies.setdefault(len(b.group(1)), []).append((lane, line_at(sh, b.start())))
             if inst != [LANES[lane]["installer"] if lane in LANES else None]:
                 p.append(f"{rel}:{line_at(sh, b.start())} WANT_{b.group(2)} runs {inst}, the registry says "
@@ -1064,9 +1065,9 @@ class InstallShSaysTheSame(unittest.TestCase):
         p.same(f"{where} its <LANE>_BOOT=0", [LANE_OF_VAR.get(v, v) for v in got], BOOT_SIDE)
         m, where = one(rel, sh, r"^SIDE_BOOT=\$\(\((.*)\)\)$")
         p.same(f"{where} SIDE_BOOT", [LANE_OF_VAR.get(v, v) for v in re.findall(r"([A-Z0-9_]+)_BOOT", m.group(1))], BOOT_SIDE)
-        m, where = one(rel, sh, r'^if \[ -z "\$ATS_CANNOT" \] (?:&& \[ "\$[A-Z0-9_]+_BOOT" -eq 0 \] ?)+&& \[ -z "\$STARTS_NONE" \]; then$')
-        p.same(f"{where} the text path's [ \"$<LANE>_BOOT\" -eq 0 ]",
-               [LANE_OF_VAR.get(v, v) for v in re.findall(r'"\$([A-Z0-9_]+)_BOOT"', m.group(0))], BOOT_SIDE)
+        # The final text activation uses the same side-lane count as startup detection.
+        one(rel, sh, r'^if \[ -z "\$ATS_CANNOT" \] && \[ "\$SIDE_BOOT" -eq 0 \] && \[ -z "\$STARTS_NONE" \]; then\n'
+                      r'  sudo systemctl enable "\$UNIT_NAME"$')
         got, where = finds(rel, sh, r'^\s*\[ "\$([A-Z0-9_]+)_BOOT" -eq 1 \] && SERVING_LANE="[^"]*"$')
         p.same(f"{where} its SERVING_LANE of each side lane", [LANE_OF_VAR.get(v, v) for v in got], BOOT_SIDE)
         # the text path's lines of the side lanes, one variable each: new, what its install did, to prove
@@ -1126,8 +1127,9 @@ class InstallShSaysTheSame(unittest.TestCase):
                                          r'\s*default = "([a-z0-9-]+/[^"]+)"')
         p.table(f"{where} opencode's default on a box that boots a side lane", {LANE_OF_VAR.get(v, v): (pr, md) for v, pr, md in defaults},
                 {x: (LANES[x]["provider"], f"{LANES[x]['provider']}/{LANES[x]['served']}") for x in among(SIDE, TEXT)})
-        m, where = one(rel, sh, r"grep -qsE '\"\(([a-z0-9|-]+)\)\"' \"\$OC_USER_CFG\"")
-        p.same(f"{where} its grep of this repo's providers", m.group(1).split("|"), [LANES[x]["provider"] for x in TEXT])
+        # whether the user's config is this box's: oc-merge-limits.py --managed-file, by the shape of the providers of its
+        # OURS (test_opencode_and_pi), since a grep of their names took a private homonym for one (review of the Nano lane, R14)
+        one(rel, sh, r'python3 "\$REPO_DIR/clients/oc-merge-limits\.py" "\$OC_USER_CFG" --managed-file')
         p.check(self)
 
 
@@ -1311,6 +1313,9 @@ class TheOtherScriptsSayTheSame(unittest.TestCase):
         for rel in ("pi-gen.py", "oc-merge-limits.py"):
             got, where = py_at(rel, "OURS")
             p.same(f"{where} OURS", got, providers)
+        # the model each of them serves, the pair a selection of this box's names (oc-merge-limits.py, manages_selection)
+        got, where = py_at("oc-merge-limits.py", "OURS_MODEL")
+        p.table(f"{where} OURS_MODEL (provider: served)", got, {LANES[x]["provider"]: LANES[x]["served"] for x in TEXT})
         # each provider block of a text lane with an installer of its own (vLLM, llama.cpp, or SGLang for the Liquid AI
         # LFM2.5 24B-A2B lane), as its oc-<lane>.py prints it for install.sh and the switch
         got, scripts = {}, floor([s for s in sorted(glob("oc-*.py")) if "\ndef provider(" in s.read_text()], "oc-<lane>.py")
@@ -1475,9 +1480,14 @@ class TheCockpitSaysTheSame(unittest.TestCase):
                                                              f"the registry says 'the {LANES[lane]['title']} lane'")
         # its opencode panel: this repo's providers, and the provider of each name an engine serves under
         fn = py_function(rel, "collect_opencode")
-        provs = py_find(fn, ast.Compare, f"{rel}: collect_opencode()'s `prov not in (...)`",
+        py_find(fn, ast.Call, f"{rel}: collect_opencode() reads the managed provider limits",
+                lambda n: isinstance(n.func, ast.Name) and n.func.id == "_oc_limits")
+        # _oc_limits reads the same provider table as the lifecycle panel.
+        # Check that table against the registry below, and exercise the filter
+        # on every provider in dashboard/tests/test_cockpit_opencode_config.py.
+        provs = py_find(py_function(rel, "_oc_limits"), ast.Compare, f"{rel}: _oc_limits() provider filter",
                         lambda n: isinstance(n.ops[0], ast.NotIn) and isinstance(n.left, ast.Name) and n.left.id == "prov")
-        p.same(f"{rel}:{provs.lineno} collect_opencode()'s providers", py_value(provs.comparators[0], rel), [LANES[x]["provider"] for x in TEXT])
+        self.assertEqual(ast.unparse(provs.comparators[0]), "lc.LANE_PROVIDER.values()")
         served = py_find(fn, ast.Call, f"{rel}: collect_opencode()'s {{served: provider}}.get(served)",
                          lambda n: isinstance(n.func, ast.Attribute) and n.func.attr == "get" and isinstance(n.func.value, ast.Dict))
         p.table(f"{rel}:{served.lineno} collect_opencode() (served: provider)", py_value(served.func.value, rel),

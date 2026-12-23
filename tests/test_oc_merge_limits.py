@@ -173,7 +173,9 @@ def main() -> None:
     rc, out = compact2(p, 60000)
     assert rc == 0 and doc_of(p)["compaction"]["keep"]["tokens"] == 60000, out
 
-    # a v1 block migrates: the legacy keys come out, the block's other keys stay
+    # a v1 block migrates: the retention this box wrote for 1.x comes out, the block's other keys stay, the user's
+    # `reserved` and `tail_turns` among them (Alzeo writes neither; OpenCode 2 reads the first as the buffer, and 1.x
+    # finds both again after a rollback: review of the Nano lane, R35)
     body = ('{\n  // mine\n  "compaction": {"auto": true, "preserve_recent_tokens": 9, "prune": true,'
             ' "reserved": 5, "tail_turns": 2},\n'
             '  "provider": {"qwen38": {"models": {"qwen3.8-27b": {"limit": '
@@ -182,7 +184,7 @@ def main() -> None:
     rc, out = compact2(p, 50000)
     assert rc == 0, out
     d = doc_of(p)["compaction"]
-    assert d == {"auto": True, "keep": {"tokens": 50000}, "background": True}, d
+    assert d == {"auto": True, "keep": {"tokens": 50000}, "background": True, "reserved": 5, "tail_turns": 2}, d
     assert "// mine" in open(p).read(), "the JSONC comment was dropped"
     assert m._verify_compaction_v2(p, 50000) == ""
     assert "expected 7" in m._verify_compaction_v2(p, 7)
@@ -194,8 +196,9 @@ def main() -> None:
                                               "prune": False}}) + "\n")
     assert "prune" in m._verify_compaction_v2(p, 50000)
 
-    # without OC_MAJOR the same file gets the v1 keys, not the v2 block
-    p = write(tmp, json.dumps({"compaction": {"keep": {"tokens": 50000}}}) + "\n")
+    # without OC_MAJOR the same file gets the v1 keys, not the v2 block (a file of this box's: one with none of its
+    # providers and no default is the user's, and keeps its compaction, review of the Nano lane R14)
+    p = write(tmp, json.dumps({"compaction": {"keep": {"tokens": 50000}}, "provider": {"qwen38": {}}}) + "\n")
     rc, out = compact(p, 50000)
     c = doc_of(p)["compaction"]
     assert rc == 0 and c["preserve_recent_tokens"] == 50000 and c["prune"] is False, out
@@ -213,7 +216,7 @@ def main() -> None:
 
     sub = tempfile.mkdtemp(dir=tmp)
     body = ('{\n  // mine\n  "compaction": {"preserve_recent_tokens": 135000, "prune": false,'
-            ' "auto": true, "background": true, "keep": {"tokens": 135000}},\n  "x": 1\n}\n')
+            ' "auto": true, "background": true, "keep": {"tokens": 135000}},\n  "provider": {"qwen38": {}}, "x": 1\n}\n')
     p = write(sub, body)
     rc, out = rm_v2(p)
     assert rc == 0 and "keep" in out and "background" in out, out
@@ -227,19 +230,19 @@ def main() -> None:
     assert open(p, "rb").read() == b1, "the second pass rewrote the file"
 
     sub = tempfile.mkdtemp(dir=tmp)                     # a v2-only block: only the two keys go
-    p = write(sub, '{\n  "compaction": {"background": true, "keep": {"tokens": 135000}},\n  "x": 1\n}\n')
+    p = write(sub, '{\n  "compaction": {"background": true, "keep": {"tokens": 135000}},\n  "provider": {"qwen38": {}}, "x": 1\n}\n')
     rc, out = rm_v2(p)
-    assert rc == 0 and doc_of(p) == {"compaction": {}, "x": 1}, doc_of(p)
+    assert rc == 0 and doc_of(p) == {"compaction": {}, "provider": {"qwen38": {}}, "x": 1}, doc_of(p)
 
     sub = tempfile.mkdtemp(dir=tmp)                     # pretty-printed block
     p = write(sub, json.dumps({"compaction": {"keep": {"tokens": 135000}, "background": True,
-                                               "prune": False}, "x": 1}, indent=2) + "\n")
+                                               "prune": False}, "provider": {"qwen38": {}}, "x": 1}, indent=2) + "\n")
     rc, out = rm_v2(p)
-    assert rc == 0 and doc_of(p) == {"compaction": {"prune": False}, "x": 1}, doc_of(p)
+    assert rc == 0 and doc_of(p) == {"compaction": {"prune": False}, "provider": {"qwen38": {}}, "x": 1}, doc_of(p)
 
-    for body in ('{\n  "compaction": {"preserve_recent_tokens": 135000, "prune": false},\n  "x": 1\n}\n',
-                 '{\n  "compaction": "auto",\n  "x": 1\n}\n',
-                 '{\n  "x": 1\n}\n'):
+    for body in ('{\n  "compaction": {"preserve_recent_tokens": 135000, "prune": false},\n  "provider": {"qwen38": {}}, "x": 1\n}\n',
+                 '{\n  "compaction": "auto",\n  "provider": {"qwen38": {}}, "x": 1\n}\n',
+                 '{\n  "provider": {"qwen38": {}}, "x": 1\n}\n'):
         sub = tempfile.mkdtemp(dir=tmp)
         p = write(sub, body)
         rc, out = rm_v2(p)
@@ -260,14 +263,14 @@ def main() -> None:
         return r.returncode, (r.stdout + r.stderr).strip()
 
     drift_bodies = [
-        '{\n  "compaction": {"preserve_recent_tokens": 135000, "prune": false},\n  "x": 1\n}\n',
-        '{\n  "compaction": {"background": true, "keep": {"tokens": 135000}},\n  "x": 1\n}\n',
+        '{\n  "compaction": {"preserve_recent_tokens": 135000, "prune": false},\n  "provider": {"qwen38": {}}, "x": 1\n}\n',
+        '{\n  "compaction": {"background": true, "keep": {"tokens": 135000}},\n  "provider": {"qwen38": {}}, "x": 1\n}\n',
         '{\n  "compaction": {"preserve_recent_tokens": 135000, "prune": false, "background": true,'
-        ' "keep": {"tokens": 135000}\n  },\n  "x": 1\n}\n',
+        ' "keep": {"tokens": 135000}\n  },\n  "provider": {"qwen38": {}}, "x": 1\n}\n',
         '{\n  "compaction": {\n    "keep": {\n      "tokens": 135000\n    },\n    "background": true,'
-        '\n    "auto": true\n  },\n  "x": 1\n}\n',
-        '{\n  "compaction": {},\n  "x": 1\n}\n',
-        '{\n  "x": 1\n}\n',
+        '\n    "auto": true\n  },\n  "provider": {"qwen38": {}}, "x": 1\n}\n',
+        '{\n  "compaction": {},\n  "provider": {"qwen38": {}}, "x": 1\n}\n',
+        '{\n  "provider": {"qwen38": {}}, "x": 1\n}\n',
     ]
     for body in drift_bodies:
         for major in ("1", "2"):
@@ -332,11 +335,18 @@ def main() -> None:
         rc, out = add(p, gen)
         assert rc == 3 and open(p).read() == body, f"{body!r}: rc={rc} {out}"
 
-    # The check that picks the insertion point refuses anything else that moved.
-    base, blk = {"provider": {"qwen38": {}}, "x": 1}, {"flashnext": {"a": 1}}
-    assert m._added_ok('{"provider": {"flashnext": {"a": 1}, "qwen38": {}}, "x": 1}', base, blk) == ""
-    assert "changed" in m._added_ok('{"provider": {"flashnext": {"a": 1}, "qwen38": {}}, "x": 2}', base, blk)
-    assert "differently" in m._added_ok('{"provider": {"flashnext": {"a": 2}, "qwen38": {}}, "x": 1}', base, blk)
+    # The check of the edited text refuses anything else that moved, before any write.
+    body = '{"provider": {"qwen38": {}}, "x": 1}\n'
+    p = write(tmp, body)
+    real = m.set_member
+    for bad in (lambda t, *a: real(t, *a).replace('"x": 1', '"x": 2'),
+                lambda t, *a: real(t, *a).replace('"Qwen3.8-Flash-Next (DGX Spark)"', '"other"')):
+        m.set_member = bad
+        try:
+            rc = m.add_providers(p, gen)
+        finally:
+            m.set_member = real
+        assert rc == 1 and open(p).read() == body, f"a wrong edit was written: rc={rc}"
 
     # 8. --remove-providers: uninstall.sh --yes deletes the API key file, and opencode
     #    then refuses to start at all while a {file:} reference points at it ("bad file

@@ -96,6 +96,8 @@ function renderPool(){
 
 // ── the rack: a bay per lane ──────────────────────────────────────────────────
 const BAYS = new Map();
+const bayView = unit => unit === MISTRAL_5_NANO_UNIT && (F.ocEnabled === false || !agentReady())
+  ? 'lanes' : LANE_META[unit].view;
 function bay(unit){
   let b = BAYS.get(unit); if (b) return b;
   // a button a screen reader calls a button: its listitem role said "list item" for each of the 21 (accessibility audit, 2026-12-07)
@@ -115,7 +117,7 @@ function bay(unit){
   root.addEventListener('click', () => {
     const e = engines()[unit];
     if (!installed(unit)) return toast(`${LANE_NAME[unit]} is not installed on this box. ${installHint(unit)}`, 'warn', 8000);
-    if (seated(unit)) return showView(e.state === 'ready' || e.state === 'degraded' ? LANE_META[unit].view : 'lanes');
+    if (seated(unit)) return showView(e.state === 'ready' || e.state === 'degraded' ? bayView(unit) : 'lanes');
     askJourney(laneTarget(unit) || LANE_TARGETS[unit][0]);
   });
   BAYS.set(unit, b); $('rack').append(root);
@@ -128,13 +130,17 @@ function renderRack(){
     const st = e ? e.state : 'absent';
     b.root.className = 'bay' + (here && (st === 'ready' || st === 'degraded') ? ' seated' : '') + (TRANSITIONAL.has(st) || st === 'stopping' ? ' booting' : '')
       + (st === 'failed' || st === 'wedged' || st === 'orphan' ? ' broken' : '') + (!has ? ' absent' : '') + (ART_LANES.has(unit) ? ' fresh' : '')
+      + (unit === MISTRAL_5_NANO_UNIT ? ' nano-art' : '')
       // room at the name's end for the pills in the top right corner: one, or New and Beta
       + (NEW_LANES.has(unit) && BETA_LANES.has(unit) ? ' pills-2' : NEW_LANES.has(unit) || BETA_LANES.has(unit) ? ' pills-1' : '');
     cap(b.state, !has ? 'not installed' : stateLabel(e), !has ? '' : startKind(e) || stateKind(st), !has ? false : stateLive(st));
     const t = laneTarget(unit);
     // its version's official name once the lane says which it loads, the lane's own title before:
     // the title and a short version after it read "Nemotron 3.5 Bolt Bolt", and named the 27B's default by its id
-    const full = (t && TARGET_NAME[t]) || LANE_META[unit].title, [fam, rest] = nameParts(full, unit);
+    // Nano's checkpoint name does not contain its product name. Keep the checkpoint name visible on hover.
+    const full = unit === MISTRAL_5_NANO_UNIT ? LANE_META[unit].title : (t && TARGET_NAME[t]) || LANE_META[unit].title;
+    const [fam, rest] = nameParts(full, unit);
+    if (unit === MISTRAL_5_NANO_UNIT) b.h.title = TARGET_NAME[t] || full;
     if (b.h.textContent !== full){ clear(b.h); b.h.append(fam); if (rest) b.h.append(' ', el('span', 'ver', rest)); }
     setText(b.kind, laneKind(unit));
     // the boot bar, when it boots
@@ -149,9 +155,19 @@ function renderRack(){
     } else b.boot.hidden = true;
     // facts: the engine it runs, then what this lane costs, measured on this box
     clear(b.line);
-    const fact = (k, v) => { const sp = el('span'); sp.append(k + ' '); sp.append(el('b', null, v)); b.line.append(sp); };
-    if (engineLabel(unit)) fact('engine', engineLabel(unit));
-    if (e) fact('boot', fmtMin(bootSeconds(unit)));
+    const figures = el('div', 'figures'), label = engineLabel(unit), badge = engineBadge(unit);
+    if (label){
+      const engine = el('span', 'build');
+      engine.title = label;
+      if (badge) engine.append(badge);
+      else engine.append(el('i', null, 'engine '), el('b', null, label));
+      b.line.append(engine);
+    }
+    b.line.append(figures);
+    const fact = (k, v) => { const sp = el('span', k === 'up' ? 'uptime' : null); sp.append(k + ' '); sp.append(el('b', null, v)); figures.append(sp); };
+    const offerNano = !has && unit === MISTRAL_5_NANO_UNIT && laneFits(unit);
+    if (offerNano) figures.append(el('span', null, '95B · 7B active · MXFP4'));
+    else if (e) fact('boot', fmtMin(bootSeconds(unit)));
     const pool = e ? lanePool(unit, e) : null;
     if (pool) fact('KV pool', fmtK(pool));
     if (here && e && e.elapsed && (st === 'ready' || st === 'degraded')) fact('up', fmtDur(e.elapsed));
@@ -161,28 +177,25 @@ function renderRack(){
     const en = (F.units[unit] || {}).enabled;
     // installed on demand: a lane whose runtime is not built yet says its first Load builds it
     const unbuilt = has && SIDE_LANE[unit] && (F.lanesReady || {})[SIDE_LANE[unit]] === false;
-    setText(b.note, !has ? (laneFits(unit) ? LANE_INSTALL[unit] : NEEDS_128) : unbuilt ? 'built at its first Load' : en === 'enabled' ? 'starts at boot' : en === '?' ? '' : 'manual start');
+    setText(b.note, offerNano ? '' : !has ? (laneFits(unit) ? LANE_INSTALL[unit] : NEEDS_128) : unbuilt ? 'built at its first Load' : en === 'enabled' ? 'starts at boot' : en === '?' ? '' : 'manual start');
     // the view's name as the button says it: "Open the agent", "Open transcription"
     const viewOpen = v => ({agent: 'the agent', transcribe: 'transcription'})[v] || v;
-    setText(b.act, !has ? 'Not installed' : here ? (st === 'ready' || st === 'degraded' ? (LANE_META[unit].view === 'lanes' ? 'Details' : `Open ${viewOpen(LANE_META[unit].view)}`) : 'Details') : 'Load this lane');
-    b.root.setAttribute('aria-label', `${LANE_META[unit].title}${NEW_LANES.has(unit) ? ', new' : ''}${BETA_LANES.has(unit) ? ', beta' : ''}: ${!has ? 'not installed' : stateLabel(e)}. ${b.act.textContent}.`);
+    const launch = unit === MISTRAL_5_NANO_UNIT ? 'Load' : 'Load this lane';
+    const open = unit === MISTRAL_5_NANO_UNIT ? 'Agent' : viewOpen(LANE_META[unit].view);
+    setText(b.act, offerNano ? 'Install help' : !has ? 'Not installed' : here ? (st === 'ready' || st === 'degraded' ? (bayView(unit) === 'lanes' ? 'Details' : `Open ${open}`) : 'Details') : launch);
+    b.root.setAttribute('aria-label', `${LANE_META[unit].title}${NEW_LANES.has(unit) ? ', new' : ''}${BETA_LANES.has(unit) ? ', beta' : ''}: ${!has ? 'not installed' : stateLabel(e)}. ${b.act.textContent}.${badge ? ' ' + badge.title + '.' : ''}`);
   });
   soonBays();
 }
 // Lanes to come (2026-10-25): cards right after the rack's first bay that say no more than that and load nothing; the
 // release that serves one replaces its card with its lane. Qwen named a Qwen4 27B at Apsara (22/09) with no date and has
 // not published its weights: its card opened the rack (2026-11-06), and follows the Qwen4 35B-A3B lane since that lane
-// came (2026-12-04). Mistral AI published NemoChonk-Nano-95B-A7B-Preview (2026-12-17), which this project brings to the
-// GB10: its card follows Qwen4 27B's, with Mistral's mark and none of Qwen's art (`art`, the art behind .bay.soon).
+// came (2026-12-04). Mistral 5 Nano now has its own lane.
 const SOONS = [
   {maker: 'qwen', art: true, title: 'Qwen4 27B', kind: 'Text, not released yet',
    desc: "Qwen's next 27B. It arrives here as a lane, measured on this box, the day Qwen publishes its weights.",
    note: 'announced by Qwen, no date yet', said: 'coming soon, not released yet',
    toast: 'Qwen4 27B is not released yet. It comes in an update.'},
-  {maker: 'mistral', art: false, title: 'NemoChonk-Nano-95B-A7B-Preview', kind: 'Text and images, not in Alzeo yet',
-   desc: "Mistral AI's preview, pretrained with NVIDIA: a mixture of experts, 95B with 7B active. It arrives here as a lane, measured on this box, once it runs on the GB10.",
-   note: 'published by Mistral AI, no date here yet', said: 'coming soon, not in Alzeo yet',
-   toast: 'NemoChonk-Nano-95B-A7B-Preview is not in Alzeo yet. It comes in an update.'},
 ];
 const SOON_BAYS = [];
 function soonBay(s){
@@ -235,7 +248,7 @@ function renderServing(){
   const mark = $('serving-mark'), src = `/static/img/logos/${LANE_META[unit].maker}.svg`;
   if (mark.firstChild.getAttribute('src') !== src) mark.firstChild.setAttribute('src', src);
   mark.hidden = false;
-  const [fam, rest] = nameParts(laneLabel(unit), unit), nm = $('serving-name');
+  const [fam, rest] = nameParts(unit === MISTRAL_5_NANO_UNIT ? LANE_META[unit].title : laneLabel(unit), unit), nm = $('serving-name');
   if (nm.textContent !== `${fam}${rest ? ' ' + rest : ''}, ${stateLabel(e)}`){
     // three parts: a name too long for its place is cut, its state never is
     clear(nm); nm.append(el('span', 'fam', fam)); if (rest) nm.append(el('span', 'ver', ' ' + rest)); nm.append(el('span', 'sep', ', '), el('span', 'st', stateLabel(e)));
@@ -400,7 +413,7 @@ function renderActivity(){
   // a text lane
   const n = runningReqs(l), w = waitingReqs(l);
   setText('act-title', 'Requests'); setText('act-v', String(n)); setText('act-k', (n ? 'running' : 'nothing running') + (n || w ? `, ${w} waiting` : ''));
-  push('act', n, 180); drawSpark($('act-spark'), 'act', cssVar('--brand'), Math.max(4, F.maxRun || 4), {what: 'Requests running', empty: 'quiet so far'});
+  push('act', n, 180); drawSpark($('act-spark'), 'act', cssVar('--brand'), requestScale('act'), {what: 'Requests running', empty: 'quiet so far'});
   const held = physTokens(l);
   // a long prompt the cache could not serve, with how far it has got, so a wait is not taken for a hang (issue #61;
   // said by the Now view's lede before, gone with it on 2026-11-08)
@@ -445,6 +458,15 @@ function foldEvents(evs){
   });
   return out.map(e => e.fold && e.count === 1 ? {ts: e.ts, kind: 'kernel', msg: `GPU driver refused ${e.n} allocation${e.n > 1 ? 's' : ''} at the edge of memory`} : e.fold && e.count > 1 ? {ts: e.ts, kind: 'kernel', msg: `GPU driver refused ${e.n} allocations at the edge of memory, ${clockTime(e.first)} to ${clockTime(e.ts)}`, key: 'fold' + e.first} : e);
 }
+const phoneTimeline = window.matchMedia?.('(max-width:720px)');
+function timelineFocus(phone = phoneTimeline?.matches){
+  const box = $('now-timeline');
+  if (phone && box.children.length > 3){
+    if (box.getAttribute('tabindex') !== '0') box.setAttribute('tabindex', '0');
+  } else if (box.hasAttribute('tabindex')) box.removeAttribute('tabindex');
+}
+phoneTimeline?.addEventListener?.('change', () => timelineFocus());
+
 function renderEvents(box, n){
   if (!box) return;
   const evs = foldEvents(((F.life || {}).events || []).slice().reverse()).slice(0, n);
@@ -611,6 +633,7 @@ function imgPortAsk(unit){
 afterApply(() => {
   renderServing(); renderPool(); renderRack(); renderActivity(); renderVitals(); renderPair();
   renderEvents($('now-timeline'), 8);
+  timelineFocus();
   const bad = Object.values(engines()).find(e => ['wedged', 'failed', 'degraded', 'orphan'].includes(e.state));
   const trans = Object.values(engines()).find(e => TRANSITIONAL.has(e.state) || e.state === 'stopping');
   badge('now', bad ? '!' : '', bad ? 'err' : '');

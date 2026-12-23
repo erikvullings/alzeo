@@ -1,5 +1,71 @@
 # Changelog
 
+## v1.70.0 (2026-12-22): Mistral 5 Nano with Alzeo GB10 Engine on a single 128 GB Spark
+
+Mistral 5 Nano takes text and images, calls tools and serves up to 32 requests at a time.
+Open **Now** or **Lanes**, choose **Mistral 5 Nano**, then pick a window per request and a
+memory budget for all requests together. Changing the budget lets you leave room for other
+applications while keeping a long window per conversation. Reloading clears the prefix cache.
+[Load Nano](https://github.com/hasso5703/alzeo/blob/v1.70.0/docs/mistral-5-nano-lane.md) · [Check the measurements](https://github.com/hasso5703/alzeo/blob/v1.70.0/docs/mistral-5-nano-evidence.md)
+
+- A normal update on a 128 GB box adds the lane. The first Load builds the runtime and checks
+  eight checkpoint files. Allow 99 GB for a fresh build and download. The cockpit accounts
+  for files already in Nano's cache and shows the space needed on Docker's disk. It asks
+  before stopping another GPU lane, including OvisOCR3. Start at boot is a separate choice.
+- Managed OpenCode and claude-local clients follow the selected window. OpenCode 2.5.1
+  can keep more of a long conversation before summarizing it. The optional warmup uses
+  an empty working directory. Reading a project's instructions requires an explicit command.
+- With `--no-opencode`, Nano skips OpenCode warmup and Settings leaves personal profiles
+  unread. Removing an individual lane leaves those profiles alone. Updating just the client
+  settings works without a Docker session. With OpenCode off, by the flag or as an earlier
+  run remembered it, an update now stops the managed Agent (OpenCode Web) and keeps it off
+  at boot.
+- Your own OpenCode settings stay yours across `opencode.json`, `opencode.jsonc` and the
+  generated file, which OpenCode reads together. A compaction reserve or `auto: false` of
+  yours, a model of your own, even under a provider ID this box uses, and a preferences
+  file that picks the model are left as they are, through selections, the way back to
+  OpenCode 1 and lane removals. A v1 `reserved` survives the move to OpenCode 2. After a
+  change of the proxy's port, the providers this box wrote follow it. The cockpit's
+  capacity check now reads the compaction settings OpenCode actually merges.
+- Alzeo GB10 Engine builds on Mistral's vLLM fork. Our Nano kernels and speculative decoding
+  changes ship as a pinned binary package. The model comes separately from Mistral AI,
+  with the original MXFP4 weights. The cockpit identifies the package separately from the
+  vLLM version reported by the API.
+- On one ASUS Ascent GX10 with a 2,000 MHz GPU ceiling, stock and Alzeo reached
+  29.49 and 60.68 tok/s at temperature 1 (median of three six-task averages,
+  one stream). A second start gave 29.35 and 58.95. Across 36 requests with up to 32
+  running, the best median totals were 223.93 and 325.58 tok/s.
+  The [offline checker](https://github.com/hasso5703/alzeo/blob/v1.70.0/bench/check-nano-speed.py)
+  recalculates the rankings, including a column for the selected package.
+- With [exactly 32 requests](https://github.com/hasso5703/alzeo/blob/v1.70.0/docs/mistral-5-nano-evidence.md#exactly-32-requests-at-a-time)
+  and no refills, the two selected engines delivered 254.31 and 325.49 tok/s in total.
+  Median decode per stream was 9.650 and 12.915 tok/s.
+  The first content arrived after a median 8.27 seconds on stock and 5.12 on Alzeo.
+- In [one run per engine at temperature 0](https://github.com/hasso5703/alzeo/blob/v1.70.0/docs/mistral-5-nano-evidence.md#long-context-and-prefix-sharing),
+  both retrieved all five requested codes from 1,047,552 tokens of input.
+- The [first numerical study](https://github.com/hasso5703/alzeo/blob/v1.70.0/docs/mistral-5-nano-evidence.md#initial-study-21-december-2026)
+  missed both KL bounds. A follow-up passed all ten checks on fresh excerpts and all ten
+  with the first study included. The measurements do not establish identical outputs.
+- The [first IFEval run and follow-up](https://github.com/hasso5703/alzeo/blob/v1.70.0/docs/mistral-5-nano-evidence.md#follow-up-on-instruction-following)
+  used the same 541 prompts. The first run missed the three-point margin. The follow-up
+  met its release criteria. Across the two 4,096-token runs, stock scored 90.67% and
+  Alzeo 89.37%. At 16,384 tokens, stock led 506 to 494. That run alone cannot rule out
+  a loss of more than three points.
+
+Before this release, a box installed it from its branch and loaded five lanes from the cockpit, one at
+a time: Qwen3.8 27B, Qwen4 35B-A3B in NVFP4 and FP8, DeepSeek V4.1 Flash and Mistral 5 Nano. On each,
+Claude Code, OpenCode, pi, Hermes, the OpenAI and Anthropic SDKs, LiteLLM and fetch from Node and Bun
+passed. On Nano, OpenCode's terminal and web interfaces, OpenCode and Claude Code agent sessions and
+the cockpit card at five widths passed too. Qwen4 35B-A3B NVFP4 and DeepSeek V4.1 Flash passed on
+their second run. In the first Qwen4 run, Hermes stopped a repetition loop of the model
+([#98](https://github.com/hasso5703/alzeo/issues/98)). In the first DeepSeek run, the test's own
+memory floor, set above what this lane uses by design, stopped it before its clients ran. After each
+lane, the boot setup and the client settings matched what they were before.
+
+Updates can restart the cockpit, the proxy and the Agent (OpenCode Web) to pick up changed
+code. Finish active requests before updating. A running model can keep its previous settings until its next Load.
+Thanks to [Kirill Morozov](https://github.com/hasso5703/alzeo/pull/101) for the initial lane integration.
+
 ## v1.69.0 (2026-12-17): BETA, the DeepSeek V4.1 Flash 1214 lane: DeepSeek's mixture of experts on one DGX Spark, images and 524,288 tokens
 
 A lane of its own, in beta, never a box's default: DeepSeek's DeepSeek-V4.1-Flash-1214 (MIT) in Baekpica's hVQ pack for

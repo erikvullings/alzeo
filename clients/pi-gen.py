@@ -54,7 +54,7 @@ import shlex
 import sys
 
 OURS = ("qwen38", "flashnext", "kolibri", "nemotron", "nemotron-super", "flash-local", "ornith-122b", "flash-unsloth",
-        "lfm25", "lfm3", "inkling", "muse-glimmer", "qwen4-35b", "qwen4-35b-fp8", "cyber-frost-35b", "deepseek-v41")
+        "lfm25", "lfm3", "inkling", "muse-glimmer", "qwen4-35b", "qwen4-35b-fp8", "cyber-frost-35b", "deepseek-v41", "mistral-5-nano")
 RESIZE = {"maxWidth": 1568, "maxHeight": 1568, "maxBytes": 524288, "jpegQuality": 75}
 
 
@@ -194,7 +194,10 @@ EFFORT_FIELD = {"kolibri": ({"off": "none", "minimal": "low", "xhigh": "high"}, 
                 # prompt, high and xhigh its high mode, 75, max 100, none and off no reasoning), and V4.1 reasons
                 # only when asked (the engine's defaults, its ds4-server-rs.rs): pi sends its levels as they are, its
                 # off as none, the model's own name for it, and starts at high
-                "deepseek-v41": ({"off": "none"}, "high")}
+                "deepseek-v41": ({"off": "none"}, "high"),
+                # Pi 1.2.0 only offers max if named explicitly. HELD_LEVELS hides
+                # aliases so the picker and requests use Nano's three native levels.
+                "mistral-5-nano": ({"max": "max"}, "high")}
 # The lanes whose template reasons on every request and reads no level and no switch: the one level a client may show
 # is the one the model holds, and no field is sent, since the template reads none. The Liquid AI LFM2.5 24B-A2B lane's
 # chat_template.jinja (at the pinned revision, read 2026-11-16) ends every generation prompt with "<think>", and the
@@ -209,7 +212,8 @@ FIXED_LEVEL = {"lfm25": "high"}
 # null, which pi hides. LFM3's template (at the pinned revision, read 2026-11-16) reasons or does not, by its
 # enable_thinking: off and high, where pi offered minimal, low and medium too, three levels of one reasoning.
 HELD_LEVELS = {**{prov: (level,) for prov, level in FIXED_LEVEL.items()}, "lfm3": ("off", "high"),
-               "muse-glimmer": ("low", "medium", "high", "xhigh")}
+               "muse-glimmer": ("low", "medium", "high", "xhigh"),
+               "mistral-5-nano": ("low", "high", "max")}
 PI_LEVELS = ("off", "minimal", "low", "medium", "high", "xhigh", "max")
 
 

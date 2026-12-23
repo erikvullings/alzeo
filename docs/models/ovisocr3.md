@@ -1,11 +1,12 @@
-# OvisOCR3 on a DGX Spark (documents read on the GPU, beside the lane that serves)
+# OvisOCR3 on a DGX Spark (documents read on the GPU)
 
 ATH-MaaS's `OvisOCR3` (0.8B parameters, built on Qwen3.5, Apache-2.0) reads a page as Markdown: its text in reading order,
 its tables, its formulas in LaTeX, each block placed on the page, and the values of fields named in advance. It is served by
 SGLang 1.0.0 on the GPU, behind this repo's front (`ocr-server.py`) on a port of its own (30032) and on 127.0.0.1 alone,
 answering Mistral's `/v1/ocr`; the proxy on :30001 relays it with the box's key, and the cockpit's OCR view reads documents
-dropped in it. It is a lane beside the others: its Load stops nothing, and its share of the memory is fixed by its unit
-([ocr-lane.md](../ocr-lane.md)).
+dropped in it. Its GPU memory share is fixed. It can stay up beside compatible models.
+[Mistral 5 Nano](../mistral-5-nano-lane.md#load-it) and OCR always take turns.
+The [OCR guide](../ocr-lane.md) lists the other exceptions.
 
 ## One command
 
@@ -14,7 +15,8 @@ dropped in it. It is a lane beside the others: its Load stops nothing, and its s
 ```
 
 It is installed by default and prepared at its first Load: the cockpit's Load pulls SGLang's image (16.8 GB to download, 38.5 GB on the disk, nothing on a box that has the 27B lane's image, the same digest), fetches the
-model (1.7 GB) and the PDF reader (4 MB), then enables the lane at boot and starts it, while whatever serves goes on serving.
+model (1.7 GB) and the PDF reader (4 MB), then starts OCR. If the cockpit asks to stop the active lane, finish its requests first.
+A temporary OCR load keeps the current boot choice.
 `--no-ocr` leaves it out of the run that passes it. A 64 GB DGX Spark refuses it, as every lane never run on one.
 
 ## What the box measured

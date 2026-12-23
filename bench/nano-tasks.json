@@ -1,0 +1,75 @@
+{
+  "code": {
+    "messages": [
+      {
+        "role": "user",
+        "content": "Rewrite the following Python program exactly as it is, only adding a type hint to every function parameter and return value. Output the whole program and nothing else.\n\n```python\nimport json\nimport sys\nfrom collections import OrderedDict\n\n\nclass Cache:\n    def __init__(self, capacite):\n        self.capacite = capacite\n        self.donnees = OrderedDict()\n        self.succes = 0\n        self.echecs = 0\n\n    def lire(self, cle):\n        if cle in self.donnees:\n            self.donnees.move_to_end(cle)\n            self.succes += 1\n            return self.donnees[cle]\n        self.echecs += 1\n        return None\n\n    def ecrire(self, cle, valeur):\n        self.donnees[cle] = valeur\n        self.donnees.move_to_end(cle)\n        while len(self.donnees) > self.capacite:\n            self.donnees.popitem(last=False)\n\n    def taux(self):\n        total = self.succes + self.echecs\n        return self.succes / total if total else 0.0\n\n\ndef charger(chemin):\n    with open(chemin) as f:\n        return [json.loads(ligne) for ligne in f if ligne.strip()]\n\n\ndef rejouer(evenements, capacite):\n    cache = Cache(capacite)\n    for e in evenements:\n        if e[\"op\"] == \"lire\":\n            if cache.lire(e[\"cle\"]) is None:\n                cache.ecrire(e[\"cle\"], e.get(\"valeur\"))\n        else:\n            cache.ecrire(e[\"cle\"], e[\"valeur\"])\n    return cache.taux()\n\n\ndef main(argv):\n    evenements = charger(argv[1])\n    for capacite in (16, 64, 256, 1024):\n        print(capacite, round(rejouer(evenements, capacite), 4))\n    return 0\n\n\nif __name__ == \"__main__\":\n    sys.exit(main(sys.argv))\n```"
+      }
+    ]
+  },
+  "prose_fr": {
+    "messages": [
+      {
+        "role": "user",
+        "content": "Écris un essai d'environ 600 mots sur l'histoire du chemin de fer en France, de la première ligne à la grande vitesse."
+      }
+    ]
+  },
+  "prose_en": {
+    "messages": [
+      {
+        "role": "user",
+        "content": "Write a 600-word essay about how honeybees communicate the location of food to each other."
+      }
+    ]
+  },
+  "resume": {
+    "messages": [
+      {
+        "role": "user",
+        "content": "Summarize the following article in about 300 words.\n\n"
+      }
+    ]
+  },
+  "maths": {
+    "messages": [
+      {
+        "role": "user",
+        "content": "A cyclist rides from town A to town B at 18 km/h and comes back at 27 km/h; the round trip takes 5 hours. A second cyclist leaves B for A at the moment the first one arrives in B, riding at 15 km/h. How far apart are they 40 minutes after the first cyclist starts the return trip? Explain each step."
+      }
+    ]
+  },
+  "outil": {
+    "messages": [
+      {
+        "role": "user",
+        "content": "Create the file src/inventory.py: a small inventory manager class with methods to add an item, remove an item, list items sorted by name, and save to and load from a JSON file, with docstrings and type hints. Use the write_file tool."
+      }
+    ],
+    "tools": [
+      {
+        "type": "function",
+        "function": {
+          "name": "write_file",
+          "description": "Write a text file to the project.",
+          "parameters": {
+            "type": "object",
+            "properties": {
+              "path": {
+                "type": "string"
+              },
+              "content": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "path",
+              "content"
+            ]
+          }
+        }
+      }
+    ],
+    "tool_choice": "auto"
+  }
+}

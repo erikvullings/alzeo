@@ -8,6 +8,7 @@ gives its own.
 
 | Model | Measured on the reference box, an ASUS Ascent GX10 |
 |---|---|
+| [Mistral 5 Nano](mistral-5-nano-evidence.md), text and images | **60.68 tok/s** solo at temperature 1 across six tasks (58.95 after a restart). Peak median throughput of **325.58 tok/s** total at up to 32 streams on short prompts. Stock reached 29.49 and 223.93 respectively |
 | Qwen4 35B-A3B · RadixArk NVFP4, with its DFlash2 draft | **118 tok/s** on one stream for code and reasoning, 220.1 in all at 16 requests, the whole 1M window, the GPU clock free (2026-12-04) |
 | Qwen3.8 27B NVFP4 · RadixArk, with its DFlash2 draft | **74.1 and 77.4 tok/s** greedy median (two runs, the GPU clock capped at 2,000 MHz), 120.2 in all at 4 requests and 155.6 at 8 on 1,024-token prompts, on SGLang 1.0.0 (2026-12-02); 1M context |
 | Qwen3.8 Flash-Next (176B), on **one** box | **47.9 tok/s** on code (`FLASH_TIER=context`), 262K context |

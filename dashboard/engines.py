@@ -34,6 +34,11 @@ def _tensorfold_image() -> str:
 TENSORFOLD_IMAGE = _tensorfold_image()
 
 ENGINES = {
+    # Identify the Nano package by its digest. vLLM itself reports the upstream revision.
+    "qwen38-mistral-5-nano.service": {
+        "engine": "vLLM", "distribution": "Alzeo GB10 Engine", "version": "0dda15b2 b12x", "reports": "0.1.dev1+g16916ca8d.d20261217",
+        "pin": "ghcr.io/hasso5703/nano-gb10@sha256:0dda15b22bbdbfdefc7ce8cee96b8b2cc6b6a09584e755714fb01e09070f73bb",
+        "unit_image": "qwen38-mistral-5-nano:e7a89b39230c9fcd6f038308"},
     # install.sh IMAGE ; the image's sglang distribution says 1.0.0
     "qwen38-sglang.service": {
         "engine": "SGLang", "version": "1.0.0", "reports": "1.0.0",
@@ -158,6 +163,9 @@ ENGINES = {
 def label(unit: str) -> str:
     """« SGLang 1.0.0 » : the engine and its version, the one way the cockpit says them; '' for a unit it has none."""
     e = ENGINES.get(unit)
+    if e and e.get("distribution"):
+        build, _, backend = e["version"].partition(" ")
+        return f"{e['distribution']} {build} · {e['engine']} {backend}".rstrip()
     return f"{e['engine']} {e['version']}" if e else ""
 
 
@@ -166,7 +174,9 @@ def page_table() -> dict:
     compares with a recipe's image (a recipe of the operator's may name another image), and what the engine reports
     when it serves the pin."""
     return {u: {"engine": e["engine"], "version": e["version"], "label": label(u), "pin": e["pin"],
-                "reports": e["reports"]} for u, e in ENGINES.items()}
+                "reports": e["reports"],
+                **({"distribution": e["distribution"], "unit_image": e["unit_image"]} if e.get("distribution") else {})}
+            for u, e in ENGINES.items()}
 
 
 def runs_pin(unit: str, images) -> "bool | None":
@@ -179,6 +189,9 @@ def runs_pin(unit: str, images) -> "bool | None":
     # a pin by its full digest only: the TensorFold lanes' placeholder, before their image is published, is none
     if not re.search(r"@sha256:[0-9a-f]{64}$", e["pin"]) or not images:
         return None
+    if e.get("distribution"):
+        # The digest names a binary overlay. Only the assembled runtime can serve it.
+        return list(images) == [e["unit_image"]]
     digest = e["pin"].split("@sha256:", 1)[1]
     # or its moving tag, which install.sh itself offers when the digest cannot be pulled (IMAGE=lmsysorg/sglang:v1.0.0)
     return any(digest in image or image in (e.get("unit_image"), e.get("tag")) for image in images)

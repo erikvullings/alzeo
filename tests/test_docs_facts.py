@@ -97,7 +97,8 @@ def nav_labels():
 # "<Name> tab" in prose and messages; a leading word that only introduces the name
 # ("The Agent tab", "Every tab") is not part of it
 TAB_REF = re.compile(r"\b([A-Z][a-z]+(?: [A-Z][a-z]+)?) tab\b")
-NOT_A_NAME = {"The", "Every", "One", "Each", "This", "That", "A", "An", "Its", "Any", "Which"}
+# "Cockpit" too: the Agent unit's description, "the Spark Cockpit Agent tab", which install.sh reads back
+NOT_A_NAME = {"The", "Every", "One", "Each", "This", "That", "A", "An", "Its", "Any", "Which", "Cockpit"}
 
 
 class TheTabsTheDocsNameExist(unittest.TestCase):
@@ -175,14 +176,23 @@ class TheDiskNeedsAreThePreflights(unittest.TestCase):
                            r"|Qwen3\.8\s+Flash-Next\s+Unsloth\s+GGUF|MiniMax-H3-Image"
                            r"|NVIDIA\s+Nemotron\s+Transcribe|Liquid\s+AI\s+LFM2\.5\s+24B-A2B|Liquid\s+AI\s+LFM3|Inkling\s+2\s+Mini"
                            r"|Qwen4\s+35B-A3B\s+FP8|Cyber-Frost\s+35B\s+FP8|Qwen4\s+35B-A3B|DeepSeek\s+V4\.1\s+Flash\s+1214"
-                           r"|pplx-embed\s+v1\s+0\.6B|Mistral\s+Multimodal\s+Embed\s+1B|OvisOCR3"
-                           r"|Muse\s+Glimmer\s+1\.5\s+30B) lane\s+\(([^)]*)\)", overview)}
-        flags = dict(re.findall(r"--no-(image-h3|image|video|kolibri|nemotron-super|nemotron|flash-local|ornith-122b|flash-unsloth|transcribe"
-                                r"|lfm25|lfm3|inkling|muse-glimmer|qwen4-35b-fp8|qwen4-35b|cyber-frost-35b|deepseek-v41|embeddings|clipstral|ocr)\s+leave the .*?"
-                                r"\((?:vLLM, |llama\.cpp, |SGLang, |TEI, |PyTorch, |TensorFold, |ds4-dfm-rs, )?(\d+) GB\)", sh, re.S))
+                           r"|Mistral\s+5\s+Nano|Muse\s+Glimmer\s+1\.5\s+30B"
+                           r"|pplx-embed\s+v1\s+0\.6B|Mistral\s+Multimodal\s+Embed\s+1B|OvisOCR3) lane\s+\(([^)]*)\)", overview)}
+        # A new engine label used to make the match borrow the size of the next flag.
+        # Keep each option and its continuation lines together. Read the names from the overview.
+        flags = {}
+        for option in re.split(r"(?m)^  (?=--[a-z])", sh):
+            entry = re.match(r"--no-([\w-]+)\s+leave the ", option)
+            if not entry or entry[1] not in said:
+                continue
+            self.assertNotIn(entry[1], flags)
+            sizes = re.findall(r"\((?:vLLM, |llama\.cpp, |SGLang, |TEI, |PyTorch, |TensorFold, "
+                               r"|ds4-dfm-rs, |Alzeo GB10 Engine, )?(\d+) GB\)", option)
+            self.assertEqual(len(sizes), 1, entry[1])
+            flags[entry[1]] = sizes[0]
         self.assertEqual(set(said), {"image", "video", "kolibri", "nemotron", "nemotron-super", "flash-local", "ornith-122b",
                                      "flash-unsloth", "image-h3", "transcribe", "lfm25", "lfm3", "inkling", "qwen4-35b",
-                                     "muse-glimmer", "qwen4-35b-fp8", "cyber-frost-35b", "deepseek-v41", "embeddings", "clipstral", "ocr"}, overview)
+                                     "qwen4-35b-fp8", "cyber-frost-35b", "deepseek-v41", "mistral-5-nano", "muse-glimmer", "embeddings", "clipstral", "ocr"}, overview)
         self.assertEqual(said, flags)
         # and its summary at the end of a run (lane_line) the same: the DeepSeek lane's said 250 GB, its llama.cpp pack's,
         # once the lane ran on ds4-dfm-rs (2026-12-17); the Qwen4 35B-A3B lane's size follows its point (a variable)
@@ -257,8 +267,8 @@ class AWeightIsOneFigureInItsUnit(unittest.TestCase):
     def test_the_whole_box_total_counts_every_lane(self):
         """The whole-box total is the one `./install.sh --help` counts (the lanes listed after it are each on
         their own, as measured, v1.59.1), and the list has every lane: the embeddings lane's 3 GB arrived and the total
-        stayed 1216, without it (the blind review of 2026-11-20). The README's Quickstart said it until v1.64.0; the table of
-        docs/install.md says it now, a row per lane of the registry."""
+        stayed 1216, without it (the blind review of 2026-11-20). Check the quick start and the table of
+        docs/install.md against the installer's current estimate, with a row per lane of the registry."""
         page = (REPO / "docs" / "install.md").read_text()
         seg = page[page.index("Free disk for the whole box"):page.index("Each lane checks its own room")]
         total = int(re.search(r"about \*\*(\d+) GB\*\*", seg).group(1))
@@ -269,6 +279,9 @@ class AWeightIsOneFigureInItsUnit(unittest.TestCase):
         self.assertEqual(len(lanes), len(lane_registry.LANES), f"a row per lane of the registry: {lanes}")
         counted = int(re.search(r"about\s+(\d+) GB of disk", (REPO / "install.sh").read_text()).group(1))
         self.assertEqual(total, counted, f"docs/install.md's whole-box total {total} is not the installer's {counted}")
+        quickstart = (REPO / "README.md").read_text().split("## Quick start", 1)[1].split("\n## ", 1)[0]
+        self.assertIn(f"about {counted} GB of disk", quickstart)
+        self.assertIn("--all-weights", quickstart)
         sizes = [int(size) for _, size in lanes]
         self.assertLess(sum(sizes), total, f"the lanes it lists ({sizes}) take more than the total")
 

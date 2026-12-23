@@ -62,6 +62,16 @@ class ItsUnit(vector_lanes.UnitTests, unittest.TestCase):
             self.assertIn(f"preflight: {LANE.unit} lacks room: {ds} takes the box alone, about 4 GiB left at its lowest, and this "
                           "lane holds 5: ", said)
         # beside any other lane, before the flash lane the box boots (it sizes itself by what is left), beside Kolibri-1 in NVFP4
+        nano = "qwen38-mistral-5-nano.service"
+        for state in ("active", "activating", "reloading", "deactivating", "refreshing", ""):
+            for n in (0, 2):
+                rc, said = starts(nano_state=state, n=n)
+                self.assertEqual(rc, 78, (state, n, said))
+                self.assertIn(f"preflight: {LANE.unit} lacks room: {nano}", said)
+        self.assertEqual(starts(nano_job="42")[0], 78)
+        self.assertEqual(starts(nano_state="failed", nano_job="42")[0], 78)
+        self.assertEqual(starts(boot=(nano,))[0], 0)
+        self.assertEqual(starts(nano_state="failed")[0], 0)
         for kw in ({"up": (stock,)}, {"boot": (flash,)}, {"boot": (stock,)}):
             self.assertEqual(starts(**kw)[0], 0, kw)
         (self.t / "kolibri").write_text("  --gpu-memory-utilization 0.55 --max-num-seqs 16 \\\n")

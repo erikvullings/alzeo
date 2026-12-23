@@ -2104,7 +2104,7 @@ class TheVllmLanesCountersAreReadToo(Base):
 
 class WhereAClientSendsItsRequests(Base):
     """Asked on 2026-10-18: the address to give a client, plain and in sight. collect_api reads the keepalive unit as
-    systemd runs it, whose environment holds keys: four fields leave it, nothing else."""
+    systemd runs it. Only public connection settings and numeric limits may leave it."""
 
     SHOW = ("ExecStart={ path=/usr/bin/python3 ; argv[]=/usr/bin/python3 /home/u/.config/qwen38/keepalive-proxy.py 30001 ; "
             "ignore_errors=no ; start_time=[n/a] }\n"
@@ -2121,6 +2121,16 @@ class WhereAClientSendsItsRequests(Base):
         self.box({"show qwen38-keepalive.service": self.SHOW, "addr show scope global": self.IP})
         self.assertEqual(self.cp.collect_api()["addresses"], [{"iface": "tailscale0", "addr": "100.101.102.103"},
                                                               {"iface": "enP7s7", "addr": "192.168.1.20"}])
+
+    def test_only_the_global_ceiling_applies_to_nano_before_loading_it(self):
+        for extra, expected in (("", 0), ("PROMPT_CEILING_TOKENS=0", 0), ("PROMPT_CEILING_TOKENS=250000", 250000),
+                                ("PROMPT_CEILING_TOKENS=secret", 0)):
+            show = self.SHOW.rstrip() + " FLASH_PROMPT_CEILING_TOKENS=123456 " + extra
+            self.box({"show qwen38-keepalive.service": show})
+            out = self.cp.collect_api()
+            self.assertEqual(out["global_prompt_ceiling"], expected)
+            self.assertNotIn("sekret", str(out))
+            self.assertNotIn("secret", str(out))
 
     def test_its_port_its_interface_its_tls_and_its_client_keys(self):
         self.box({"show qwen38-keepalive.service": self.SHOW})

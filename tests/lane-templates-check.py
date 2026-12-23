@@ -53,6 +53,9 @@ VLLM_LANES = {
     "nemotron": ("install-nemotron.sh", "NEMOTRON_BOLT", None),
     "nemotron-super": ("install-nemotron-super.sh", "NEMOTRON_SUPER", None),
     "lfm3": ("install-lfm3.sh", "LFM3", None),
+    # a vLLM lane by its family, and its installer puts its unit with vlane_put_unit, so it stands here with no
+    # fixes: it patches no template. Its checkpoint ships none (ENGINE_LANES says why nothing is rendered for it)
+    "mistral-5-nano": ("install-mistral-5-nano.sh", "MISTRAL_5_NANO", None),
 }
 # How each llama.cpp target's installer serves its template: the one its GGUF carries in its first part
 # (tokenizer.chat_template), patched by patch-template.py --gguf with the installer's TEMPLATE_FIXES and handed to
@@ -98,10 +101,12 @@ TENSORFOLD_LANES = {
 # How each text target whose engine writes the conversation in its own code is served: no chat template and no encoder
 # file a check could run. The DeepSeek V4.1 Flash 1214 lane (beta) on ds4-dfm-rs, whose server writes DeepSeek's DSML
 # prompt itself for V4.1 ("no chat template ships": its chat_input.rs, v41_prompt, a port of DeepSeek's encoding.py) and
-# reads no chat template. Nothing is rendered here for it: the lane's proof on the box (install-deepseek-v41.sh, its
-# vlane_prove) asks the engine itself, a request that declares a tool among them. (installer, pin prefix.)
+# reads no chat template. Nano's Tekken tokenizer also writes the conversation
+# directly. Its entry in VLLM_LANES checks the installer, its pin and the lack
+# of template overrides. The live proof covers messages and tool calls.
 ENGINE_LANES = {
-    "deepseek-v41": ("install-deepseek-v41.sh", "DEEPSEEK_V41"),
+    "deepseek-v41": ("install-deepseek-v41.sh", "DEEPSEEK_V41", "ds4-dfm-rs"),
+    "mistral-5-nano": ("install-mistral-5-nano.sh", "MISTRAL_5_NANO", "Mistral's tekken"),
 }
 # switch-model.sh's targets that serve no chat template
 NOT_TEXT = {"image", "image-turbo", "video", "image-h3", "transcribe"}
@@ -178,7 +183,7 @@ def lane_specs(repo_dir=REPO):
                         if re.search(r"^[^#\n]*\bvlane_put_unit\b", f.read_text(), re.M))
     known = sorted({f for f, _, _ in VLLM_LANES.values()} | {f for f, _, _, _ in GGUF_LANES.values()}
                    | {f for f, _, _ in SGLANG_LANES.values()} | {f for f, _, _, _ in NATIVE_LANES.values()}
-                   | {f for f, _, _ in TENSORFOLD_LANES.values()} | {f for f, _ in ENGINE_LANES.values()})
+                   | {f for f, _, _ in TENSORFOLD_LANES.values()} | {f for f, _, _ in ENGINE_LANES.values()})
     if installers != known:
         raise SystemExit(f"the lanes with an installer of their own are {installers}, this check knows {known}: add the new "
                          "lane to VLLM_LANES, GGUF_LANES, SGLANG_LANES, NATIVE_LANES, TENSORFOLD_LANES or ENGINE_LANES")
@@ -187,7 +192,10 @@ def lane_specs(repo_dir=REPO):
         if fixes_of(text, installer) != env:
             raise SystemExit(f"{installer} serves its template otherwise than {'VLLM_LANES' if name in VLLM_LANES else 'SGLANG_LANES'}"
                              f" says for {name}")
-        specs.append((name, *pin(text, prefix), env))
+        # a lane ENGINE_LANES names writes no template either: its engine renders the conversation, and the entry
+        # above only says which installer puts its unit and under which prefix its checkpoint is pinned
+        specs.append((name, *pin(text, prefix),
+                      {"engine": ENGINE_LANES[name][2]} if name in ENGINE_LANES else env))
     for name, (installer, prefix, part_var, env) in GGUF_LANES.items():
         text = (repo_dir / "lanes" / installer).read_text()
         if fixes_of(text, installer) != env:
@@ -208,12 +216,14 @@ def lane_specs(repo_dir=REPO):
         if fixes_of(text, installer) is not None:
             raise SystemExit(f"{installer} patches a chat template, and {name} serves Qwen's as published")
         specs.append((name, *pin(text, prefix), {"template": path}))
-    for name, (installer, prefix) in ENGINE_LANES.items():
+    for name, (installer, prefix, engine) in ENGINE_LANES.items():
+        if name in VLLM_LANES or name in SGLANG_LANES:
+            continue          # the loop above read its installer and its pin already, and its fixes with them
         text = (repo_dir / "lanes" / installer).read_text()
         # its engine writes the prompt: a template fix would patch a file the lane does not serve
         if fixes_of(text, installer) is not None:
             raise SystemExit(f"{installer} patches a chat template, and {name}'s engine writes its prompt itself")
-        specs.append((name, *pin(text, prefix), {"engine": "ds4-dfm-rs"}))
+        specs.append((name, *pin(text, prefix), {"engine": engine}))
     switch = re.search(r'^case "\$CHOICE" in ([a-z0-9|-]+)\) ;;', (repo_dir / "switch-model.sh").read_text(), re.M)
     if not switch:
         raise SystemExit("switch-model.sh no longer lists its targets the way this check reads them")
@@ -486,7 +496,7 @@ def vllm_takes_parts(template, env, macros=True):
     try:
         root = env.parse(template)
         messages = _aliases_of(root, "messages")
-    except Exception:  # noqa: BLE001: vLLM falls back to its default here
+    except Exception:  # noqa: BLE001  # vLLM falls back to its default here
         return False
     message_vars = []
     for loop in root.find_all(n.For):
@@ -612,7 +622,7 @@ def render(env, template, roles, tools, parts=False, hands=None):
         env.from_string(pick(template, tools)).render(messages=msgs, tools=tools,
                                                       add_generation_prompt=True, bos_token="", eos_token="")
         return None
-    except Exception as e:  # noqa: BLE001: any refusal of the template is the finding
+    except Exception as e:  # noqa: BLE001  # any refusal of the template is the finding
         return f"{type(e).__name__}: {e}"
 
 
@@ -647,7 +657,7 @@ def native_render(encoder, roles, tools, parts=False, hands=None):
     try:
         encoder.Qwen4ChatEncoder(None).render_string(msgs, tools, add_generation_prompt=True)
         return None
-    except Exception as e:  # noqa: BLE001: any refusal of the encoder is the finding
+    except Exception as e:  # noqa: BLE001  # any refusal of the encoder is the finding
         return f"{type(e).__name__}: {e}"
 
 

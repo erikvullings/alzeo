@@ -118,6 +118,19 @@ class TheMarkerDecidesStandaloneRuns(unittest.TestCase):
         self.t = pathlib.Path(tempfile.mkdtemp(prefix="agent-marker-"))
         self.addCleanup(shutil.rmtree, self.t, True)
 
+    def test_off_blocks_an_agent_reinstall_until_reenabled(self):
+        off = self.t / ".config/qwen38/opencode.off"
+        off.parent.mkdir(parents=True)
+        off.touch()
+        r, _ = run_agent(self.t, "opencode v2.3.0", oc2=True)
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("--with-opencode", r.stdout + r.stderr)
+        off.unlink()
+        r, unit = run_agent(self.t, "opencode v2.3.0", oc2=True)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn(f"ConditionPathExists=!{off}", unit)
+        self.assertIn("Environment=OPENCODE_CONFIG=" + str(off.with_name("opencode.json")), unit)
+
     def test_a_box_marked_2_renders_the_v2_unit_without_the_environment(self):
         cfg = self.t / ".config" / "qwen38"
         cfg.mkdir(parents=True, exist_ok=True)

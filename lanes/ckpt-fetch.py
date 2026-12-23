@@ -73,6 +73,23 @@ def allowed(rel, allow):
     return not allow or any(fnmatch.fnmatchcase(rel, p + "*" if p.endswith("/") else p) for p in allow)
 
 
+def nano_snapshot(root):
+    """Nano needs all four consolidated shards and its Mistral metadata."""
+    index = root / "consolidated.safetensors.index.json"
+    try:
+        shards = {f"consolidated-{i:05d}-of-00004.safetensors" for i in range(1, 5)}
+        actual = set(json.loads(index.read_text())["weight_map"].values())
+        files = shards | {"params.json", "tekken.json", "LICENSE.md"}
+        if root.name == "8b1fcd46eae2d962c3ccdab0d1dc929990ac2a07":
+            sizes = (3010, 19998636842, 19978548978, 19998712196, 3314684526,
+                     5169469, 3908, 33528416)
+            if [f.stat().st_size for f in sorted([root / n for n in files] + [index])] != list(sizes):
+                return False
+        return actual == shards and all((root / name).is_file() and (root / name).stat().st_size for name in files)
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return False
+
+
 def complete(path, allow=None):
     """Every shard each index of the snapshot names is there (a file appears in a snapshot only
     once its blob is whole, and a link to a blob that is not counts as missing). huggingface_hub's
@@ -88,6 +105,8 @@ def complete(path, allow=None):
     them, is not there yet, and, in a diffusion repository (model_index.json), the weights of
     each folder that holds a config.json, a VAE in one file, and those it names by itself."""
     root = pathlib.Path(path)
+    if root.parent.parent.name == "models--mistralai--NemoChonk-Nano-95B-A7B-Preview":
+        return nano_snapshot(root)
 
     def served(name):
         return [p for p in root.rglob(name) if allowed(p.relative_to(root).as_posix(), allow)]
@@ -205,23 +224,43 @@ def room(repo, rev, kw, need_gb, free_gb, known=False):
 
 
 def pinned(path, specs):
-    """Each PATH=SHA256 of the snapshot, verified: a file that does not hash to its pin is refused
-    whatever put it in the cache (a pin that moved upstream, a damaged blob), with both digests
-    said. The digest is of the file's bytes, the whole file, as the Hub's LFS pointers carry it."""
-    for spec in specs:
+    """Check all bytes of every pinned file, even for an already cached revision.
+
+    Large snapshots consist of independent shards. Keep memory bounded per reader,
+    and surface any failures in manifest order regardless of completion order.
+    """
+    def verify(spec):
         rel, _, want = spec.partition("=")
         if not re.fullmatch(r"[0-9a-f]{64}", want):
             raise SystemExit(f"--sha256 {spec}: SHA256 must be 64 lowercase hexadecimal characters")
+        if not rel or os.path.isabs(rel) or any(part in ("", ".", "..") for part in rel.split("/")):
+            raise SystemExit(f"--sha256: {rel}: expected a snapshot-relative file name")
         f = os.path.join(path, rel)
         if not os.path.isfile(f):
             raise SystemExit(f"--sha256: {rel} is not in the snapshot at {path}: the pin names a file the revision does not hold")
         h = hashlib.sha256()
-        with open(f, "rb") as fh:
-            for chunk in iter(lambda: fh.read(1 << 24), b""):
-                h.update(chunk)
+        with open(f, "rb", buffering=0) as fh:
+            first = os.fstat(fh.fileno())
+            buf = memoryview(bytearray(1 << 20))
+            while n := fh.readinto(buf):
+                h.update(buf[:n])
         got = h.hexdigest()
         if got != want:
-            raise SystemExit(f"{rel}: sha256 {got}, the pin says {want}: refused, the file is not the one pinned")
+            raise SystemExit(f"{rel}: sha256 {got}, the pin says {want}: refused, the file is not the one pinned. "
+                             "Verify the blob or use a fresh cache. Do not remove shared blobs.")
+        return rel, f, first
+
+    if len(specs) <= 1:
+        checked = [verify(spec) for spec in specs]
+    else:
+        from concurrent.futures import ThreadPoolExecutor
+        with ThreadPoolExecutor(max_workers=min(4, len(specs))) as readers:
+            checked = list(readers.map(verify, specs))
+    for rel, f, first in checked:
+        last = os.stat(f)
+        if (not os.path.samestat(first, last) or first.st_size != last.st_size or
+                first.st_mtime_ns != last.st_mtime_ns or first.st_ctime_ns != last.st_ctime_ns):
+            raise SystemExit(f"{rel}: changed during verification, try again")
 
 
 def refs_main(path, rev, mode):
@@ -258,6 +297,7 @@ def main():
     ap.add_argument("rev")
     ap.add_argument("--allow", default="", help="allow patterns, space separated (the whole repo when empty)")
     ap.add_argument("--offline-first", action="store_true")
+    ap.add_argument("--cached-only", action="store_true")
     ap.add_argument("--need-gb", type=gb, default=0)
     ap.add_argument("--free-gb", type=gb, default=0)
     ap.add_argument("--refs-main", choices=("pin", "fill"))
@@ -266,8 +306,10 @@ def main():
     a = ap.parse_args()
     kw = {"allow_patterns": a.allow.split()} if a.allow.split() else {}
     path = None
-    if a.offline_first:
+    if a.offline_first or a.cached_only:
         path = whole_here(a.repo, a.rev, kw)
+        if path is None and a.cached_only:
+            raise SystemExit("Invalid cached snapshot. Check the index and blobs or use a fresh cache.")
         if path is None:
             print("not complete in the cache, fetching the rest", flush=True)
     if path is None:

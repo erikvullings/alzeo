@@ -43,6 +43,7 @@ const UNITS = {units: {'qwen38-sglang.service': {active: 'active', enabled: 'ena
                        'qwen38-qwen4-35b.service': {active: 'inactive', enabled: 'disabled'},
                        'qwen38-qwen4-35b-fp8.service': {active: 'inactive', enabled: 'disabled'},
                        'qwen38-cyber-frost-35b.service': {active: 'inactive', enabled: 'disabled'},
+                       'qwen38-mistral-5-nano.service': {active: 'inactive', enabled: 'disabled'},
                        'qwen38-deepseek-v41.service': {active: 'inactive', enabled: 'disabled'},
                        'qwen38-embed.service': {active: 'inactive', enabled: 'disabled'},
                        'qwen38-clipstral.service': {active: 'inactive', enabled: 'disabled'},
@@ -744,6 +745,16 @@ class TheFitLineSaysTheFailingPair(unittest.TestCase):
                      " context: 700000, output: 200000, served: 'qwen3.8-27b'}")
         self.assertIn("900,000 asked, 827,968 servable", r["line"])
 
+    def test_says_where_opencode_2_compacts_or_that_it_does_not(self):
+        base = ("ok: true, why: '', asked: 1038000, limit: 1100000, worst: 1038000, usable: 1100000, prompt_cap: 1100000,"
+                " pool: 1195652, window: 1048576, context: 1038000, output: 64000, served: 'mistral-5-nano', prompt: 1038000")
+        self.assertIn("compacting at 1,019,808", self.fit("{%s, compacts_at: 1019808}" % base)["line"])
+        line = self.fit("{%s, compacts_at: null}" % base)["line"]
+        self.assertIn("automatic compaction off", line)
+        self.assertNotIn("compacting at", line)
+        line = self.fit("{%s}" % base)["line"]                 # opencode 1.x: no such point in the verdict
+        self.assertNotIn("compact", line)
+
 
 class TheCockpitsOwnFitIsANoteNotAWarning(unittest.TestCase):
     """A Load writes opencode's nominal pair (900,000 on the 1M lanes) before the engine has a
@@ -902,6 +913,19 @@ class TheTimelineAnnouncesOnlyWhatIsNew(unittest.TestCase):
         self.assertTrue(r["top"].endswith("d"))
         self.assertTrue(r["kept"], "the rows already announced stay")
         self.assertEqual(r["order"], "dcba")
+
+    def test_a_phone_can_scroll_the_recent_events_by_keyboard(self):
+        r = run(self, r"""
+        const box = $('now-timeline'), states = [];
+        const events = Array.from({length: 8}, (_, i) => ({ts: 100 + i, kind: 'state', msg: 'm' + i}));
+        for (const [n, phone] of [[0, true], [3, true], [4, true], [8, true], [8, false], [1, true]]){
+          feed({lifecycle: life({'qwen38-sglang.service': eng('ready')}, {events: events.slice(0, n)})});
+          timelineFocus(phone);
+          states.push(box.getAttribute('tabindex'));
+        }
+        report(states);
+        """)
+        self.assertEqual(r, [None, None, "0", "0", None, None])
 
     def test_now_keeps_its_last_eight_and_logs_keeps_forty(self):
         r = run(self, r"""
@@ -1922,7 +1946,7 @@ class AnEmptyStateIsSaidNotPending(unittest.TestCase):
                 embed: installed('qwen38-embed.service')});
         """)
         self.assertNotIn("…", r["cps"], r)
-        self.assertEqual(sorted(r["cps"]), ["not installed"] * 20 + ["unknown"] * 2, r)
+        self.assertEqual(sorted(r["cps"]), ["not installed"] * 21 + ["unknown"] * 2, r)
         self.assertEqual((r["image"], r["video"], r["kolibri"], r["nemotron"], r["nsuper"], r["flocal"], r["ornith"], r["u27"],
                           r["flash"], r["embed"]), (False, False, False, False, False, False, False, True, True, False), r)
 
@@ -1966,6 +1990,7 @@ class TheBootLaneIsSaidOnlyWhenOneIs(unittest.TestCase):
                      'qwen38-ornith-122b.service', 'qwen38-flash-unsloth.service', 'qwen38-image-h3.service',
                      'qwen38-transcribe.service', 'qwen38-lfm25.service', 'qwen38-lfm3.service', 'qwen38-inkling.service',
                      'qwen38-qwen4-35b.service', 'qwen38-qwen4-35b-fp8.service', 'qwen38-cyber-frost-35b.service',
+                     'qwen38-mistral-5-nano.service',
                      'qwen38-deepseek-v41.service', 'qwen38-embed.service', 'qwen38-clipstral.service', 'qwen38-ocr.service'])
       if (%s !== null) units.units[u].enabled = %s;
     feed({config: CONFIG, units, lifecycle: life({'qwen38-sglang.service': eng('stopped', {target: 'uncensored'}),
@@ -1987,7 +2012,7 @@ class TheBootLaneIsSaidOnlyWhenOneIs(unittest.TestCase):
         r = self.page("'disabled'")
         self.assertEqual(r["sub"], "no lane starts at boot; load one from Lanes", r)
         self.assertTrue(r["atBoot"] and all(a == "manual start" for a in r["atBoot"]), r["atBoot"])
-        self.assertEqual(r["notes"], ["manual start"] * 22, r["notes"])   # each of the twenty-two lanes
+        self.assertEqual(r["notes"], ["manual start"] * 23, r["notes"])   # each of the twenty-three lanes
         self.assertIn("Boot lanenone", r["facts"])
         self.assertEqual(len(r["steps"]), 2, r["steps"])
         self.assertIn("switch-model.sh uncensored", r["steps"][0])
@@ -3134,20 +3159,17 @@ class TheLanesGoFromTheMostCapableDown(unittest.TestCase):
             at = [next(i for i, s in enumerate(seen) if s.startswith(t)) for t in r["titles"]]
             self.assertEqual(at, sorted(at), seen)
         text = [u.removeprefix("qwen38-").removesuffix(".service") for u in r["units"]]
-        # the Qwen4 35B-A3B FP8 lane beside the Qwen4 35B-A3B lane, the same model; then the DeepSeek V4.1 Flash 1214 lane,
+        # Nano, the two Qwen4 versions, then the DeepSeek V4.1 Flash 1214 lane,
         # in beta, and Cyber-Frost 35B FP8, a variant whose refusals were reduced (v1.65.0), before the Flash-Next builds
-        self.assertEqual(text[:15], ["qwen4-35b", "qwen4-35b-fp8", "deepseek-v41", "cyber-frost-35b", "flash-local", "flash",
+        self.assertEqual(text[:16], ["mistral-5-nano", "qwen4-35b", "qwen4-35b-fp8", "deepseek-v41", "cyber-frost-35b", "flash-local", "flash",
                                      "flash-unsloth", "inkling", "sglang", "ornith-122b", "nemotron-super", "kolibri", "nemotron",
                                      "lfm25", "lfm3"])
-        self.assertEqual(text[15:], ["image", "image-h3", "video", "transcribe", "embed", "clipstral", "ocr"])
+        self.assertEqual(text[16:], ["image", "image-h3", "video", "transcribe", "embed", "clipstral", "ocr"])
 
 
 class ALaneToComeFollowsTheNewLane(unittest.TestCase):
-    """Asked on 2026-10-25: a card says Qwen4 27B is coming. From 2026-11-06 ("en tout premier,
-    avant qwen3.8 27b") it opened the rack; since 2026-12-04 it follows the Qwen4 35B-A3B lane, which opens
-    it, once, however often the rack renders, says no date and no architecture (Qwen published neither),
-    and loads nothing: a click only says it is not out. Since 2026-12-17 a second card to come follows it,
-    NemoChonk-Nano-95B-A7B-Preview, before the Qwen4 35B-A3B FP8 lane."""
+    """Only the Qwen4 27B preview remains, immediately after the new Nano lane.
+    Repeated renders keep a single preview with no release date or loading action."""
 
     def test_the_card_follows_the_new_lane_and_loads_nothing(self):
         r = run(self, r"""
@@ -3165,14 +3187,13 @@ class ALaneToComeFollowsTheNewLane(unittest.TestCase):
                 fetched: __fetches.slice(before).map(x => x.url), aria: card.getAttribute('aria-label'),
                 room: [card.querySelector('.foot .act').style.visibility, card.querySelector('.foot .act').getAttribute('aria-hidden')]});
         """)
-        self.assertEqual(r["n"], 2)
+        self.assertEqual(r["n"], 1)
         self.assertEqual(r["at"], 1)
-        self.assertTrue(r["before"].startswith("Qwen4"), r["before"])
-        # the card after it: NemoChonk-Nano-95B-A7B-Preview, to come too; then the Qwen4 35B-A3B FP8 lane, the same model
-        # as the lane that opens the rack, on TensorFold (v1.65.0)
-        self.assertTrue(r["next"].startswith("NemoChonk-Nano-95B-A7B-Preview"), r["next"])
+        self.assertEqual(r["before"], "Mistral 5 Nano")
+        self.assertTrue(r["next"].startswith("Qwen4 35B-A3B"), r["next"])
+        self.assertNotIn("FP8", r["next"])
         self.assertTrue(r["lane"].startswith("Qwen4 35B-A3B FP8"), r["lane"])
-        self.assertEqual(r["bays"], 24)   # the twenty-two lanes and the two cards to come
+        self.assertEqual(r["bays"], 24)   # twenty-three lanes and a preview
         self.assertEqual((r["title"], r["cap"], r["lamp"]), ("Qwen4 27B", "coming soon", 0))
         self.assertIn("not released yet", r["text"])
         self.assertIn("no date yet", r["text"])
@@ -3185,10 +3206,8 @@ class ALaneToComeFollowsTheNewLane(unittest.TestCase):
 
 
 class TheNewLaneOpensBothViews(unittest.TestCase):
-    """Asked on 2026-12-04: Qwen4 35B-A3B "tout en haut" of Now and of Lanes, with "New" in a pill that shows, and the
-    crystal art made for Qwen4 behind it. It came fourth, after Flash-Next's three builds, and nothing said it was new.
-    Since 2026-12-17 DeepSeek V4.1 Flash 1214 wears New and Beta too, in its pills and in what a screen reader says; the
-    crystal art stays Qwen4's alone."""
+    """Nano opens both views. Its own art is separate from the Qwen4 artwork.
+    Both views announce the same badges in the accessible names."""
 
     def test_first_in_both_views_with_its_pill_however_often_they_render(self):
         r = run(self, r"""
@@ -3197,22 +3216,449 @@ class TheNewLaneOpensBothViews(unittest.TestCase):
         feed({lifecycle: life({'qwen38-flash.service': eng('ready', {target: 'flash'})})});
         feed({lifecycle: life({})});
         const rack = [...$('rack').children], cards = [...$('lanes-list').children], pill = x => (x.querySelector('.new-pill') || {}).textContent;
-        report({bay: rack[0].querySelector('h3').textContent, bayFresh: rack[0].classList.contains('fresh'), bayPill: pill(rack[0]),
+        report({bay: rack[0].querySelector('h3').textContent, bayArt: rack[0].classList.contains('nano-art'), bayPill: pill(rack[0]),
                 aria: rack[0].getAttribute('aria-label'), card: cards[0].querySelector('h2').textContent,
-                cardFresh: cards[0].classList.contains('fresh'), cardPill: pill(cards[0]),
+                cardArt: cards[0].classList.contains('nano-art'), cardPill: pill(cards[0]),
                 ariaDs: rack.find(b => b.querySelector('h3').textContent.startsWith('DeepSeek')).getAttribute('aria-label'),
                 pills: [...document.querySelectorAll('.new-pill')].map(p => [p.closest('.bay, .lane-panel').querySelector('h2, h3').textContent, p.textContent]),
                 fresh: document.querySelectorAll('.fresh').length});
         """)
-        self.assertTrue(r["bay"].startswith("Qwen4"), r["bay"])
-        self.assertEqual((r["bayFresh"], r["bayPill"]), (True, "New"))
-        self.assertTrue(r["aria"].startswith("Qwen4 35B-A3B, new: "), r["aria"])
-        self.assertEqual((r["card"], r["cardFresh"], r["cardPill"]), ("Qwen4 35B-A3B", True, "New"))
+        self.assertEqual(r["bay"], "Mistral 5 Nano")
+        self.assertEqual((r["bayArt"], r["bayPill"]), (True, "New"))
+        self.assertTrue(r["aria"].startswith("Mistral 5 Nano, new: "), r["aria"])
+        self.assertEqual((r["card"], r["cardArt"], r["cardPill"]), ("Mistral 5 Nano", True, "New"))
         self.assertTrue(r["ariaDs"].startswith("DeepSeek V4.1 Flash 1214, new, beta: "), r["ariaDs"])
-        # New on Qwen4 35B-A3B; New and Beta on DeepSeek V4.1 Flash 1214; in Now, then in Lanes; the art is Qwen4's alone
-        mine = [["Qwen4 35B-A3B", "New"], ["DeepSeek V4.1 Flash 1214", "New"], ["DeepSeek V4.1 Flash 1214", "Beta"]]
+        mine = [["Mistral 5 Nano", "New"],
+                ["DeepSeek V4.1 Flash 1214", "New"], ["DeepSeek V4.1 Flash 1214", "Beta"]]
         self.assertEqual(r["pills"], mine + mine)
         self.assertEqual(r["fresh"], 2, "the art is the Qwen4 lane's alone")
+
+    def test_setting_nano_context_restarts_it_without_switching_the_boot_lane(self):
+        r = run(self, r"""
+        const unit = MISTRAL_5_NANO_UNIT, target = 'mistral-5-nano';
+        const nano = {window:'1m', budget:'dedicated'};
+        feed({config: CONFIG, units: UNITS, lifecycle: life({[unit]: eng('ready', {target, elapsed:104, nano})})});
+        const orig = {nano_window:'1m', nano_budget:'dedicated', nano_boot:'keep'};
+        const same = laneJourneySteps(target, orig);
+        const plan = laneJourneySteps(target, {...orig, nano_window:'128k', nano_budget:'compact'});
+        report({same, verbs:plan.map(x=>x.name==='unit'?x.params.verb:x.name), cmd:argvFor(plan[0].name, plan[0].params)});
+        """)
+        self.assertEqual(r["same"], [])
+        self.assertEqual(r["verbs"], ["switch", "restart"])
+        self.assertEqual(r["cmd"], ["bash", "switch-model.sh", "mistral-5-nano", "--nano-load", "128k", "compact"])
+
+    def test_nano_weights_and_build_need_room_for_the_hub_reserve(self):
+        r = run(self, r"""
+        const warn = (n, free, build=false) => nanoSpaceWarning({need_bytes:n, mount:'SSD', free, shared_disk:true}, build);
+        const n = 63329287345, need = n + 1e9 + 32*GIB;
+        report([warn(n, need-1, true), warn(n, need, true), warn(1000, 1049), warn(1000, 1050), warn(0, 0)]);
+        """)
+        self.assertIn("SSD", r[0])
+        self.assertIn("SSD", r[2])
+        self.assertEqual([r[1], r[3], r[4]], ["", "", ""])
+
+    def test_nano_load_shows_each_memory_target_and_only_a_matching_live_pool(self):
+        r = run(self, r"""
+        const unit = MISTRAL_5_NANO_UNIT, target = 'mistral-5-nano';
+        const nano = {window:'1m', budget:'dedicated', windows:{
+          '1m':{tokens:1048576, memory:{compact:0.66, shared:0.74, dedicated:0.82},compaction:1019808},
+          '128k':{tokens:131072, memory:{compact:0.615, shared:0.74, dedicated:0.82},compaction:119808}}};
+        const info = {version:'vLLM',context_length:1048576,mem_fraction_static:0.82,max_total_num_tokens:4960518};
+        feed({config: CONFIG, units: UNITS, lifecycle: life({[unit]: eng('ready',{target,elapsed:104,nano})}),
+              engine_info: {served_target:target, info}});
+        F.machine = {mem:{MemTotal:127535268*1024}};
+        const read = () => ({text:txt('sh-nano-oc'), choices:Array.from($('sh-nano-budget').options,o=>o.textContent),
+                             memory:txt('sh-nano-memory')});
+        lastAges.engine_info=1;
+        F.ocEnabled = true; F.ocMajor = '2';
+        const data = pickNano(target,{}), selected = read();
+        SHEET = {target};
+        $('sh-nano-window').value='128k'; $('sh-nano-budget').value='compact';
+        $('sh-nano').onchange();
+        const changed = read();
+        // A custom fraction has no matching reference run.
+        const old = nano.windows['128k'].memory.compact;
+        nano.windows['128k'].memory.compact = 0.63;
+        $('sh-nano').onchange();
+        const custom = read();
+        nano.windows['128k'].memory.compact = old;
+        SHEET=null;
+        lastAges.engine_info=121;
+        pickNano(target,{});
+        const stale = read();
+        lastAges.engine_info=1;
+        F.liveEngine.share=0.74;
+        pickNano(target,{});
+        const other = read();
+        feed({engine_info: {served_target:target, info:{...info,max_total_num_tokens:0}}});
+        lastAges.engine_info=1;
+        F.machine = {};
+        pickNano(target,{});
+        report({data,selected,changed,custom,stale,other,missing:read()});
+        """)
+        self.assertEqual(r["data"], {"nano_window": "1m", "nano_budget": "dedicated", "nano_boot": "keep"})
+        self.assertEqual(r["selected"]["choices"], ["Compact · 80.3 GiB", "Balanced · 90.0 GiB", "Maximum · 99.7 GiB"])
+        self.assertIn("4,960,518", r["selected"]["text"])
+        self.assertIn("74.8 GiB", r["changed"]["choices"][0])
+        self.assertIn("119,808", r["changed"]["text"])
+        self.assertIn("Current shared KV pool", r["selected"]["text"])
+        self.assertNotIn("GX10 reference", r["selected"]["text"])
+        self.assertIn("GX10 reference", r["changed"]["text"])
+        self.assertIn("653,060", r["changed"]["text"])
+        self.assertNotIn("GX10 reference", r["custom"]["text"])
+        for case in ("changed", "stale", "other", "missing", "custom"):
+            self.assertNotIn("4,960,518", r[case]["text"], case)
+            self.assertNotIn("Current shared KV pool", r[case]["text"], case)
+        self.assertEqual(r["missing"]["choices"], ["Compact · 66.0%", "Balanced · 74.0%", "Maximum · 82.0%"])
+
+    def test_nano_load_references_match_the_individual_runs_in_the_report(self):
+        repo = pathlib.Path(__file__).resolve().parents[2]
+        doc = (repo / "docs/mistral-5-nano-evidence.md").read_text()
+        profile = doc.split("\n## Choosing a memory profile\n", 1)[1].split("\n### ", 1)[0]
+        windows = {"128K": 131072, "256K": 262144, "512K": 524288, "1M": 1048576}
+        settings = {"Compact", "Balanced", "Maximum"}
+        choices, pools = set(), {}
+        for line in profile.splitlines():
+            if not line.startswith("|"):
+                continue
+            row = [s.strip() for s in line.strip("|").split("|")]
+            if row[0] not in windows:
+                continue
+            size, budget, percent, pool = row[:4]
+            choices.add((size, budget))
+            # The report states the target to one tenth of a percentage point.
+            self.assertRegex(percent, r"^\d{2}\.\d%$")
+            fraction = int(percent[:-1].replace(".", "")) / 1000
+            key = f"{windows[size]}/{fraction}"
+            self.assertNotIn(key, pools)
+            pools[key] = int(pool.replace(",", ""))
+        self.assertEqual(choices, {(w, b) for w in windows for b in settings})
+        self.assertEqual(run(self, "report(NANO_GX10_POOLS);"), pools)
+
+    def test_nano_now_action_uses_agent_only_when_available(self):
+        r = run(self, r"""
+        const unit = MISTRAL_5_NANO_UNIT, target='mistral-5-nano';
+        const s = {config: CONFIG, units: UNITS, lifecycle: life({[unit]:eng('ready',{target})})};
+        const observations = [];
+        for (const [enabled,up] of [[false,false],[false,true],[true,false],[true,true]]){
+          F.agent = {enabled:up,relay:{listening:up},server:{healthy:up}};
+          F.ocEnabled = enabled;
+          feed(s);
+          const b = BAYS.get(unit);
+          b.root.click();
+          observations.push([b.act.textContent,activeView]);
+          showView('now');
+        }
+        report(observations);
+        """)
+        self.assertEqual(r, [["Details", "lanes"]] * 3 + [["Open Agent", "agent"]])
+
+    def test_nano_facts_expire_on_a_restart_even_when_its_name_stays_the_same(self):
+        r = run(self, r"""
+        const u=MISTRAL_5_NANO_UNIT, target='mistral-5-nano';
+        const nano={window:'128k',budget:'compact',windows:{'128k':{tokens:131072,memory:{compact:0.615}}}};
+        function read(age,info) {
+          const e=eng('ready',{target,elapsed:12,boots:[100],nano,pools:{last:4500000}});
+          const data=wrap({config: CONFIG,units: UNITS,lifecycle:life({[u]:e}),engine_info:{served_target:target,info}});
+          data.engine_info.ts-=age;
+          apply(data);
+          return [livePool(u,e),laneKind(u),singleLimit(),txt('eng-pool'),txt('eng-ctx'),F.maxRun,
+                  txt('eng-single'),BAYS.get(u).kind.textContent,LCARDS.get(u).kind.textContent];
+        }
+        const full={version:'vLLM',max_total_num_tokens:4779587,context_length:1048576,
+                    mem_fraction_static:0.82,max_running_requests:32};
+        const first=read(0,full), stale=read(55,full);
+        const partial=read(1,{version:'vLLM',context_length:131072});
+        drawJourney(target, {}, {nano_window:'128k',nano_budget:'compact',nano_boot:'keep'}, false);
+        const awaiting=txt('sh-status');
+        closeSheet();
+        const latest=read(0,{...full,context_length:131072,max_total_num_tokens:953987,mem_fraction_static:0.615});
+        drawJourney(target, {}, {nano_window:'128k',nano_budget:'compact',nano_boot:'keep'}, false);
+        const confirmed=txt('sh-status');
+        closeSheet();
+        const missing=read(0,{}), pending=laneJourneySteps(target,{nano_window:'128k',nano_budget:'compact',nano_boot:'select'});
+        report({first,stale,partial,latest,awaiting,confirmed,missing,pending:pending.map(x=>x.params.nano_boot)});
+        """)
+        self.assertEqual(r["first"][2], 1048576)
+        self.assertEqual(r["pending"], ["only"])
+        for k in ("stale", "partial", "missing"):
+            row = r[k]
+            self.assertFalse(row[0])
+            self.assertEqual([row[i] for i in [2, 3, 5, 6]], [None, "…", None, "…"])
+            self.assertNotIn("1M", " ".join(row[i] for i in (1, 7, 8)))
+        self.assertEqual(r["stale"][4], "…")
+        self.assertIn("saved", r["stale"][1].lower())
+        self.assertEqual(r["latest"][:3], [True, "Text and images, 128K context", 131072])
+        self.assertIn("saved", r["awaiting"].lower())
+        self.assertIn("using these settings", r["confirmed"])
+
+    def test_nano_image_and_activity_scale_follow_the_serving_engine(self):
+        r = run(self, r"""
+        const u=MISTRAL_5_NANO_UNIT, target='mistral-5-nano';
+        const nano={'qwen38-mistral-5-nano':{image:'nano-build'}}, text={'qwen38-embed':{image:'text-build'}};
+        feed({config: CONFIG, units: UNITS,engine_info:{served_target:'stock',info:{max_running_requests:4}},
+              lifecycle:life({[U27]:eng('ready')})});
+        const list=[];
+        for (const containers of [{...text,...nano},{...nano,...text},text]){
+          feed({containers:{containers},engine_info:{served_target:target,info:{version:'vLLM'}},
+                lifecycle:life({[u]:eng('ready',{target}),[EMBED_UNIT]:eng('ready')})});
+          list.push([txt('eng-image'),txt('px-cont')]);
+        }
+        const scales = [];
+        for (const key of ['act','req']) {
+          SERIES[key]=[1,4,8,32]; const auto=requestScale(key);
+          F.maxRun=32;
+          scales.push([auto,...SERIES[key].map(x=>x/requestScale(key))]);
+          F.maxRun=null;
+        }
+        report({list,scales});
+        """)
+        self.assertEqual(r["list"][:2], [["nano-build", "qwen38-mistral-5-nano"]] * 2)
+        self.assertEqual(r["list"][2], ["no serving container", "none"])
+        self.assertEqual(r["scales"], [[32, 1 / 32, 4 / 32, 8 / 32, 1]] * 2)
+
+    def test_nano_load_counts_speech_alongside_embeddings_without_stopping_either(self):
+        r = run(self, r"""
+        const unit = MISTRAL_5_NANO_UNIT, target = 'mistral-5-nano';
+        const start = {name:'unit',params:{unit,verb:'start'}};
+        const stop = u => ({name:'unit',params:{unit:u,verb:'stop'}});
+        const warn = (...actions) => roomWarns(unit, target, actions).join(' ');
+        feed({config: CONFIG, units: UNITS, lifecycle: life({[EMBED_UNIT]:eng('ready'),[OCR_UNIT]:eng('ready')})});
+        F.speech = {installed:true,active:'active'};
+        const both = warn(stop(OCR_UNIT),start), speech = warn(stop(OCR_UNIT),stop(EMBED_UNIT),start);
+        const none = warn(stop(OCR_UNIT),stop(EMBED_UNIT),stop(SPEECH_UNIT),start);
+        const quiet = warn(stop(OCR_UNIT)), conflict = warn(start);
+        F.speech = {installed:true,active:'inactive'};
+        report({both,speech,none,quiet,conflict,idle:warn(stop(OCR_UNIT),stop(EMBED_UNIT),start),
+                embedding:LANE_NAME[EMBED_UNIT],ocr:LANE_NAME[OCR_UNIT]});
+        """)
+        self.assertIn(f'Stop {r["ocr"]} before starting Nano', r["conflict"])
+        self.assertIn("Speech", r["both"])
+        self.assertIn(r["embedding"], r["both"])
+        self.assertNotIn(r["ocr"], r["both"])
+        self.assertIn("Speech", r["speech"])
+        self.assertNotIn(r["embedding"], r["speech"])
+        self.assertIn("shared memory", r["speech"])
+        self.assertEqual((r["none"], r["idle"], r["quiet"]), ("", "", ""))
+
+    def test_nano_load_distinguishes_image_embeddings_from_the_tested_cpu_pair(self):
+        r = run(self, r"""
+        const nano = MISTRAL_5_NANO_UNIT, clip = CLIPSTRAL_UNIT;
+        const start = unit => ({name:'unit',params:{unit,verb:'start'}});
+        const warn = (unit, name) => roomWarns(unit, name, [start(unit)]).join(' ');
+        feed({config: CONFIG, units: UNITS, lifecycle: life({[clip]:eng('ready')})});
+        const active = warn(nano, 'mistral-5-nano');
+        const stopping = roomWarns(nano, 'mistral-5-nano', [
+            {name:'unit',params:{unit:clip,verb:'stop'}}, start(nano)]).join(' ');
+        feed({lifecycle: life({[nano]:eng('ready',{target:'mistral-5-nano'})})});
+        const reverse = warn(clip, 'clipstral');
+        const departing = roomWarns(clip, 'clipstral', [
+            {name:'unit',params:{unit:nano,verb:'stop'}}, start(clip)]).join(' ');
+        const text = warn(EMBED_UNIT, 'embed');
+        report({active,stopping,reverse,departing,text});
+        """)
+        for key in ("active", "reverse"):
+            self.assertIn("Clipstral", r[key])
+            self.assertIn("1M test", r[key])
+        self.assertNotIn("1M test", r["departing"])
+        self.assertNotIn("1M test", r["text"])
+        self.assertNotIn("1M test", r["stopping"])
+
+    def test_nano_memory_conflicts_are_disclosed_before_actions(self):
+        r = run(self, r"""
+        const nano = MISTRAL_5_NANO_UNIT, clip = CLIPSTRAL_UNIT, ocr = OCR_UNIT;
+        const names = [nano,ocr,clip,EMBED_UNIT,U27,QWEN4_35B_UNIT,DEEPSEEK_V41_UNIT];
+        function config(boot, states){
+          const units = Object.fromEntries(names.map(u=>[u,{...UNITS.units[u],enabled:u===boot?'enabled':'disabled'}]));
+          feed({config: CONFIG, units:{units}, lifecycle: life(states)});
+        }
+        const actions = steps => steps.filter(x=>x.name==='unit').map(x=>x.params.verb+' '+x.params.unit);
+        config(null,{[ocr]:eng('ready'),[clip]:eng('ready'),[EMBED_UNIT]:eng('ready')});
+        const steps=laneJourneySteps('mistral-5-nano',{nano_window:'128k',nano_budget:'compact',nano_boot:'keep'});
+        const load=actions(steps),desc=steps.find(x=>x.params.unit===clip)?.desc;
+        config(null,{[nano]:eng('ready',{target:'mistral-5-nano'})});
+        const turn=actions(besideJourneySteps(ocr)),reverse=roomWarns(clip,'clipstral',besideJourneySteps(clip));
+        config(nano,{[nano]:eng('stopped')});
+        const after=[ocr,clip].map(x=>[actions(besideJourneySteps(x)),roomWarns(x,'',besideJourneySteps(x))]);
+        const bootNotes=[QWEN4_35B_UNIT,DEEPSEEK_V41_UNIT].map(x=>{
+          config(x,{[nano]:eng('ready',{target:'mistral-5-nano'})});
+          return roomWarns(EMBED_UNIT,'embeddings',besideJourneySteps(EMBED_UNIT)).join(' ');
+        });
+        report({load,desc,turn,reverse,after,bootNotes,nano,clip,ocr});
+        """)
+        nano, clip, ocr = r["nano"], r["clip"], r["ocr"]
+        self.assertEqual(r["load"], ["stop " + ocr, "stop " + clip, "start " + nano])
+        self.assertIn("Clipstral", r["desc"])
+        self.assertEqual(r["turn"], ["stop " + nano, "start " + ocr])
+        self.assertIn("Stop Nano", " ".join(r["reverse"]))
+        self.assertEqual(r["after"], [[["start " + ocr], []], [["start " + clip], []]])
+        for msg in r["bootNotes"]:
+            self.assertIn("boot lane", msg)
+
+    def test_nano_load_distinguishes_the_site_ceiling_from_the_flash_limit(self):
+        r = run(self, r"""
+        const unit = MISTRAL_5_NANO_UNIT, target='mistral-5-nano';
+        const nano={window:'1m',budget:'dedicated',windows:{
+          '1m':{tokens:1048576,memory:{dedicated:0.82},compaction:1019808,compaction_v1:939000},
+          '128k':{tokens:131072,memory:{dedicated:0.82},compaction:119808,compaction_v1:54000}}};
+        feed({config: CONFIG,units: UNITS,lifecycle: life({[unit]:eng('stopped',{nano,target}),
+              [UFLASH]:eng('ready',{target:'flash'})}),engine_info:{served_target:'flash',prompt_ceiling_tokens:123456}});
+        const read = (cap,major,sz) => {
+          F.ocEnabled = !!major; F.ocMajor=major; nano.window=sz;
+          feed({api:{global_prompt_ceiling:cap}});
+          pickNano(target,{});
+          return txt('sh-nano-oc');
+        };
+        report(['1','2',null].map(v=>[read(250000,v,'1m'),read(250000,v,'128k'),read(0,v,'1m')]));
+        """)
+        for blocked, smaller, default in r:
+            self.assertIn("250,000", blocked)
+            self.assertIn("128K", blocked)
+            self.assertIn("claude-local", blocked)
+            self.assertNotIn("normally compacts", blocked)
+            self.assertNotIn("250,000", smaller + default)
+            self.assertNotIn("123,456", blocked + smaller + default)
+        self.assertIn("1,019,808", r[1][2])
+
+    def test_nano_load_respects_opencode_opt_out(self):
+        r = run(self, r"""
+        const unit = MISTRAL_5_NANO_UNIT, target = 'mistral-5-nano';
+        const nano = {window:'128k', budget:'compact',
+          windows:{'128k':{tokens:131072, memory:{compact:0.615},compaction:119808,compaction_v1:54000}}};
+        feed({config: CONFIG, units: UNITS, lifecycle: life({[unit]: eng('ready', {target,elapsed:104,nano})})});
+        function choose(enabled, major_choice){
+          feed({opencode: {enabled, major_choice, real:{present:true,default:null,limits:{}},launcher:{present:false},fit:null}});
+          const data = pickNano(target,{});
+          const step = laneJourneySteps(target,{...data, nano_budget:'shared'}).find(x => x.name === 'switch');
+          return [txt('sh-nano-oc'),step.desc,cannotWhy('fit_opencode')];
+        }
+        report([choose(false,'1'),choose(true,'2'),choose(true,'1')]);
+        """)
+        off, on, first = r
+        self.assertIn("OpenCode integration is off", off[0])
+        self.assertNotIn("compacts", off[0])
+        self.assertNotIn("updates the local clients", off[1])
+        self.assertIn("--with-opencode", off[2])
+        self.assertIn("OpenCode 2 normally compacts near 119,808", on[0])
+        self.assertIn("OpenCode 1 normally compacts near 54,000", first[0])
+        self.assertNotIn("119,808", first[0])
+        self.assertNotIn("--with-opencode", on[2])
+
+    def test_nano_detects_a_pending_budget_change_at_the_same_window(self):
+        r = run(self, r"""
+        const unit = MISTRAL_5_NANO_UNIT, target = 'mistral-5-nano';
+        const nano = {window:'1m', budget:'shared', windows:{'1m':{tokens:1048576, memory:{shared:0.74,dedicated:0.82}}}};
+        feed({config: CONFIG, units: UNITS, lifecycle: life({[unit]: eng('ready', {target,elapsed:104,nano})}),
+              engine_info:{served_target:target,info:{context_length:1048576,version:'vLLM 0.20.1',
+                max_total_num_tokens:4765880, mem_fraction_static:0.82}}});
+        function action(boot) {
+          const opts = {nano_window:'1m', nano_budget:nano.budget, nano_boot:boot};
+          return laneJourneySteps(target,opts).map(s=>s.name === 'unit' ? s.params.verb : s.name);
+        }
+        lastAges.engine_info=2;
+        const mismatch=action('keep'), bootMismatch=action('select');
+        lastAges.engine_info=120;
+        const outdated=action('keep');
+        nano.budget='dedicated';
+        feed({lifecycle: life({[unit]: eng('ready',{target,elapsed:104,nano})})});
+        lastAges.engine_info=2;
+        report({mismatch,bootMismatch,outdated,same:action('keep'),boot:action('select')});
+        """)
+        self.assertEqual(r["mismatch"], ["switch", "restart"])
+        self.assertEqual(r["bootMismatch"], ["switch", "restart"])
+        self.assertEqual(r["outdated"], [])
+        self.assertEqual(r["same"], [])
+        self.assertEqual(r["boot"], ["switch"])
+
+    def test_nano_uses_the_served_limit_and_preserves_a_warm_engine_for_a_boot_change(self):
+        r = run(self, r"""
+        const unit = MISTRAL_5_NANO_UNIT, target = 'mistral-5-nano';
+        const nano = {window:'1m', budget:'dedicated', windows:{'1m':{tokens:1048576}}};
+        const cfg = {nano_window:'1m', nano_budget:'dedicated', nano_boot:'keep'};
+        feed({config: CONFIG, units: UNITS, lifecycle: life({[unit]: eng('ready', {target, elapsed:104, nano})})});
+        function verbs(p) {
+          return laneJourneySteps(target, {...cfg,...p}).map(s=>s.name === 'unit' ? s.params.verb : s.name);
+        }
+        F.liveEngine = {unit, window:131072, version:'0.20.1'};
+        F.target = target;
+        lastAges.engine_info = 1;
+        const wrong = verbs({}), wrongBoot = verbs({nano_boot:'select'});
+        lastAges.engine_info = 120;
+        const old = verbs({});
+        lastAges.engine_info = 1;
+        F.liveEngine.window = 1048576;
+        const boot = verbs({nano_boot:'select'}), budget = verbs({nano_boot:'select', nano_budget:'shared'});
+        const only = laneJourneySteps(target, {...cfg, nano_boot:'select'});
+        const timing = journeyTime(only, unit, target);
+        F.nanoRefresh = true;
+        const retry = verbs({});
+        F.nanoRefresh = false;
+        const loadNote = laneJourneySteps(target, {...cfg, nano_budget:'shared'})[0].desc;
+        F.update = {stale_engines:{[unit]:'unit updated'}};
+        report({wrong, wrongBoot, old, boot, budget, timing, intent:only[0].params, loadNote, retry, update:verbs({nano_boot:'select'})});
+        """)
+        for key in ("wrong", "wrongBoot", "budget", "update"):
+            self.assertEqual(r[key], ["switch", "restart"], key)
+        self.assertEqual(r["old"], [])
+        self.assertEqual(r["boot"], ["switch"])
+        self.assertIn("without restarting", r["timing"])
+        self.assertEqual(r["intent"], {"target":"mistral-5-nano", "nano_boot":"only"})
+        self.assertIn("Agent", r["loadNote"])
+        self.assertEqual(r["retry"], ["switch"])
+
+    def test_nano_name_requires_its_image_even_when_the_version_matches(self):
+        r = run(self, """
+        const u=MISTRAL_5_NANO_UNIT, e={engine:'vLLM', label:'Alzeo GB10 Engine abcdef12 · vLLM b12x',
+          distribution:'Alzeo GB10 Engine', unit_image:'nano:tag', reports:'same'};
+        F.engineTable = {[u]:e};
+        F.liveEngine = {unit:u, version:'same'};
+        F.containers={'qwen38-mistral-5-nano':{image:'nano:tag',nano_verified:true}};
+        const values = [null, false, true].map(pin=>{
+          e.pinned=pin;
+          return [engineLabel(u),engineBadge(u)?.textContent || null];
+        });
+        F.containers['qwen38-mistral-5-nano'].nano_verified=false;
+        values.push([engineLabel(u),engineBadge(u)?.textContent || null]);
+        F.liveEngine.version='different';
+        values.push([engineLabel(u),engineBadge(u)?.textContent || null]);
+        F.liveEngine.version='same';
+        F.containers={'qwen38-mistral-5-nano':{image:'older:tag'}};
+        values.push([engineLabel(u),engineBadge(u)?.textContent || null]);
+        F.liveEngine=null;
+        F.containers={};
+        F.units={[u]:{active:'inactive',enabled:''}};
+        e.pinned=null;
+        values.push([engineBadge(u)?.title,engineBadge(u)?.textContent]);
+        report(values);
+        """)
+        self.assertEqual(r, [["vLLM, build unverified", None], ["vLLM, another image", None],
+                             ["Alzeo GB10 Engine abcdef12 · vLLM b12x", "Alzeo GB10 Engine"],
+                             ["vLLM, build unverified", None], ["vLLM different", None], ["vLLM, another image", None],
+                             ["On install · Alzeo GB10 Engine abcdef12 · vLLM b12x", "Alzeo GB10 Engine"]])
+
+    def test_phone_keeps_the_engine_build_separate_from_runtime_figures(self):
+        r = run(self, r"""
+        const unit = MISTRAL_5_NANO_UNIT;
+        feed({config: CONFIG, units: UNITS, engine_table: {table: {
+            [unit]: {engine:'vLLM', label:'Alzeo GB10 Engine 12345678 · vLLM b12x', distribution:'Alzeo GB10 Engine', pinned:true}}},
+            lifecycle: life({[unit]:eng('ready', {target:'mistral-5-nano', elapsed:104, pools:{last:4765880}})})});
+        const line = BAYS.get(unit).line;
+        const badge = line.querySelector('.engine-badge');
+        report({label:badge.textContent, title:badge.title, action:badge.tagName,
+                announced:BAYS.get(unit).root.getAttribute('aria-label'),
+                lanes:document.querySelector('.lane-panel.nano-art .main .engine-badge')?.textContent,
+                figures:line.querySelector('.figures').textContent});
+        """)
+        self.assertEqual(r["label"], "Alzeo GB10 Engine")
+        self.assertEqual(r["lanes"], r["label"])
+        self.assertEqual(r["action"], "SPAN")
+        self.assertIn(r["label"], r["announced"])
+        self.assertEqual(r["title"], "Alzeo GB10 Engine 12345678 · vLLM b12x")
+        self.assertIn("KV pool 4.77M", r["figures"])
+        phone = {s: d.replace(" ", "") for s, m, d in css_rules() if "max-width:720px" in "".join(m)}
+        self.assertIn("grid-area:4/1/5/4", phone[".bay .facts-line .figures"])
+        self.assertIn("grid-area:5/1/6/3", phone[".bay .facts-line .build"])
+        self.assertIn("grid-row:5", phone[".bay .foot .act"])
 
     def test_its_art_is_the_crystal_one_made_for_qwen4(self):
         ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -3247,9 +3693,9 @@ class EachLaneWearsItsMakersMark(unittest.TestCase):
                 hidden: [...document.querySelectorAll('#rack .mark, #lanes-list .mark')].map(m => m.getAttribute('aria-hidden')),
                 none, flash, video});
         """)
-        lanes = ["qwen.svg", "qwen.svg", "deepseek.svg", "blackfrost.svg", "nvidia.svg", "qwen.svg", "unsloth.svg", "thinkingmachines.svg",
+        lanes = ["mistral.svg", "qwen.svg", "qwen.svg", "deepseek.svg", "blackfrost.svg", "nvidia.svg", "qwen.svg", "unsloth.svg", "thinkingmachines.svg",
                  "qwen.svg", "ornith.svg", "nvidia.svg", "alephalpha.svg", "nvidia.svg", "liquid.svg", "liquid.svg", "qwen.svg", "minimax.svg",
-                 "minimax.svg", "nvidia.svg", "perplexity.svg", "mistral.svg", "ovis.svg"]   # Qwen4 35B-A3B, Qwen4 35B-A3B FP8,
+                 "minimax.svg", "nvidia.svg", "perplexity.svg", "mistral.svg", "ovis.svg"]   # Nano, Qwen4 35B-A3B, Qwen4 35B-A3B FP8,
         # DeepSeek V4.1 Flash 1214 (beta), Blackfrost AI's Cyber-Frost 35B FP8, Flash FP4-Local, flash, Unsloth GGUF, Inkling 2 Mini,
         # the 27B, Ornith, Super VL, Kolibri, Bolt, Liquid AI's LFM2.5 and LFM3, the two image lanes (Qwen-Image 2.1, MiniMax-H3-Image), video, NVIDIA's
         # speech recognizer (NVIDIA Nemotron Transcribe), Perplexity's embeddings model and Mistral's (both on the CPU), OvisOCR3
@@ -3276,7 +3722,7 @@ class EachLaneWearsItsMakersMark(unittest.TestCase):
         lanes = set(re.findall(r"lane: '([a-z0-9-]+)'", (pagejs.STATIC / "js" / "base.js").read_text()))
         self.assertEqual(lanes, {"27b", "flash", "kolibri", "nemotron", "nemotron-super", "flash-local", "ornith-122b",
                                  "flash-unsloth", "image", "video", "image-h3", "transcribe", "lfm25", "lfm3", "inkling", "qwen4-35b",
-                                 "qwen4-35b-fp8", "cyber-frost-35b", "deepseek-v41", "embeddings", "clipstral", "ocr"})
+                                 "qwen4-35b-fp8", "mistral-5-nano", "cyber-frost-35b", "deepseek-v41", "embeddings", "clipstral", "ocr"})
         for lane in lanes:
             self.assertRegex(css, r"--lane-%s:#[0-9a-f]{6};" % lane)
 
@@ -3395,6 +3841,7 @@ class TheBoxItIs(unittest.TestCase):
     const BIG = ['qwen38-flash.service', 'qwen38-image.service', 'qwen38-video.service', 'qwen38-kolibri.service',
                  'qwen38-nemotron-super.service', 'qwen38-flash-local.service', 'qwen38-ornith-122b.service',
                  'qwen38-flash-unsloth.service', 'qwen38-qwen4-35b-fp8.service', 'qwen38-cyber-frost-35b.service',
+                 'qwen38-mistral-5-nano.service',
                  'qwen38-deepseek-v41.service'];
     for (const u of BIG) units.units[u].enabled = '';
     const fits = %s === '64' ? ['qwen38-nemotron.service', 'qwen38-sglang.service', 'qwen38-embed.service'] : Object.keys(units.units);
@@ -3426,10 +3873,10 @@ class TheBoxItIs(unittest.TestCase):
 
     def test_a_64_gb_box_says_what_it_cannot_hold_and_which_box_it_is(self):
         r = self.page("64", 57.6)
-        # the two TensorFold lanes among them (v1.65.0): measured on a 128 GB box only; and the DeepSeek lane, whose
-        # weights alone hold 105.75 GiB on ds4-dfm-rs
-        self.assertEqual(r["notes"], ["needs a 128 GB DGX Spark"] * 11, r)
-        self.assertEqual(r["install"], ["needs a 128 GB DGX Spark"] * 11, r)   # the embed lane fits a 64 GB box
+        # the two TensorFold lanes among them (v1.65.0): measured on a 128 GB box only; the Mistral 5 Nano lane, whose
+        # weights alone are 63.3 GB of files (its card); and the DeepSeek lane, whose weights hold 105.75 GiB on ds4-dfm-rs
+        self.assertEqual(r["notes"], ["needs a 128 GB DGX Spark"] * 12, r)
+        self.assertEqual(r["install"], ["needs a 128 GB DGX Spark"] * 12, r)   # the embed lane fits a 64 GB box
         self.assertEqual(r["pool"], "Unified memory of this ASUS Ascent GX10, 64 GB, shared by CPU and GPU")
         self.assertEqual(r["box"], "ASUS Ascent GX10, 64 GB: the lanes that fit it, the others say they need 128 GB")
         self.assertIn("is not installed on this box. It needs a 128 GB DGX Spark, and this box is a 64 GB one.", r["toast"])
@@ -3725,6 +4172,14 @@ class EachLaneSaysItsEngine(unittest.TestCase):
         self.assertIn("EngineSGLang 0.0.0.dev1+g043cfc4aa", r["card"])
         # a lane that does not serve keeps its pin's version
         self.assertIn("EngineSGLang 1.0.0", r["other"])
+
+    def test_another_image_can_report_the_same_upstream_version(self):
+        body = self.LIVE.replace("pin: 'q', reports:", "pin: 'q', pinned: false, reports:")
+        r = run(self, body % "'0.0.0.dev1+g53295c697'")
+        self.assertEqual(r["ver"], "SGLang, another image")
+        self.assertIn("EngineSGLang, another image", r["card"])
+        r = run(self, body % "'0.0.0.dev1+g043cfc4aa'")
+        self.assertEqual(r["ver"], "SGLang 0.0.0.dev1+g043cfc4aa")
 
     def test_a_phone_capsule_keeps_the_lanes_state_and_a_bay_title_breaks_before_its_build(self):
         # 375 to 430 px: "Qwen3.8 27B NV..." left "ready" out of the capsule (captures of 2026-11-08), and a bay's title

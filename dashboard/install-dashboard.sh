@@ -100,6 +100,12 @@ sed -e "s|__PORT__|$PORT|g" -e "s|__BIND__|$BIND|g" -e "s|__USER__|$(id -un)|g" 
     -e "s|__AGENT_PORT__|$AGENT_PORT|g" -e "s|__AGENT_BIND__|$AGENT_BIND|g" \
     -e "s|__AGENT_UPSTREAM__|$AGENT_UPSTREAM|g" \
     "$HERE/qwen38-dashboard.service.template" > "$TMP_UNIT"
+# Keep the operator's relay port for reactivation. A changed marker must
+# also refresh a running cockpit when the script files are unchanged.
+if [ -f "$HOME/.config/qwen38/opencode.off" ]; then
+  echo "# OpenCode integration disabled" >> "$TMP_UNIT"
+  AGENT_PORT=0
+fi
 grep -q '__[A-Z][A-Z0-9_]*__' "$TMP_UNIT" && die "unsubstituted placeholder in unit"
 DASH_CHANGED=0
 cmp -s "$TMP_UNIT" "$INSTALLED" || { sudo install -m 644 "$TMP_UNIT" "$INSTALLED"; DASH_CHANGED=1; }
@@ -128,7 +134,7 @@ sudo systemctl enable --now "$UNIT"
 # an update owes the serving engine, the opencode limits, the box against what its clone
 # recommends), and a change to one alone left the old code in memory (found in review, 2026-10-17).
 # And the proxy's unit, whose ports the cockpit reads at its start (PORT=, PROXY_PORT=).
-if [ "$DASH_CHANGED" -eq 1 ] || stale_since "$UNIT" "$HERE"/*.py "$REPO_DIR/clients/oc-fit-limits.py" "$REPO_DIR/clients/oc-merge-limits.py" "$REPO_DIR/clients/oc-permissions.py" "$REPO_DIR/lanes/engine-inputs.py" "$REPO_DIR/lanes/conformity.py" "$REPO_DIR/lanes/boxmem.py" "$REPO_DIR/lanes/lane_registry.py" "$REPO_DIR/CHANGELOG.md" /etc/systemd/system/qwen38-keepalive.service; then
+if [ "$DASH_CHANGED" -eq 1 ] || stale_since "$UNIT" "$HERE"/*.py "$REPO_DIR/clients/oc-mistral-5-nano.py" "$REPO_DIR/clients/oc-fit-limits.py" "$REPO_DIR/clients/oc-merge-limits.py" "$REPO_DIR/clients/oc-permissions.py" "$REPO_DIR/lanes/engine-inputs.py" "$REPO_DIR/lanes/conformity.py" "$REPO_DIR/lanes/boxmem.py" "$REPO_DIR/lanes/lane_registry.py" "$REPO_DIR/CHANGELOG.md" /etc/systemd/system/qwen38-keepalive.service; then
   sudo systemctl try-restart "$UNIT"
 fi
 for _ in $(seq 1 15); do

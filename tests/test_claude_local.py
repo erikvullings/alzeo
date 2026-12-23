@@ -61,6 +61,25 @@ class Pair(unittest.TestCase):
         self.assertEqual(cl.claude_pair((555_000, 185_000), 1_010_000, 32_000)[:2], (578_000, 185_000))
         self.assertEqual(cl.claude_pair((990_000, 32_000), 0, 32_000)[:2], (1_013_000, 32_000))
 
+    def test_old_profile_cannot_override_a_smaller_served_window(self):
+        for window, cap in ((131072, 32000), (262144, 64000), (524288, 64000)):
+            with self.subTest(window=window):
+                ctx, answer, why = cl.claude_pair((959484, 64000), window, 32000)
+                self.assertEqual(answer, cap)
+                self.assertEqual(ctx - 23000 + answer, window - cl.STEP_MARGIN)
+                self.assertIn("served window", why)
+        for limits, window in (((73303, 32000), 131072), ((959484, 64000), 1048576)):
+            self.assertEqual(cl.claude_pair(limits, window, 32000)[:2], (limits[0] + 23000, limits[1]))
+
+    def test_smaller_actual_window_also_bounds_a_custom_answer(self):
+        for window in (8192, 32768, 131072):
+            with self.subTest(window=window):
+                ctx, answer, _ = cl.claude_pair((10_000, 262144), window, 8_000)
+                self.assertGreater(ctx - 11_000, 0)
+                self.assertGreater(answer, 0)
+                self.assertLessEqual(ctx - 11_000, 10_000)
+                self.assertLessEqual(ctx - 11_000 + answer, window)
+
     def test_a_smaller_output_setting_moves_the_block_with_it(self):
         # Claude Code subtracts min(its output setting, 20,000) + 3,000
         self.assertEqual(cl.claude_pair((205_000, 32_000), 262_144, 8_000)[0], 205_000 + 11_000)
@@ -101,6 +120,7 @@ class EndToEnd(unittest.TestCase):
     @classmethod
     def tearDownClass(cls):
         cls.server.shutdown()
+        cls.server.server_close()
 
     def setUp(self):
         self.d = pathlib.Path(tempfile.mkdtemp(prefix="claude-local-"))
@@ -109,7 +129,7 @@ class EndToEnd(unittest.TestCase):
         self.cfg.mkdir()
         (self.cfg / "api-key").write_text(KEY + "\n")
         (self.cfg / "opencode.json").write_text(json.dumps({"provider": {"flash-local": {
-            "options": {"baseURL": self.base + "/v1"},
+            "options": {"baseURL": self.base + "/v1", "apiKey": f"{{file:{self.cfg}/api-key}}"},
             "models": {"qwen3.8-flash-next-fp4": {"limit": {"context": 205_000, "input": 205_000, "output": 32_000}}}}}}))
         self.bin = self.d / "bin"
         self.bin.mkdir()
@@ -219,6 +239,53 @@ class EndToEnd(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertEqual(saw["env"]["CLAUDE_CODE_MAX_CONTEXT_TOKENS"], "205000")
 
+    def test_nano_without_opencode_follows_each_live_window(self):
+        # --no-opencode removes the generated file. Only the serving engine knows the window.
+        import runpy
+        profiles = runpy.run_path(str(REPO / "clients/oc-mistral-5-nano.py"))["WINDOWS"]
+        self.addCleanup(setattr, Fake, "models", Fake.models)
+        (self.cfg / "opencode.json").unlink()
+        (self.cfg / "opencode.off").touch()
+        for window, prompt, answer, _ in profiles.values():
+            with self.subTest(window=window):
+                Fake.models = {"data": [{"id": "mistral-5-nano", "max_model_len": window}]}
+                r, saw = self.launch(env={"QWEN38_PROXY_URL": self.base})
+                self.assertEqual(r.returncode, 0, r.stderr)
+                env = saw["env"]
+                self.assertEqual(env["CLAUDE_CODE_MAX_CONTEXT_TOKENS"], str(prompt + 23_000))
+                self.assertEqual(json.loads(env["CLAUDE_CODE_EXTRA_BODY"]), {"max_tokens": answer})
+                self.assertGreaterEqual(window - prompt - answer, cl.STEP_MARGIN)
+
+    def test_nano_does_not_read_stale_opencode_limits_after_opt_out(self):
+        self.addCleanup(setattr, Fake, "models", Fake.models)
+        name = "mistral-5-nano"
+        Fake.models = {"data": [{"id": name, "max_model_len": 1048576}]}
+        (self.cfg / "opencode.json").write_text(json.dumps({"provider": {"old": {"models": {
+            name: {"limit": {"context": 27000, "output": 8000}}}}}}))
+        params = {"QWEN38_PROXY_URL": self.base, "CLAUDE_CODE_MAX_OUTPUT_TOKENS": "8000"}
+        r, saw = self.launch(env=params)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(saw["env"]["CLAUDE_CODE_MAX_CONTEXT_TOKENS"], "38000")
+        (self.cfg / "opencode.off").touch()
+        r, saw = self.launch(env=params)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(saw["env"]["CLAUDE_CODE_MAX_CONTEXT_TOKENS"], "970000")
+        self.assertEqual(json.loads(saw["env"]["CLAUDE_CODE_EXTRA_BODY"]), {"max_tokens": 64_000})
+        r, saw = self.launch(env={**params, "CLAUDE_CODE_MAX_CONTEXT_TOKENS": "43210",
+                                  "CLAUDE_CODE_EXTRA_BODY": '{"max_tokens": 987}'})
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(saw["env"]["CLAUDE_CODE_MAX_CONTEXT_TOKENS"], "43210")
+        self.assertEqual(json.loads(saw["env"]["CLAUDE_CODE_EXTRA_BODY"]), {"max_tokens": 987})
+
+    def test_nano_fallback_requires_a_recognized_serving_window(self):
+        self.addCleanup(setattr, Fake, "models", Fake.models)
+        for name, window in (("mistral-5-nano", 0), ("mistral-5-nano", 1000000), ("other", 1048576)):
+            with self.subTest(name=name, window=window):
+                Fake.models = {"data": [{"id": name, "max_model_len": window}]}
+                r, saw = self.launch()
+                self.assertEqual(r.returncode, 0, r.stderr)
+                self.assertEqual(saw["env"]["CLAUDE_CODE_MAX_CONTEXT_TOKENS"], "205000")
+
     def test_the_probe_goes_to_the_box_even_with_an_http_proxy_set(self):
         # urllib followed http_proxy, and the key went out in clear to it unless no_proxy named
         # 127.0.0.1 (found in review, 2026-10-24); Claude Code is told to go direct too
@@ -231,6 +298,7 @@ class EndToEnd(unittest.TestCase):
                 self.send_response(502); self.send_header("Content-Length", "0"); self.end_headers()
         proxy = ThreadingHTTPServer(("127.0.0.1", 0), Proxy)
         threading.Thread(target=proxy.serve_forever, daemon=True).start()
+        self.addCleanup(proxy.server_close)
         self.addCleanup(proxy.shutdown)
         url = f"http://127.0.0.1:{proxy.server_address[1]}"
         r, saw = self.launch(env={"http_proxy": url, "HTTP_PROXY": url, "no_proxy": "localhost"})
@@ -247,6 +315,7 @@ class EndToEnd(unittest.TestCase):
                 self.send_response(401); self.send_header("Content-Length", "0"); self.end_headers()
         srv = ThreadingHTTPServer(("127.0.0.1", 0), Refusing)
         threading.Thread(target=srv.serve_forever, daemon=True).start()
+        self.addCleanup(srv.server_close)
         self.addCleanup(srv.shutdown)
         r, saw = self.launch(env={"CLAUDE_LOCAL_URL": f"http://127.0.0.1:{srv.server_address[1]}"})
         self.assertEqual(r.returncode, 1)
@@ -257,6 +326,26 @@ class EndToEnd(unittest.TestCase):
         self.assertEqual(r.returncode, 1)
         self.assertIn("lists no model", r.stderr)
         self.assertNotIn("Traceback", r.stderr)
+
+    def test_model_discovery_stops_at_redirects(self):
+        destination = self.base + "/v1/models"
+
+        class Redirect(Fake):
+            def do_GET(self):
+                self.send_response(302)
+                self.send_header("Location", destination)
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+
+        srv = ThreadingHTTPServer(("127.0.0.1", 0), Redirect)
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        self.addCleanup(srv.server_close)
+        self.addCleanup(srv.shutdown)
+        r, saw = self.launch(env={"CLAUDE_LOCAL_URL": f"http://127.0.0.1:{srv.server_port}"})
+        self.assertEqual(Fake.seen, [])
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("answered HTTP 302", r.stderr)
+        self.assertIsNone(saw)
 
     def test_the_proxy_s_own_words_are_said(self):
         """It knows a lane that starts from none at all; this said "a lane may be starting" of both, and of
@@ -272,6 +361,7 @@ class EndToEnd(unittest.TestCase):
                 self.wfile.write(raw)
         srv = ThreadingHTTPServer(("127.0.0.1", 0), Saying)
         threading.Thread(target=srv.serve_forever, daemon=True).start()
+        self.addCleanup(srv.server_close)
         self.addCleanup(srv.shutdown)
         url = f"http://127.0.0.1:{srv.server_address[1]}"
         for given in (url, url + "/v1", url + "/v1/"):
@@ -322,7 +412,9 @@ class EndToEnd(unittest.TestCase):
         self.assertIsNone(saw)
 
     def test_no_proxy_at_the_configured_address_is_said(self):
-        (self.cfg / "opencode.json").write_text(json.dumps({"provider": {"x": {"options": {"baseURL": "http://127.0.0.1:1/v1"}}}}))
+        (self.cfg / "opencode.json").write_text(json.dumps({"provider": {"x": {"options": {
+            "baseURL": "http://127.0.0.1:1/v1", "apiKey": f"{{file:{self.cfg}/api-key}}",
+        }}}}))
         r, saw = self.launch()
         self.assertEqual(r.returncode, 1)
         self.assertIn("nothing of this box answers at http://127.0.0.1:1", r.stderr)
@@ -359,6 +451,48 @@ class TheCommandsOfClaudeCode(unittest.TestCase):
 
 
 class TheProxyItReaches(unittest.TestCase):
+    def test_only_the_local_proxy_is_selected_implicitly(self):
+        from unittest.mock import patch
+        proxy = "http://127.0.0.1:31001"
+        with patch.dict(os.environ, {"CLAUDE_LOCAL_URL": "", "QWEN38_PROXY_URL": proxy}):
+            for url in ("https://provider.invalid/v1", "http://127.0.0.1:1@provider.invalid/v1",
+                        "http://127.0.0.1:12/prefix/v1", "http://localhost:61001/v1",
+                        "http://127.0.0.1:65536/v1", "http://127.0.0.1:0/v1"):
+                with self.subTest(url=url):
+                    key = f"{{file:{cl.CONFIG_DIR}/api-key}}"
+                    cfg = {"provider": {"custom": {"options": {"baseURL": url, "apiKey": key}}}}
+                    self.assertEqual(cl.proxy_base(cfg), proxy)
+                    cfg["provider"]["local"] = {"options": {"baseURL": "http://127.0.0.1:31002/v1", "apiKey": key}}
+                    self.assertEqual(cl.proxy_base(cfg), "http://127.0.0.1:31002")
+            with patch.dict(os.environ, {"CLAUDE_LOCAL_URL": "https://box.invalid/v1"}):
+                self.assertEqual(cl.proxy_base({}), "https://box.invalid")
+
+    def test_another_loopback_provider_never_receives_the_box_key(self):
+        from unittest.mock import patch
+        proxy = "http://127.0.0.1:31001"
+        home = pathlib.Path("/work/test-home")
+        with patch.dict(os.environ, {"HOME": str(home), "CLAUDE_LOCAL_URL": "", "QWEN38_PROXY_URL": proxy}), \
+                patch.object(cl, "CONFIG_DIR", home / ".config/qwen38"):
+            external = "http://127.0.0.1:31009/v1"
+            for key in (None, "other-key", {}, "{env:PRIVATE_KEY}", "{file:~/.config/other/api-key}"):
+                with self.subTest(key=key):
+                    custom = {"baseURL": external}
+                    if key is not None:
+                        custom["apiKey"] = key
+                    cfg = {"provider": {"custom": {"options": custom}}}
+                    self.assertEqual(cl.proxy_base(cfg), proxy)
+                    cfg["provider"]["nano"] = {"options": {
+                        "baseURL": "http://127.0.0.1:31002/v1/",
+                        "apiKey": "{file:~/.config/qwen38/api-key}",
+                    }}
+                    self.assertEqual(cl.proxy_base(cfg), "http://127.0.0.1:31002")
+            # Two inconsistent entries must not pick a destination by insertion order.
+            cfg["provider"]["old"] = {"options": {
+                "baseURL": "http://127.0.0.1:31003/v1",
+                "apiKey": f"{{file:{home}//.config/qwen38/api-key}}",
+            }}
+            self.assertEqual(cl.proxy_base(cfg), proxy)
+
     def test_with_no_opencode_config_the_launchers_port(self):
         # with --no-opencode there is no opencode.json, and the default port missed a box whose
         # proxy listens elsewhere (found in review, 2026-10-24); checked in this process, so no old
@@ -368,8 +502,10 @@ class TheProxyItReaches(unittest.TestCase):
                         else os.environ.pop("QWEN38_PROXY_URL", None))
         os.environ["QWEN38_PROXY_URL"] = "http://127.0.0.1:31001"
         self.assertEqual(cl.proxy_base({}), "http://127.0.0.1:31001")
-        self.assertEqual(cl.proxy_base({"provider": {"x": {"options": {"baseURL": "http://127.0.0.1:30001/v1"}}}}),
-                         "http://127.0.0.1:30001")
+        cfg = {"provider": {"x": {"options": {"baseURL": "http://127.0.0.1:30001/v1"}}}}
+        self.assertEqual(cl.proxy_base(cfg), "http://127.0.0.1:31001")
+        cfg["provider"]["x"]["options"]["apiKey"] = f"{{file:{cl.CONFIG_DIR}/api-key}}"
+        self.assertEqual(cl.proxy_base(cfg), "http://127.0.0.1:30001")
 
 
 class TheInstallerWritesIt(unittest.TestCase):

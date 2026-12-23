@@ -416,6 +416,9 @@ def full_run(record, off=(), args=()):
     mem.write_text(MEMINFO)
     copy_root(script.parent)      # what install.sh reads beside itself (its templates, its helpers), each at its place
     shutil.copytree(REPO / "dashboard", script.parent / "dashboard", dirs_exist_ok=True)
+    # Nano computes its local runtime tag from this nested recipe even in --units-only mode.
+    recipe = pathlib.Path("images/nano-gb10/Dockerfile")
+    shutil.copyfile(REPO / recipe, mkfile(script.parent / recipe))
     stubs = wall._tmp("left-out-stubs-")
     calls = stubs / "calls"
     calls.touch()

@@ -119,7 +119,8 @@ Served model names: `qwen3.8-27b` (27B lane, both context modes),
 `kolibri-1` (Kolibri lane), `nemotron-3.5-bolt` (Nemotron lane), `nemotron-3.5-super-vl`
 (Nemotron Super lane), `ornith-1.5-122b` (Ornith lane), `lfm2.5-24b-a2b` (Liquid AI LFM2.5 24B-A2B lane),
 `lfm3-1.7b` (Liquid AI LFM3 lane), `inkling-2-mini` (Inkling 2 Mini lane), `qwen4-35b-a3b` (Qwen4 35B-A3B lane),
-`qwen4-35b-a3b-fp8` (Qwen4 35B-A3B FP8 lane), `cyber-frost-35b-fp8` (Cyber-Frost 35B FP8 lane) and
+`qwen4-35b-a3b-fp8` (Qwen4 35B-A3B FP8 lane), `cyber-frost-35b-fp8` (Cyber-Frost 35B FP8 lane),
+`mistral-5-nano` (Mistral 5 Nano) and
 `deepseek-v4.1-flash` (DeepSeek V4.1 Flash 1214 lane, beta). Send the name, not the checkpoint path. A client set up for one lane
 keeps working on another: SGLang answers any name, and on the vLLM lanes, whose vLLM
 refuses a model it does not serve, the proxy gives such a request the served name
@@ -185,6 +186,17 @@ and `ultra` xhigh), top-level or in `chat_template_kwargs`, and `enable_thinking
 `tool_calls`. `/v1/systemone` is not served on it: System One is not measured on Qwen4 yet. Its window
 is 1,048,576 tokens, and its KV cache holds it whole (1,278,336 tokens at its share of 0.72).
 
+[Mistral 5 Nano](mistral-5-nano-lane.md) accepts text, image attachments and tool calls.
+[Try the included screenshot](mistral-5-nano-lane.md#try-a-screenshot) with Python 3. For OpenAI chat,
+set `reasoning_effort` at the top level. For Anthropic Messages, use `output_config.effort`. The available
+levels are `low`, `high` and `max`. The proxy maps `none` and `minimal` to `low`, `medium` to `high` and
+`xhigh` to `max`. Even `low` allows reasoning tokens. Allow room for them in the output budget.
+The [automatic warmup](mistral-5-nano-lane.md#first-turn-and-cache) uses clean client sessions.
+Including project instructions requires an explicit local command. Choose
+[128K to 1M per request](mistral-5-nano-lane.md#context-and-memory) at load time. The
+[OpenCode compaction table](mistral-5-nano-lane.md#when-opencode-compacts) shows when
+a long session normally switches to a summary.
+
 The two TensorFold lanes, Qwen4 35B-A3B FP8 and Cyber-Frost 35B FP8 (TensorFold as MiaAI-Lab's recipe builds it,
 [docs/tensorfold-lanes.md](tensorfold-lanes.md)), take text and images (50 a request at most) and render Qwen's chat
 template for Qwen4, with the same four levels. TensorFold takes a `reasoning_effort` of `none`, `minimal`, `low`,
@@ -224,11 +236,14 @@ with a 400 `context_too_long` (`code: context_length_exceeded`, the code
 opencode compacts on), whose message names the count, the limit and the pool;
 while a flash lane serves at its 262K window (Flash-Next, or FP4-Local without its 1M option), the limit is also held under its one-prompt
 ceiling (`FLASH_PROMPT_CEILING_TOKENS`, 250,000 by default), which keeps a long
-flash prefill off the memory edge. The engine itself refuses a request whose
-prompt plus `max_tokens` passes its window (262,144 tokens on most lanes;
-1,010,000 on the 27B in 1M mode; 1,048,576 on Super VL, Ornith, and FP4-Local
-with its 1M option, the Inkling 2 Mini lane and the Qwen4 35B-A3B lane; 524,288 on the two TensorFold lanes; 131,072 on the
-Liquid AI LFM2.5 24B-A2B lane). A 413 means a body over `MAX_BODY_BYTES` (256 MiB), refused before a
+flash prefill off the memory edge.
+
+The prompt and reply share the model's window. Nano uses the window selected at load, from
+131,072 to 1,048,576 tokens. Flash-Next and Nemotron Bolt have 262,144 tokens. The 27B
+in 1M mode has 1,010,000. Super VL, Ornith, Inkling 2 Mini and Qwen4 35B-A3B support
+1,048,576, as do FP4-Local and Flash-Next Unsloth with their 1M options. The limit is
+524,288 on the two TensorFold lanes and DeepSeek V4.1 Flash, and 131,072 on the
+Liquid AI LFM2.5 24B-A2B lane. A 413 means a body over `MAX_BODY_BYTES` (256 MiB), refused before a
 byte of it is read.
 
 The network's share of the port is bounded (proxy v6.41). Another machine holds
@@ -268,8 +283,12 @@ below (`0` turns a ceiling off).
   model and the timeouts you set yourself are kept (an extra body of yours without
   `max_tokens` gets the lane's, and an `ANTHROPIC_MODEL` naming a Claude model is
   said, as Claude Code then sizes the context for that model); the endpoint and the
-  key are always the box's, unless `CLAUDE_LOCAL_URL` names another proxy. It
-  reaches the box directly, never through an HTTP proxy your shell names, and tells
+  key come from the box. Set `CLAUDE_LOCAL_URL` to use another trusted proxy.
+  Model discovery uses a loopback address from the generated provider file
+  only when its provider references the box's API key file. With no match or
+  conflicting addresses it uses the proxy port saved in the launcher.
+  It rejects redirects, reaches the box directly, bypasses
+  any HTTP proxy your shell names, and tells
   Claude Code to do the same. The installer leaves any other `claude-local` where it is, but
   for the one the reply to discussion #59 gave to copy there (2026-10-22): that
   one is kept beside it as `claude-local.from-59`, and replaced. The pair comes
@@ -280,9 +299,11 @@ below (`0` turns a ceiling off).
   answer budget (228,000 and 32,000 on Qwen3.8 Flash-Next FP4-Local, 578,000 and 185,000 on
   the 27B in its 1M mode). opencode may reach one worst step past its context,
   and that step is the margin left for what Claude Code adds to a prompt and
-  only estimates. A lane opencode has no limits for gets 205,000 and 32,000,
-  which fit every lane's window, every pool measured on a 128 GB box and Bolt's
-  on a 64 GB one; the 27B's pool on a 64 GB box is smaller (opencode's fit gives
+  only estimates. With OpenCode disabled, the launcher skips its file.
+  [Mistral 5 Nano](mistral-5-nano-lane.md#using-claude-local-without-opencode)
+  supplies its current window even on those installations. The fallback for
+  other lanes missing limits is 205,000 and 32,000, bounded by the serving
+  window. The 27B's pool on a 64 GB box is smaller (opencode's fit gives
   it 37,000 and 12,000 there), and with opencode off it is the proxy's refusal of
   a prompt past the pool that makes Claude Code compact. It does not set `CLAUDE_CODE_ATTRIBUTION_HEADER=0`:
   on the Ornith lane Claude Code reused 36 to 38% of its prompts from the cache

@@ -711,6 +711,46 @@ class TheRollbackSpeaks(unittest.TestCase):
         left = json.loads((home / ".config" / "opencode" / "opencode.json").read_text())
         return r.returncode, r.stdout + r.stderr, left
 
+    def test_roll_back_the_permissions_added_to_a_managed_jsonc(self):
+        text = INSTALL.read_text()
+        start = text.index('OC_USER_CFG="$HOME/.config/opencode/opencode.json"\n# A box with no opencode config')
+        merge = text[start:text.index("# A fresh install of v1.56.0", start)]
+        for sibling in (False, True):
+            with self.subTest(sibling=sibling), tempfile.TemporaryDirectory() as tmp:
+                folder = pathlib.Path(tmp) / ".config/opencode"
+                folder.mkdir(parents=True)
+                config = folder.with_name("qwen38")
+                config.mkdir()
+                source = json.dumps({"provider": {"qwen38": {}}})
+                (config / "opencode.json").write_text(source)
+                plain, commented = folder / "opencode.json", folder / "opencode.jsonc"
+                commented.write_text("// retain this\n" + source)
+
+                def install_block(block, major):
+                    head = ('set -euo pipefail\nOPENCODE=1\nOC_WAS_2=1\n'
+                            f'REPO_DIR="{REPO}"\nCONFIG_DIR="{config}"\nOC_SERVE_MAJOR={major}\n')
+                    r = subprocess.run(["bash", "-c", head + block], text=True, timeout=60, capture_output=True,
+                                       env={"HOME": tmp, "PATH": "/usr/bin:/bin"})
+                    self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+                    return r.stdout + r.stderr
+
+                install_block(merge, 2)
+                self.assertFalse(plain.exists())
+                before = json.loads(commented.read_text().split("\n", 1)[1])
+                self.assertTrue(before.pop("permissions"))
+                personal = '{"permissions":[{"action":"*","resource":"*","effect":"allow"}]}'
+                if sibling:
+                    plain.write_text(personal)
+                log = install_block(rollback(), 1)
+                self.assertTrue(commented.read_text().startswith("// retain this\n"))
+                self.assertEqual(json.loads(commented.read_text().split("\n", 1)[1]), before)
+                self.assertEqual(plain.exists(), sibling)
+                if sibling:
+                    self.assertEqual(plain.read_text(), personal)
+                    self.assertIn("NOTE", log)
+                else:
+                    self.assertNotIn("NOTE", log)
+
     def test_our_array_is_taken_out_in_silence(self):
         import importlib.util
         spec = importlib.util.spec_from_file_location("ocm", REPO / "clients/oc-merge-limits.py")
@@ -1286,19 +1326,46 @@ class AFreshBoxGetsAConfigOpencodeCanUse(unittest.TestCase):
         return text[start:end]
 
     def run_it(self, existing=None,
-               generated='{"provider": {"qwen38": {}}, "model": "qwen38/qwen3.8-27b"}\n'):
+               generated='{"provider": {"qwen38": {}}, "model": "qwen38/qwen3.8-27b"}\n',
+               filename="opencode.json", major="2"):
         home = pathlib.Path(tempfile.mkdtemp(prefix="oc-cfg-"))
+        self.addCleanup(shutil.rmtree, home)
         cfg_dir = home / ".config" / "qwen38"
         cfg_dir.mkdir(parents=True)
         (cfg_dir / "opencode.json").write_text(generated)
-        user = home / ".config" / "opencode" / "opencode.json"
+        user = home / ".config" / "opencode" / filename
         if existing is not None:
             user.parent.mkdir(parents=True)
             user.write_text(existing)
-        prelude = f'CONFIG_DIR="{cfg_dir}"; REPO_DIR="{REPO}"\n'
+        prelude = f'CONFIG_DIR="{cfg_dir}"; REPO_DIR="{REPO}"; export OC_MAJOR="{major}"\n'
         r = subprocess.run(["bash", "-c", "set -euo pipefail\n" + prelude + self.block()],
                            capture_output=True, text=True, env={"HOME": str(home), "PATH": "/usr/bin:/bin"})
         return r.returncode, r.stdout + r.stderr, user
+
+    def test_personal_jsonc_or_legacy_config_is_not_an_empty_home(self):
+        personal = '// Mine\n{"provider":{"other":{}},"model":"other/mine"}\n'
+        for filename, major in (("opencode.jsonc", "2"), ("opencode.jsonc", "1"), ("config.json", "1")):
+            with self.subTest(filename=filename, major=major):
+                rc, out, user = self.run_it(existing=personal, filename=filename, major=major)
+                self.assertEqual(rc, 0, out)
+                self.assertEqual(user.read_text(), personal)
+                self.assertFalse(user.with_name("opencode.json").exists(), out)
+                self.assertIn("docs/opencode.md", out)
+
+    def test_v2_ignores_the_v1_config_filename(self):
+        rc, out, user = self.run_it(existing="{}", filename="config.json")
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(user.read_text(), "{}")
+        self.assertIn("qwen38", json.loads(user.with_name("opencode.json").read_text())["provider"])
+
+    def test_a_managed_jsonc_alone_gets_the_new_lane(self):
+        rc, out, user = self.run_it(existing='// Mine\n{"provider":{"qwen38":{}}}\n',
+                                    generated='{"provider":{"qwen38":{}, "flashnext":{}}}',
+                                    filename="opencode.jsonc")
+        self.assertEqual(rc, 0, out)
+        self.assertIn("flashnext", json.loads(user.read_text().removeprefix("// Mine\n"))["provider"])
+        self.assertTrue(user.read_text().startswith("// Mine\n"))
+        self.assertFalse(user.with_name("opencode.json").exists())
 
     def test_no_config_gets_this_repos(self):
         rc, out, user = self.run_it()

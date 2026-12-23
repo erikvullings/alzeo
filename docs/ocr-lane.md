@@ -138,6 +138,11 @@ so in the lane's card; one stopped since the box booted, as its Load stops it, i
 Flash 1214 lane (beta) takes the box alone (about 4 GiB left at its lowest): this lane does not start beside it, nor while
 the box boots it, and its Load stops this lane first.
 
+[Mistral 5 Nano](mistral-5-nano-lane.md) also takes turns with OvisOCR3. It left as little as
+[12.66 GiB available](mistral-5-nano-evidence.md#can-32-separate-histories-stay-in-cache) with 32 long histories on Maximum.
+OCR requires 16 GiB. If both services are enabled at boot, Nano starts first and OCR waits
+for a manual start after Nano stops. The cockpit shows the stop step before you confirm.
+
 ## Memory beside the lane that serves
 
 Measured on the reference box on 2026-12-02 from 20:30 to 20:59, beside the 27B as v1.61.0 serves it (SGLang 1.0.0,

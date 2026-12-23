@@ -56,7 +56,7 @@ class Staged(unittest.TestCase):
         (self.t / "meminfo").write_text(f"MemTotal:       127535932 kB\nMemAvailable:   {int(gib * 1048576)} kB\n")
 
     def systemctl(self, n=0):
-        return f'systemctl(){{ case "$*" in "show -p NRestarts --value qwen38-ocr.service") echo {n} ;; *) return 3 ;; esac; }}; '
+        return f'systemctl(){{ case "$*" in "show -p NRestarts --value qwen38-ocr.service") echo {n} ;; "show -p ActiveState -p Job --value qwen38-mistral-5-nano.service") echo inactive ;; *) return 3 ;; esac; }}; '
 
     def whole(self, unit):
         """Every file the head checks, and the PDF reader."""
@@ -148,13 +148,15 @@ class ItsHead(Staged):
         flash, vl, kol, stock, q4 = ("qwen38-flash.service", "qwen38-nemotron-super.service", "qwen38-kolibri.service", "qwen38-sglang.service",
                                      "qwen38-qwen4-35b.service")
 
-        def starts(states, enabled=(), since=(), n=0):
+        def starts(states, enabled=(), since=(), n=0, nano_job=""):
             """states: each unit's ActiveState; enabled: the units enabled at boot; since: those that were up since the box booted."""
             fake = ('systemctl(){ case "$*" in "show -p NRestarts --value qwen38-ocr.service") echo %d ;; '
+                    '"show -p ActiveState -p Job --value qwen38-mistral-5-nano.service") echo %s; echo %s ;; '
                     '"show -p ActiveState --value "*) case "$5" in %s *) echo inactive ;; esac ;; '
                     '"-q is-enabled "*) case "$3" in %s) return 0 ;; *) return 1 ;; esac ;; '
                     '"show -p ActiveEnterTimestampMonotonic --value "*) case "$5" in %s) echo 81234567 ;; *) echo 0 ;; esac ;; '
-                    '*) return 3 ;; esac; }; ') % (n, " ".join(f"{u}) echo {s} ;;" for u, s in states.items()),
+                    '*) return 3 ;; esac; }; ') % (n, states.get("qwen38-mistral-5-nano.service", "inactive"), nano_job,
+                                                  " ".join(f"{u}) echo {s} ;;" for u, s in states.items()),
                                                     "|".join(enabled) or "none", "|".join(since) or "none")
             r = subprocess.run(["bash", "-c", fake + "sleep(){ :; }; " + head + " exit 0"], capture_output=True, text=True)
             return r.returncode, r.stderr
@@ -179,6 +181,20 @@ class ItsHead(Staged):
                           f"this lane holds {holds}: ", said)
             self.assertEqual(lc.parse_preflight(said.splitlines())["verdict"], "lacks room", said)
         self.assertEqual(starts({ds: "inactive"}, (ds,), (ds,))[0], 0)
+        # A long Nano turn can leave less than our 16 GiB startup budget even
+        # when this snapshot looks safe. Check systemd restarts as well.
+        nano = "qwen38-mistral-5-nano.service"
+        for state, repeats in (("active", 0), ("activating", 0), ("reloading", 0),
+                               ("active", 2), ("deactivating", 1), ("refreshing", 0)):
+            rc, said = starts({nano: state}, (nano,), (), n=repeats)
+            self.assertEqual(rc, 78, (state, repeats, said))
+            self.assertIn(f"{nano} leaves", said)
+            self.assertEqual(lc.parse_preflight(said.splitlines())["verdict"], "lacks room")
+        self.assertEqual(starts({nano: "inactive"}, (nano,), (nano,))[0], 0)
+        self.assertEqual(starts({nano: "inactive"}, (nano,))[0], 0)
+        self.assertEqual(starts({nano: "inactive"}, (nano,), nano_job="42")[0], 78)
+        self.assertEqual(starts({nano: "failed"}, (), nano_job="42")[0], 78)
+        self.assertEqual(starts({nano: "failed"}, (nano,), ())[0], 0)
         # stopped since the box booted (its Load in its turn), failed for good, the flash lane on its way (it sizes itself by what
         # is left), another lane, Kolibri-1 in NVFP4, a start of systemd's own after a death (the room it asks alone)
         for states, enabled, since, n in (({vl: "inactive"}, (vl,), (vl,), 0), ({vl: "failed"}, (vl,), (), 0),
@@ -354,6 +370,7 @@ class AnUpdateKeepsTheCodeTheFrontRuns(Staged):
         old.mkdir()
         (old / "ocr_pages.py").write_text("x")
         front = subprocess.Popen([sys.executable, "-I", "-c", "import time; time.sleep(60)", str(old / "ocr-server.py")])
+        self.addCleanup(front.wait, timeout=5)
         self.addCleanup(front.kill)
         self.run_drop(cfg, installed, front.pid)
         self.assertTrue((old / "ocr_pages.py").exists(), "the folder the running front reads ocr_pages.py from was dropped")

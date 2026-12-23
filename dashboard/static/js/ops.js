@@ -11,7 +11,7 @@ on('engine_fast', d => {
   setText('tr-wait', none ? 'none' : String(waitingReqs(l)));
   setText('tr-tok', none ? 'none' : fmtN(physTokens(l)));
   if (none){ SERIES.req = []; } else push('req', runningReqs(l));
-  drawSpark($('tr-spark'), 'req', cssVar('--brand'), Math.max(4, F.maxRun || 4), {what: 'Requests running', empty: none ? 'no text engine' : 'quiet so far'});
+  drawSpark($('tr-spark'), 'req', cssVar('--brand'), requestScale('req'), {what: 'Requests running', empty: none ? 'no text engine' : 'quiet so far'});
 });
 // a readout that holds words ("none", "no draft model") is no figure: it wears the words' size, in the same box
 afterApply(() => document.querySelectorAll('.readout .v').forEach(v => v.classList.toggle('word', /[a-z]{4}/.test(v.textContent))));
@@ -86,7 +86,7 @@ on('decode', d => {
 // test holds to the lanes whose installer stands on vllm-lane.sh, by its name; their names are the
 // cockpit's: a copy of them said "Nemotron" where every other view says "Nemotron Bolt" (found in
 // review, 2026-10-20).
-const VLLM_UNITS = [KOLIBRI_UNIT, NEMOTRON_UNIT, NEMOTRON_SUPER_UNIT, FLASH_LOCAL_UNIT, ORNITH_UNIT, LFM3_UNIT];
+const VLLM_UNITS = [KOLIBRI_UNIT, NEMOTRON_UNIT, NEMOTRON_SUPER_UNIT, FLASH_LOCAL_UNIT, ORNITH_UNIT, LFM3_UNIT, MISTRAL_5_NANO_UNIT];
 const VLLM_LANE_NAME = Object.fromEntries(VLLM_UNITS.map(u => [u, LANE_NAME[u]]));
 on('metrics', d => {
   if (!d.lane){
@@ -959,7 +959,8 @@ function defaultLogSource(){
     : u === LFM25_UNIT ? 'qwen38-lfm25' : u === LFM3_UNIT ? 'qwen38-lfm3' : u === INKLING_UNIT ? 'qwen38-inkling'
     : u === MUSE_GLIMMER_UNIT ? 'qwen38-muse-glimmer'
     : u === QWEN4_35B_UNIT ? 'qwen38-qwen4-35b' : u === QWEN4_35B_FP8_UNIT ? 'qwen38-qwen4-35b-fp8'
-    : u === CYBER_FROST_35B_UNIT ? 'qwen38-cyber-frost-35b' : u === DEEPSEEK_V41_UNIT ? 'qwen38-deepseek-v41'
+    : u === CYBER_FROST_35B_UNIT ? 'qwen38-cyber-frost-35b' : u === MISTRAL_5_NANO_UNIT ? 'qwen38-mistral-5-nano'
+    : u === DEEPSEEK_V41_UNIT ? 'qwen38-deepseek-v41'
     : BESIDE_UNITS.has(u) ? u.replace(/\.service$/, '') : 'qwen38-sglang';
 }
 let logPicked = false;     // the source was picked with the lanes' states in hand
@@ -1006,6 +1007,16 @@ on('agent', d => { const o = $('log-opt-agent'); if (o) o.hidden = !d.enabled; }
 
 // ── Settings ──────────────────────────────────────────────────────────────────
 on('opencode', d => {
+  if (d.enabled === false){
+    show('oc-limdef-k', false); show('oc-limdef', false);
+    cap('oc-cap', 'off', ''); setText('oc-state', 'off (installed with --no-opencode)' + (d.off_note ? `, ${d.off_note}` : ''));
+    setText('oc-default', d.real.present ? 'Personal config present' : 'No OpenCode config found');
+    setText('oc-launcher', d.launcher.present ? 'Present, unmanaged' : 'none');
+    for (const id of ['oc-limdef-k','oc-limdef','oc-lim27','oc-limflash','oc-fit']) setText(id, 'off');
+    $('oc-fit').className = 'wrap';
+    show('oc-cmd', false); setText('oc-note', 'Switches leave your OpenCode default model alone. Turn the integration back on with ./install.sh --with-opencode');
+    badge('settings', '', ''); return;
+  }
   const bad = d.real.error ? 'unknown: the config does not parse' : null;
   // OpenCode 2's limits of the Qwen4 lane carry the window in context and the compaction's in input (oc-fit-limits.py, v2_limits)
   const lim = l => bad || (l && l.context ? `${fmtN(l.context)} context, ${l.input && l.input < l.context ? `${fmtN(l.input)} input, ` : ''}${fmtN(l.output || 0)} out` : 'not declared');
@@ -1021,22 +1032,17 @@ on('opencode', d => {
     setText('oc-limdef-k', `Limits, ${defKey.includes('/') ? defKey.split('/').slice(1).join('/') : defKey}`);
     setText('oc-limdef', lim(defLim));
   }
-  if (!d.enabled){
-    show('oc-limdef-k', false); show('oc-limdef', false);
-    cap('oc-cap', 'off', ''); setText('oc-state', 'off (installed with --no-opencode)' + (d.off_note ? `, ${d.off_note}` : ''));
-    setText('oc-default', d.real.present ? (bad || d.real.default || 'none') + ' (your own config, never touched)' : 'no opencode config on this box');
-    setText('oc-launcher', d.launcher.present ? (d.launcher.ours ? 'this repo’s oc is still there (stale)' : 'a foreign oc') : 'none');
-    show('oc-cmd', false); setText('oc-note', 'Switches leave your opencode default model alone. Turn the integration back on with ./install.sh --with-opencode');
-    badge('settings', '', ''); return;
-  }
   const ok = d.follows;
   cap('oc-cap', ok === true ? 'follows the lane' : ok === false ? 'differs' : 'on', ok === true ? 'ok' : ok === false ? 'warn' : '');
   setText('oc-state', 'on, config ' + (d.real.error ? `present but unreadable (${d.real.error})` : d.real.present ? 'present' : 'missing (copy ~/.config/qwen38/opencode.json to ~/.config/opencode/)'));
   setText('oc-default', (bad || d.real.default || 'none') + ': ' + d.why);
   setText('oc-launcher', d.launcher.present ? (!d.launcher.ours ? 'a foreign oc, launcher not installed' : d.launcher.major === 2 ? 'oc, OpenCode 2: an answer goes up to the model’s own output limit' : d.launcher.cap ? `oc, output cap ${fmtN(d.launcher.cap)}` : 'oc') : 'missing (re-run ./install.sh)');
   const f = d.fit;
-  setText('oc-fit', !f ? 'unknown until an engine serves' : f.ok ? `fits: prompt up to ${fmtN(f.prompt ?? f.context)} of ${fmtN(f.prompt_cap)}, with the answer ${fmtN(f.worst)} of ${fmtN(f.usable)}`
-    : `too large, ${f.why}: ${fmtN(f.asked)} asked, ${fmtN(f.limit)} servable`);
+  // OpenCode 2's point after its files are merged, a personal buffer or the Nano lane's late one included, or none when
+  // its automatic compaction is off (cockpit.py fit_verdict, review of the Nano lane R17)
+  const at = !f || !('compacts_at' in f) ? '' : f.compacts_at == null ? ', automatic compaction off' : `, compacting at ${fmtN(f.compacts_at)}`;
+  setText('oc-fit', !f ? 'unknown until an engine serves' : f.ok ? `fits: prompt up to ${fmtN(f.prompt ?? f.context)} of ${fmtN(f.prompt_cap)}, with the answer ${fmtN(f.worst)} of ${fmtN(f.usable)}${at}`
+    : `too large, ${f.why}: ${fmtN(f.asked)} asked, ${fmtN(f.limit)} servable${at}`);
   $('oc-fit').className = 'wrap' + (f && !f.ok ? ' warn-t' : '');
   show('oc-cmd', true);
   setText('oc-note', (d.launcher.major === 2 ? 'One command: the launcher starts OpenCode 2 and approves every tool call no rule denies.' : 'One command: the launcher lifts the output cap and auto-approves permissions.') + ' The default model follows every switch; running sessions keep the model they started with.');

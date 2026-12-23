@@ -42,7 +42,8 @@ one its SSH server sees, give that one: `--back 192.168.100.1`.
 
 - A request that names a model of one of this repo's lanes (`qwen3.8-27b`, `qwen3.8-flash-next`,
   `qwen3.8-flash-next-fp4`, `qwen3.8-flash-next-unsloth`, `ornith-1.5-122b`, `nemotron-3.5-bolt`,
-  `nemotron-3.5-super-vl`, `kolibri-1`, `lfm2.5-24b-a2b`, `lfm3-1.7b`, `inkling-2-mini`, `muse-glimmer-1.5-30b`, `qwen4-35b-a3b`, `qwen4-35b-a3b-fp8`, `cyber-frost-35b-fp8`, `deepseek-v4.1-flash`) goes to the box that
+  `nemotron-3.5-super-vl`, `kolibri-1`, `lfm2.5-24b-a2b`, `lfm3-1.7b`, `inkling-2-mini`, `muse-glimmer-1.5-30b`, `qwen4-35b-a3b`, `qwen4-35b-a3b-fp8`, `cyber-frost-35b-fp8`, `deepseek-v4.1-flash`,
+  `mistral-5-nano`) goes to the box that
   serves it, streamed or not, in the OpenAI and Anthropic dialects and on the Ollama (`/api/chat`,
   `/api/generate`) and SageMaker (`/invocations`) routes.
 - Any other name (`claude-*` from Claude Code's background tasks, `gpt-*`, none) stays on the box it was
@@ -71,6 +72,12 @@ of them, or a box that says none, keep their own requests. A unit `switch-model.
 its engine's next start, which the box says once its engine restarted. A request the entry sends on for a model both
 serve carries the entry's checkpoint, and the other box refuses it if it serves another one now (a switch since its
 list was read): the entry then serves it itself.
+
+**Mistral 5 Nano** shares work only when both engines report the same context
+window as well as the same checkpoint. Two 256K engines can share a request
+even with different memory budgets. A 128K engine and a 1M engine each keep
+their own requests. The receiving proxy checks the expected window again
+before generation in case a reload changed it.
 
 - **A conversation stays on its box.** An agent (Claude Code, opencode, Hermes, pi) sends its whole
   conversation again at each turn, and the box that served the turn before holds all of it in its prefix cache

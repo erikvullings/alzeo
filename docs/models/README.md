@@ -22,6 +22,7 @@ from [BENCHMARKS.md](../BENCHMARKS.md) and the lane pages it links, nothing here
 | Qwen4 35B-A3B NVFP4 · RadixArk, with its DFlash2 draft | SGLang 0.5.24.dev1 (its `qwen4` image) | [qwen4-35b.md](qwen4-35b.md) | `./switch-model.sh qwen4-35b` | 61.1 tok/s on one stream and 85 to 127 on `bench.sh`'s greedy probes under a 2,000 MHz clock cap, its 1M window held whole with 41 requests at a time, images |
 | Qwen4 35B-A3B FP8 · Qwen, with RadixArk's DFlash2 draft | TensorFold 1.3.8, recipe by MiaAI-Lab | [qwen4-35b-fp8.md](qwen4-35b-fp8.md) | `./switch-model.sh qwen4-35b-fp8` | a window of 524,288 tokens for each of 16 requests; under its unit, 135.2 tok/s alone, 533.9 in all at 16 requests (study, 2026-12-07), beta |
 | Cyber-Frost 35B FP8 · Blackfrost AI, with its DFlash2 draft (its refusals reduced, never a default) | TensorFold 1.3.8, recipe by MiaAI-Lab | [cyber-frost-35b.md](cyber-frost-35b.md) | `./switch-model.sh cyber-frost-35b` | for authorized security work, as its card says; under its unit, 144.1 tok/s alone, 533.7 in all at 16 requests (study, 2026-12-07), beta |
+| Mistral 5 Nano · Mistral AI, preview | Alzeo GB10, MTP3 | [mistral-5-nano.md](mistral-5-nano.md) | `./switch-model.sh mistral-5-nano --nano-load 1m dedicated` | Local text, images and tools. A shared KV cache for up to 32 simultaneous requests on a 128 GB Spark. |
 | DeepSeek V4.1 Flash 1214 hVQ · Baekpica, with DeepSeek's own Engram tables (never a default) | ds4-dfm-rs (its image of 2026-12-16) | [deepseek-v41.md](deepseek-v41.md) | `./switch-model.sh deepseek-v41` | 32.2 tok/s on one request under a 2,000 MHz clock cap, 24 of 24 tool-call tasks, a prompt of 518,269 tokens read at 1,434 tok/s and its needle found, images in; beta |
 | Qwen-Image 2.1 · Qwen | SGLang Diffusion 0.5.21 | [qwen-image-21.md](qwen-image-21.md) | `./switch-model.sh image` | 1024x1024 in 7.5 s with its Turbo |
 | MiniMax-H3 · MiniMax, video with sound | SGLang Diffusion 0.5.21 | [minimax-h3.md](minimax-h3.md) | `./switch-model.sh video` | 4 s of 480P in about 127 s with its Turbo |
@@ -36,10 +37,11 @@ version its engine reports for the lane that serves).
 
 Speech (Qwen3-ASR, Kokoro) is installed with the rest, stopped, and runs on the CPU, see
 [docs/speech-lane.md](../speech-lane.md). The Nemotron Transcribe lane's page, its port and its
-measures: [docs/transcribe-lane.md](../transcribe-lane.md). The embeddings lanes', on the CPU beside
-every lane: [docs/embed-lane.md](../embed-lane.md) and [docs/clipstral-lane.md](../clipstral-lane.md). The OvisOCR3 lane's,
-on the GPU beside every lane with a share of its own: [docs/ocr-lane.md](../ocr-lane.md). The lanes share one pool of unified memory and take turns
-in it, and the [cockpit](../cockpit.md) loads one with a button.
+measures: [docs/transcribe-lane.md](../transcribe-lane.md). [Text embeddings](../embed-lane.md) and [Clipstral](../clipstral-lane.md)
+run on the CPU. The CPU and GPU share memory, so the active model determines which services fit.
+[OvisOCR3](../ocr-lane.md) uses the GPU. It runs separately from
+[Mistral 5 Nano](../mistral-5-nano-lane.md#load-it) at every context size.
+The [cockpit](../cockpit.md) shows the required stops before you confirm a load.
 
 The license of every model on this page, read at the source at the pinned revision, and what a
 business should check before it serves one: [docs/licenses.md](../licenses.md).

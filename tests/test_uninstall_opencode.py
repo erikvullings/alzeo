@@ -143,6 +143,23 @@ class UninstallLeavesOpencodeStartable(unittest.TestCase):
         self.assertEqual(json.loads(oc.read_text()), {"plugin": ["x.js"], "provider": {"anthropic": {}}})
         self.assertIn("removed the qwen38 provider", out)
 
+    def test_explicit_key_purge_removes_only_dependent_providers_even_after_opt_out(self):
+        nano = "mistral-5-nano"
+        for name in (nano, "another"):
+            with self.subTest(dependent=name):
+                other = "another" if name == nano else nano
+                personal = {"name": "Personal", "options": {"baseURL": "http://127.0.0.1:9/v1"}}
+
+                def mixed(key):
+                    pathlib.Path(key).with_name("opencode.off").touch()
+                    return json.dumps({"model": other + "/local", "small_model": name + "/dependent",
+                                       "provider": {name: box(key), other: personal}})
+
+                out, home, cfg, oc = self.run_it(mixed, purge=1)
+                self.assertFalse(cfg.exists(), out)
+                self.assertEqual(json.loads(oc.read_text()),
+                                 {"model": other + "/local", "provider": {other: personal}})
+
     def test_kept_config_says_the_providers_wait_for_a_reinstall(self):
         theirs = lambda k: json.dumps({"provider": {"qwen38": box(k)}})
         out, home, cfg, oc = self.run_it(theirs, purge=0)

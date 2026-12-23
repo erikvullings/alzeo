@@ -205,6 +205,25 @@ while :; do
     fi
   fi
   if [ -z "$reason" ]; then
+    # Nano can be loaded temporarily while a different lane remains the
+    # startup choice. A direct Start or reboot bypasses switch-model.sh.
+    # -- main lanes only: a lane beside (MODE beside) runs this script from a read-only view of the config folder that
+    # shows it alone, and never enters this block (tests/test_side_lanes_config_read_only.py) --
+    if [[ -z $MODE && $EUID -ne 0 && -n ${HOME:-} ]]; then
+      marker="$HOME/.config/qwen38/nano-client-on-start"
+      if [[ -f $marker && ! -L $marker && -O $marker && ! -f $HOME/.config/qwen38/opencode.off ]]; then
+        # within systemd's start timeout (90 s, no lane sets another) once the wait above is counted: past it, the
+        # start failed and looped (code review of v1.70.0). The marker stays for the next start when there is no time.
+        left=$(( ${QWEN38_PREFLIGHT_START_S:-85} - SECONDS )); (( left <= 60 )) || left=60
+        if (( left < 5 )); then
+          echo "preflight: no time left to refresh client defaults. The next start does it, or use the cockpit." >&2
+        elif ! IFS= read -r repo < "$marker" || [[ $repo != /* ]] ||
+           ! timeout -k 2 "$left" python3 -IB "$repo/clients/oc-on-start.py" "$LANE" >/dev/null 2>&1; then
+          echo "preflight: could not refresh client defaults. Use the cockpit to check the Agent model." >&2
+        fi
+      fi
+    fi
+    # -- end of main lanes only --
     echo "preflight: $LANE starts: no GPU memory held from before, $(avail_gib) GiB available" \
          "($((SECONDS - start)) s)${oth:+; other programs hold GPU memory: ${oth%; }}"
     exit 0

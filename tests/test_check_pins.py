@@ -80,6 +80,11 @@ OCR_LFS = {f"{pin(OCR, 'OCR_MODEL')}:{name}": sha
            for name, sha in re.findall(r'^\s+"(model\.safetensors|tokenizer\.json)=([0-9a-f]{64}):\d+"', OCR, re.M)}
 # the two TensorFold lanes' LFS files, pinned by their sha256 in their installers' arrays, which the pointer names: by
 # owner/name:file, the two checkpoints' shards having the same names
+NANO = (REPO / "lanes/install-mistral-5-nano.sh").read_text()
+NANO_RUNTIME = ("nano-cuda", "nano-image", "nano-upstream-source", "nano-upstream-wheel")
+NANO_FILES = {name: sha for sha, name in (line.split() for line in (REPO / "lanes/mistral-5-nano.sha256").read_text().splitlines())}
+NANO_LFS = {f"{pin(NANO, 'MISTRAL_5_NANO_REPO')}:{name}": sha for name, sha in NANO_FILES.items()
+            if name.endswith(".safetensors") or name == "tekken.json"}
 TF_LFS = {}
 for _inst in ("install-qwen4-35b-fp8.sh", "install-cyber-frost-35b.sh"):
     _t = (REPO / "lanes" / _inst).read_text()
@@ -95,7 +100,7 @@ UPSTREAM = {
     "lfs": {**dict(re.findall(r'(?:ASR|MMPROJ)_FILE="([^"]+)"; (?:ASR|MMPROJ)_SHA="([0-9a-f]{64})"', SPEECH)), **UNSLOTH,
             **TRANSCRIBE, **FLOCAL_MTP, **{f"{EMBED_MODEL}:{name}": sha for name, sha in EMBED_FILES.items()},
             **{f"{CLIPSTRAL_MODEL}:{name}": sha for name, sha in CLIPSTRAL_FILES.items()}, **OCR_LFS, **TF_LFS,
-            **DEEPSEEK_LFS},
+            **DEEPSEEK_LFS, **NANO_LFS},
     "assets": {KOKORO_REPO: [{"name": f, "digest": None} for f in KOKORO_FILES],
                "flashinfer-ai/flashinfer": [{"name": pin(H3, f"FLASHINFER_{k}_FILE"), "digest": "sha256:" + pin(H3, f"FLASHINFER_{k}_SHA256")}
                                             for k in ("CUBIN", "JIT")]},
@@ -208,12 +213,80 @@ class PinsBase(unittest.TestCase):
                    FAKE_LOG=str(self.log), FAKE_OC_SHA=OC_SHA, FAKE_OC_SHA2=OC2_SHA)
         if token is not None:
             env["HF_TOKEN"] = token
-        r = subprocess.run(["bash", str(SCRIPT), *args], env=env, capture_output=True, text=True,
+        r = subprocess.run(["bash", str(getattr(self, "script", SCRIPT)), *args], env=env, capture_output=True, text=True,
                            timeout=60)
         return r.returncode, r.stdout + r.stderr
 
     def calls(self):
         return [json.loads(line) for line in self.log.read_text().splitlines()]
+
+
+class NanoRuntimeDownloads(PinsBase):
+    def test_incomplete_nano_sources_cannot_report_success(self):
+        # Exercise the actual parser against broken source files, even if a
+        # registry stub would accept an empty or mutable image reference.
+        root = self.t / "fixture"
+        self.script = root / "tools/check-pins.sh"
+        self.script.parent.mkdir(parents=True)
+        shutil.copyfile(SCRIPT, self.script)
+        shutil.copyfile(REPO / "install.sh", root / "install.sh")
+        for group in ("lanes", "images"):
+            shutil.copytree(REPO / group, root / group, ignore=shutil.ignore_patterns("__pycache__"))
+        recipe = root / "images/nano-gb10/Dockerfile"
+        installer = root / "lanes/install-mistral-5-nano.sh"
+        manifest = root / "lanes/mistral-5-nano.sha256"
+        image = pin(NANO, "MISTRAL_5_NANO_IMAGE")
+        cuda = re.search(r"^FROM (nvidia/cuda:\S+)", recipe.read_text(), re.M).group(1)
+        original = manifest.read_text()
+        for source, change, label in (
+                (recipe, recipe.read_text().replace(cuda, "scratch"), "nano-cuda"),
+                (recipe, recipe.read_text().replace(cuda, cuda.split("@")[0]), "nano-cuda"),
+                (installer, NANO.replace(image, ""), "nano-image"),
+                (installer, NANO.replace(image, image.split("@")[0] + ":latest"), "nano-image"),
+                (installer, NANO.replace(pin(NANO, "MISTRAL_5_NANO_REV"), "main"), "nano-model"),
+                (manifest, "", "nano-model"), (manifest, original.split("\n", 1)[1], "model:tekken"),
+                (manifest, original.replace("params.json", "tekken.json"), "nano-model"),
+                (manifest, original.replace(NANO_FILES["tekken.json"], "invalid"), "nano-model")):
+            with self.subTest(source=source.name, label=label):
+                self.log.unlink(missing_ok=True)
+                previous = source.read_text()
+                try:
+                    source.write_text(change)
+                    rc, out = self.run_pins({}, None, label)
+                finally:
+                    source.write_text(previous)
+                self.assertEqual(rc, 1, out)
+                self.assertIn("invalid or missing", out)
+                self.assertNotIn("all resolve", out)
+                self.assertFalse(self.log.exists(), "must reject locally before any request")
+
+    def test_the_two_archive_urls_come_from_the_recipe_and_use_head(self):
+        recipe = (REPO / "images/nano-gb10/Dockerfile").read_text()
+        downloads = re.findall(r'^(?:source|wheel) = "(https://[^"]+)"$', recipe, re.M)
+        self.assertEqual(len(downloads), 2)
+        rc, out = self.run_pins({}, "unused", "nano-upstream")
+        self.assertEqual(rc, 0, out)
+        self.assertIn("2 pins checked", out)
+        calls = self.calls()
+        self.assertCountEqual([c["url"] for c in calls], downloads)
+        for c in calls:
+            self.assertIn("--head", c["argv"])
+            self.assertIn("--proto", c["argv"])
+            self.assertNotIn("unused", str(c))
+
+    def test_missing_and_unreachable_archives_have_distinct_outcomes(self):
+        for host, code, result in (("wheels.vllm.ai", 404, "Some pins do not resolve"),
+                                   ("codeload.github.com", 503, "1 of 2 pins could not be asked about")):
+            with self.subTest(host=host):
+                rc, out = self.run_pins({host: [code, ""]}, None, "nano-upstream")
+                self.assertEqual(rc, 1, out)
+                self.assertIn(result, out)
+
+    def test_a_filter_typo_must_not_look_like_a_successful_check(self):
+        rc, out = self.run_pins({}, None, "nano-no-such-pin")
+        self.assertEqual(rc, 1, out)
+        self.assertNotIn("all resolve", out)
+        self.assertIn("No pins matched", out)
 
 
 class TheCheckPins(PinsBase):
@@ -310,8 +383,7 @@ class TheCheckPins(PinsBase):
         # the Hub's files, not the anonymous token of its container registry, which no Hub token goes to (check_image)
         hf = [c for c in self.calls() if c["url"].startswith("https://huggingface.co/")
               and not c["url"].startswith("https://huggingface.co/api/registry/token")]
-        # Muse adds its target and assistant to the existing Hub checks.
-        self.assertEqual(len(hf), 54 + 121, hf)          # eleven checkpoints, the diffusion lanes' three, the MiniMax-H3-Image lane's two (its checkpoint and its text encoder), the video Turbo adapter, Kolibri's two, each Nemotron lane's two (the model and its drafter), the Qwen3.8 Flash-Next FP4-Local lane's two (its checkpoint and diffbot's MTP head), the Ornith lane's one, the speech lane's four GGUF (two recognizers, each a model and its projector) and the Unsloth GGUF lane's nine (the four parts of each of its two targets and its draft), the NVIDIA Nemotron Transcribe lane's two (its GGUF and its projector), the Liquid AI LFM2.5 24B-A2B lane's two (its checkpoint and its draft), the Liquid AI LFM3 lane's one, the DaisyRose 27B's one, the Inkling 2 Mini lane's one, the Qwen4 35B-A3B lane's three (its checkpoint, its abliteration and its draft), the two embeddings lanes' two each (its weights and its tokenizer), the OCR lane's two (its weights and its tokenizer) and the DeepSeek V4.1 Flash 1214 lane's forty-three (the forty ranges of its model, its vision tower and its two Engram tables)
+        self.assertEqual(len(hf), 54 + 121 + len(NANO_FILES), hf)          # eleven checkpoints, the diffusion lanes' three, the MiniMax-H3-Image lane's two (its checkpoint and its text encoder), the video Turbo adapter, Kolibri's two, each Nemotron lane's two (the model and its drafter), the Qwen3.8 Flash-Next FP4-Local lane's two (its checkpoint and diffbot's MTP head), the Ornith lane's one, the speech lane's four GGUF (two recognizers, each a model and its projector) and the Unsloth GGUF lane's nine (the four parts of each of its two targets and its draft), the NVIDIA Nemotron Transcribe lane's two (its GGUF and its projector), the Liquid AI LFM2.5 24B-A2B lane's two (its checkpoint and its draft), the Liquid AI LFM3 lane's one, the DaisyRose 27B's one, the Inkling 2 Mini lane's one, the Qwen4 35B-A3B lane's three (its checkpoint, its abliteration and its draft), the two embeddings lanes' two each (its weights and its tokenizer), the OCR lane's two (its weights and its tokenizer) and the DeepSeek V4.1 Flash 1214 lane's forty-three (the forty ranges of its model, its vision tower and its two Engram tables)
         for c in hf:
             self.assertIn("Authorization: Bearer hf_secretvalue123", c["stdin"], c)
             self.assertFalse(any("hf_secretvalue123" in a for a in c["argv"]), c["argv"])
@@ -534,6 +606,24 @@ class ThePinsOutsideThePinBlock(PinsBase):
         self.assertEqual(rc, 1, out)
         self.assertIn("its sha256 there is " + "f" * 64, self.line(out, "cyber-frost:model-00007-of-00033.safetensors"), out)
 
+    def test_nano_checks_its_checkpoint_engine_and_cuda_base(self):
+        rc, out = self.run_pins(None, None, "nano-")
+        self.assertEqual(rc, 0, out)
+        self.assertEqual((len(NANO_FILES), len(NANO_LFS)), (8, 5))
+        urls = {call["url"] for call in self.calls()}
+        base = f"https://huggingface.co/{pin(NANO, 'MISTRAL_5_NANO_REPO')}/raw/{pin(NANO, 'MISTRAL_5_NANO_REV')}/"
+        for name in NANO_FILES:
+            self.assertIn(base + name, urls)
+        digest = pin(NANO, "MISTRAL_5_NANO_IMAGE").split("@", 1)[1]
+        self.assertIn("https://ghcr.io/v2/hasso5703/nano-gb10/manifests/" + digest, urls)
+        self.assertTrue(any("docker.io/v2/nvidia/cuda/manifests/sha256:" in url for url in urls))
+        for label in NANO_RUNTIME:
+            self.assertRegex(self.line(out, label), OK, out)
+        self.assertIn(f"{len(NANO_FILES) + len(NANO_RUNTIME)} pins checked, all resolve", out)
+        rc, out = self.run_pins({"bodies": {"tekken.json": f"oid sha256:{'0' * 64}\n"}}, None, "nano-model:tekken")
+        self.assertEqual(rc, 1, out)
+        self.assertIn("its sha256 there is " + "0" * 64, out)
+
     def test_the_tensorfold_image_is_its_digest_or_said_unpublished(self):
         # one place declares it (tensorfold-lane.sh), as a full digest of ghcr.io/hasso5703/tensorfold-miaai or as the
         # placeholder the installers refuse to pull: the latter is no pin to ask, said, and not counted
@@ -543,7 +633,8 @@ class ThePinsOutsideThePinBlock(PinsBase):
         self.assertEqual(rc, 0, out)
         if image.endswith("@sha256:unpublished"):
             self.assertIn("not published yet", self.line(out, "tensorfold-image"))
-            self.assertIn("0 pins checked, all resolve", out)
+            self.assertIn("No published pins to check.", out)
+            self.assertNotIn("all resolve", out)
         else:
             self.assertRegex(self.line(out, "tensorfold-image"), OK, out)
 
@@ -807,7 +898,7 @@ class TheEndpointsThatDoNotAnswer(PinsBase):
     def line(self, out, label):
         return next(ln for ln in out.splitlines() if f" {label} " in ln)
 
-    GITHUB = ("sglang-source", "sglang-source-video", "opencode", "sglang-source-image-h3", "image-h3-cubin", "image-h3-jit",
+    GITHUB = ("sglang-source", "sglang-source-video", "opencode", "opencode2", "sglang-source-image-h3", "image-h3-cubin", "image-h3-jit",
               "speech-llama-cpp", "speech-kokoro", "speech-voices", "tensorfold-recipe")
 
     def test_a_github_api_that_answers_504_is_not_a_dead_pin(self):
@@ -816,7 +907,8 @@ class TheEndpointsThatDoNotAnswer(PinsBase):
         for label in self.GITHUB:
             self.assertIn("HTTP 504 from the GitHub API, so not checked", self.line(out, label), out)
             self.assertNotIn("no such", self.line(out, label), out)
-        self.assertIn("11 of 211 pins could not be asked about", out)   # the TensorFold image, pinned by its digest
+        total = 211 + len(NANO_FILES) + len(NANO_RUNTIME)
+        self.assertIn(f"{len(self.GITHUB)} of {total} pins could not be asked about", out)
         self.assertIn("run it again before re-pinning anything", out)
         self.assertNotIn("A removed upstream revision", out)
 

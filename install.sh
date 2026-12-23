@@ -636,6 +636,8 @@ WITH_CYBER_FROST_35B=0
 NO_CYBER_FROST_35B=0
 WITH_DEEPSEEK_V41=0
 NO_DEEPSEEK_V41=0
+WITH_MISTRAL_5_NANO=0
+NO_MISTRAL_5_NANO=0
 WITH_EMBEDDINGS=0
 NO_EMBEDDINGS=0
 WITH_CLIPSTRAL=0
@@ -710,6 +712,8 @@ while [ $# -gt 0 ]; do
     --no-cyber-frost-35b) NO_CYBER_FROST_35B=1 ;;
     --with-deepseek-v41) WITH_DEEPSEEK_V41=1 ;;
     --no-deepseek-v41) NO_DEEPSEEK_V41=1 ;;
+    --with-mistral-5-nano) WITH_MISTRAL_5_NANO=1 ;;
+    --no-mistral-5-nano) NO_MISTRAL_5_NANO=1 ;;
     --with-embeddings) WITH_EMBEDDINGS=1 ;;
     --no-embeddings) NO_EMBEDDINGS=1 ;;
     --with-clipstral) WITH_CLIPSTRAL=1 ;;
@@ -740,6 +744,7 @@ Usage: ./install.sh [--no-start] [--no-service] [--no-opencode | --with-opencode
                    [--no-qwen4-35b-fp8 | --with-qwen4-35b-fp8]
                    [--no-cyber-frost-35b | --with-cyber-frost-35b]
                    [--no-deepseek-v41 | --with-deepseek-v41]
+                   [--no-mistral-5-nano | --with-mistral-5-nano]
                    [--no-embeddings | --with-embeddings]
                    [--no-clipstral | --with-clipstral]
                    [--no-ocr | --with-ocr]
@@ -780,7 +785,8 @@ mixture of experts, on SGLang's own image for Qwen4: 101), the Qwen4 35B-A3B FP8
 TensorFold as MiaAI-Lab's recipe builds it: 69), the Cyber-Frost 35B FP8 lane (Blackfrost AI's variant of it, its
 refusals reduced, never a box's default, on TensorFold: 62 beside the Qwen4 35B-A3B FP8 lane, else 70), the DeepSeek V4.1 Flash
 1214 lane (beta: DeepSeek's mixture of experts in Baekpica's hVQ pack, DeepSeek's own Engram tables read from the
-disk, on ds4-dfm-rs, the box its own while it serves, never a box's default: 322), the pplx-embed v1 0.6B lane (Perplexity's
+disk, on ds4-dfm-rs, the box its own while it serves, never a box's default: 322), the Mistral 5 Nano lane (text
+and images on Alzeo GB10 Engine, 64 GB of weights), the pplx-embed v1 0.6B lane (Perplexity's
 embeddings model, on the CPU beside every lane, in the 27B lane's image: 3 beside it, else 57) and the Mistral Multimodal
 Embed 1B lane (Mistral's embeddings of texts and images, on the CPU beside every lane, in the 27B lane's image: 3 beside
 it, else 57), the OvisOCR3 lane (ATH-MaaS's OvisOCR3, on SGLang, in the 27B
@@ -801,8 +807,9 @@ without a terminal.
                         ./lanes/run.sh runs a 128 GB box's memory settings
   --no-opencode         skip the opencode integration (no generated config, no
                         oc launcher, and switch-model.sh leaves your opencode
-                        default model alone). Remembered by later runs, each of
-                        which says so.
+                        default model alone). This also stops the managed Agent
+                        and disables its startup. Finish active turns first.
+                        Remembered by later runs.
   --with-opencode       re-enable it after a --no-opencode
   --opencode 2|1        which OpenCode this box serves: 2 is the default (the pinned
                         OPENCODE2_VERSION), 1 goes back to the pinned 1.x
@@ -879,6 +886,10 @@ without a terminal.
   --no-deepseek-v41     leave the DeepSeek V4.1 Flash 1214 lane (ds4-dfm-rs, 322 GB) out of
                         this run, the same way (./lanes/install-deepseek-v41.sh --uninstall)
   --with-deepseek-v41   install it whole now and prove it (in beta; it takes the box alone)
+  --no-mistral-5-nano   leave the Mistral 5 Nano lane (Alzeo GB10 Engine, 64 GB) out of
+                        this run, the same way (./lanes/install-mistral-5-nano.sh --uninstall)
+  --with-mistral-5-nano prepare Nano now on a 128 GB Spark. Test it if this install
+                        can stop generation. Keeping a lane or the box idle defers the test.
   --no-embeddings       leave the pplx-embed v1 0.6B lane (PyTorch, 57 GB) out of
                         this run, the same way (./lanes/install-embeddings.sh --uninstall)
   --with-embeddings     install it whole now and prove it
@@ -900,10 +911,13 @@ without a terminal.
                         Liquid AI LFM2.5 24B-A2B, the Liquid AI LFM3, the
                         Inkling 2 Mini, Muse Glimmer 1.5 30B, the Qwen4 35B-A3B, the Qwen4 35B-A3B
                         FP8, the Cyber-Frost 35B FP8, the DeepSeek V4.1 Flash
-                        1214 (beta), the pplx-embed v1 0.6B, the Mistral
-                        Multimodal Embed 1B and the OvisOCR3 lanes), runtime
-                        and weights, about 1997 GB of disk (2030 with the
-                        cache on another disk), and prove each new one
+                        1214 (beta), the Mistral 5 Nano (preview), the pplx-embed
+                        v1 0.6B, the Mistral Multimodal Embed 1B and the
+                        OvisOCR3 lanes), runtime
+                        and weights, about 2057 GB of disk (2090 with the
+                        cache on another disk), including space to build
+                        Nano (64 GB of weights and 32 GiB of build space),
+                        and prove each new one
                         (without it, each is prepared at its first Load from
                         the cockpit; --with-<lane> does the same for that one
                         lane)
@@ -1074,6 +1088,7 @@ QWEN4_35B_UNIT_PATH="/etc/systemd/system/qwen38-qwen4-35b.service"
 QWEN4_35B_FP8_UNIT_PATH="/etc/systemd/system/qwen38-qwen4-35b-fp8.service"
 CYBER_FROST_35B_UNIT_PATH="/etc/systemd/system/qwen38-cyber-frost-35b.service"
 DEEPSEEK_V41_UNIT_PATH="/etc/systemd/system/qwen38-deepseek-v41.service"
+MISTRAL_5_NANO_UNIT_PATH="/etc/systemd/system/qwen38-mistral-5-nano.service"
 EMBEDDINGS_UNIT_PATH="/etc/systemd/system/qwen38-embed.service"
 CLIPSTRAL_UNIT_PATH="/etc/systemd/system/qwen38-clipstral.service"
 OCR_UNIT_PATH="/etc/systemd/system/qwen38-ocr.service"
@@ -1405,6 +1420,20 @@ if [ -z "$SECONDARY" ] && systemctl is-enabled --quiet qwen38-deepseek-v41.servi
     echo "without making one of them the boot lane again. Switch from the cockpit when you want another."
   fi
 fi
+# And the Mistral 5 Nano lane, under the same promise.
+MISTRAL_5_NANO_BOOT=0
+if [ -z "$SECONDARY" ] && systemctl is-enabled --quiet qwen38-mistral-5-nano.service 2>/dev/null \
+   && [ "$SGL_ENABLED" -eq 0 ] && [ "$FLASH_ENABLED" -eq 0 ]; then
+  if [ -n "$_ENV_MODEL_CHOICE" ]; then
+    echo "MODEL_CHOICE=$_ENV_MODEL_CHOICE given on a box booting the Mistral 5 Nano lane: making that text lane the boot lane again."
+  elif [ "$RECOMMENDED" -eq 1 ]; then
+    echo "--recommended on a box booting the Mistral 5 Nano lane: the 27B lane becomes the boot lane again$REC_AS."
+  else
+    MISTRAL_5_NANO_BOOT=1
+    echo "The Mistral 5 Nano lane is this box's boot lane: this run brings the other lanes up to date"
+    echo "without making one of them the boot lane again. Switch from the cockpit when you want another."
+  fi
+fi
 # And the Qwen4 35B-A3B lane, under the same promise.
 QWEN4_35B_BOOT=0
 # A new 128 GB box serves the Qwen4 35B-A3B lane from its first install (since v1.63.0), where it served
@@ -1424,7 +1453,7 @@ NEW_BOX_MARK="$CONFIG_DIR/new-box-qwen4"
 NEW_BOX_QWEN4=0
 if [ -z "$SECONDARY" ] && [ "$MEM_CLASS" = 128 ] \
    && [ -z "$_ENV_MODEL_CHOICE" ] && [ "$NO_QWEN4_35B" -eq 0 ] && [ "$NO_SERVICE" -eq 0 ] && [ "$NO_START" -eq 0 ] \
-   && [ "$((IMAGE_BOOT + VIDEO_BOOT + KOLIBRI_BOOT + NEMOTRON_BOOT + NEMOTRON_SUPER_BOOT + FLASH_LOCAL_BOOT + ORNITH_122B_BOOT + FLASH_UNSLOTH_BOOT + IMAGE_H3_BOOT + TRANSCRIBE_BOOT + LFM25_BOOT + LFM3_BOOT + INKLING_BOOT + MUSE_GLIMMER_BOOT + QWEN4_35B_FP8_BOOT + CYBER_FROST_35B_BOOT + DEEPSEEK_V41_BOOT))" -eq 0 ] \
+   && [ "$((IMAGE_BOOT + VIDEO_BOOT + KOLIBRI_BOOT + NEMOTRON_BOOT + NEMOTRON_SUPER_BOOT + FLASH_LOCAL_BOOT + ORNITH_122B_BOOT + FLASH_UNSLOTH_BOOT + IMAGE_H3_BOOT + TRANSCRIBE_BOOT + LFM25_BOOT + LFM3_BOOT + INKLING_BOOT + MUSE_GLIMMER_BOOT + QWEN4_35B_FP8_BOOT + CYBER_FROST_35B_BOOT + DEEPSEEK_V41_BOOT + MISTRAL_5_NANO_BOOT))" -eq 0 ] \
    && [ ! -e "$CONFIG_DIR/installed.json" ] \
    && { { [ ! -s "$CONFIG_DIR/api-key" ] && [ ! -f "$SGL_UNIT_PATH" ] && [ ! -f "$FLASH_UNIT_PATH" ] && [ ! -f "$QWEN4_35B_UNIT_PATH" ]; } \
         || { [ -e "$NEW_BOX_MARK" ] && [ "$SGL_ENABLED" -eq 0 ] && [ "$FLASH_ENABLED" -eq 0 ]; }; }; then
@@ -1457,7 +1486,7 @@ if [ "$REC_QWEN4" -eq 1 ] && [ "$QWEN4_35B_BOOT" -eq 0 ]; then
   echo "--recommended on a 128 GB DGX Spark: this run loads the Qwen4 35B-A3B lane at its end, as the cockpit's Load does it,"
   echo "since a new box serves it; the 27B lane serves until then and stays its fallback."
 fi
-SIDE_BOOT=$((IMAGE_BOOT + VIDEO_BOOT + KOLIBRI_BOOT + NEMOTRON_BOOT + NEMOTRON_SUPER_BOOT + FLASH_LOCAL_BOOT + ORNITH_122B_BOOT + FLASH_UNSLOTH_BOOT + IMAGE_H3_BOOT + TRANSCRIBE_BOOT + LFM25_BOOT + LFM3_BOOT + INKLING_BOOT + MUSE_GLIMMER_BOOT + QWEN4_35B_BOOT + QWEN4_35B_FP8_BOOT + CYBER_FROST_35B_BOOT + DEEPSEEK_V41_BOOT))
+SIDE_BOOT=$((IMAGE_BOOT + VIDEO_BOOT + KOLIBRI_BOOT + NEMOTRON_BOOT + NEMOTRON_SUPER_BOOT + FLASH_LOCAL_BOOT + ORNITH_122B_BOOT + FLASH_UNSLOTH_BOOT + IMAGE_H3_BOOT + TRANSCRIBE_BOOT + LFM25_BOOT + LFM3_BOOT + INKLING_BOOT + MUSE_GLIMMER_BOOT + QWEN4_35B_BOOT + QWEN4_35B_FP8_BOOT + CYBER_FROST_35B_BOOT + DEEPSEEK_V41_BOOT + MISTRAL_5_NANO_BOOT))
 # Which text lane to bring up to date on that path. Both text units can be on disk with
 # neither enabled, since a switch to a side lane disables both, so enablement cannot say which
 # one was in use; switch-model.sh writes it down instead (lanes.sh: one record since v1.30, the
@@ -1956,6 +1985,9 @@ fi
 if [ "$NO_DEEPSEEK_V41" -eq 1 ] && [ "$WITH_DEEPSEEK_V41" -eq 1 ]; then
   printf -- '--no-deepseek-v41 and --with-deepseek-v41 contradict each other (drop one flag)\n' >&2; exit 1
 fi
+if [ "$NO_MISTRAL_5_NANO" -eq 1 ] && [ "$WITH_MISTRAL_5_NANO" -eq 1 ]; then
+  printf -- '--no-mistral-5-nano and --with-mistral-5-nano contradict each other (drop one flag)\n' >&2; exit 1
+fi
 if [ "$NO_EMBEDDINGS" -eq 1 ] && [ "$WITH_EMBEDDINGS" -eq 1 ]; then
   printf -- '--no-embeddings and --with-embeddings contradict each other (drop one flag)\n' >&2; exit 1
 fi
@@ -2063,6 +2095,11 @@ if [ "$WITH_DEEPSEEK_V41" -eq 1 ] && { [ "$NO_START" -eq 1 ] || [ "$NO_SERVICE" 
   printf -- 'Run ./install.sh without --no-start/--no-service, or ./lanes/install-deepseek-v41.sh on its own.\n' >&2
   exit 1
 fi
+if [ "$WITH_MISTRAL_5_NANO" -eq 1 ] && { [ "$NO_START" -eq 1 ] || [ "$NO_SERVICE" -eq 1 ]; }; then
+  printf -- '--with-mistral-5-nano needs the full install to prepare the engine and its systemd unit.\n' >&2
+  printf -- 'Run ./install.sh without --no-start/--no-service, or ./lanes/install-mistral-5-nano.sh on its own.\n' >&2
+  exit 1
+fi
 if [ "$WITH_EMBEDDINGS" -eq 1 ] && { [ "$NO_START" -eq 1 ] || [ "$NO_SERVICE" -eq 1 ]; }; then
   printf -- '--with-embeddings needs the full install: it installs a systemd unit and proves it serves.\n' >&2
   printf -- 'Run ./install.sh without --no-start/--no-service, or ./lanes/install-embeddings.sh on its own.\n' >&2
@@ -2128,6 +2165,7 @@ lane_title(){  # $1 a lane, by its flag's name: the name a run says
     muse-glimmer) echo "Muse Glimmer 1.5 30B" ;; qwen4-35b) echo "Qwen4 35B-A3B" ;;
     qwen4-35b-fp8) echo "Qwen4 35B-A3B FP8" ;; cyber-frost-35b) echo "Cyber-Frost 35B FP8" ;;
     deepseek-v41) echo "DeepSeek V4.1 Flash 1214" ;;
+    mistral-5-nano) echo "Mistral 5 Nano" ;;
     embeddings) echo "pplx-embed v1 0.6B" ;; clipstral) echo "Mistral Multimodal Embed 1B" ;; ocr) echo "OvisOCR3" ;;
     *) echo "$1" ;;
   esac
@@ -2181,7 +2219,7 @@ case "$STARTS_NONE" in
     echo "It still starts with the box."
     HOW_TO_LOAD="  start it  : Load on its card in the cockpit's Lanes view, or sudo systemctl start $STOPPED" ;;
 esac
-WANT_IMAGE=0; WANT_VIDEO=0; WANT_FLASH=0; WANT_27B=0; WANT_KOLIBRI=0; WANT_NEMOTRON=0; WANT_NEMOTRON_SUPER=0; WANT_FLASH_LOCAL=0; WANT_ORNITH_122B=0; WANT_FLASH_UNSLOTH=0; WANT_IMAGE_H3=0; WANT_TRANSCRIBE=0; WANT_LFM25=0; WANT_LFM3=0; WANT_INKLING=0; WANT_MUSE_GLIMMER=0; WANT_QWEN4_35B=0; WANT_QWEN4_35B_FP8=0; WANT_CYBER_FROST_35B=0; WANT_DEEPSEEK_V41=0; WANT_EMBEDDINGS=0; WANT_CLIPSTRAL=0; WANT_OCR=0; WANT_SPEECH=0
+WANT_IMAGE=0; WANT_VIDEO=0; WANT_FLASH=0; WANT_27B=0; WANT_KOLIBRI=0; WANT_NEMOTRON=0; WANT_NEMOTRON_SUPER=0; WANT_FLASH_LOCAL=0; WANT_ORNITH_122B=0; WANT_FLASH_UNSLOTH=0; WANT_IMAGE_H3=0; WANT_TRANSCRIBE=0; WANT_LFM25=0; WANT_LFM3=0; WANT_INKLING=0; WANT_MUSE_GLIMMER=0; WANT_QWEN4_35B=0; WANT_QWEN4_35B_FP8=0; WANT_CYBER_FROST_35B=0; WANT_DEEPSEEK_V41=0; WANT_MISTRAL_5_NANO=0; WANT_EMBEDDINGS=0; WANT_CLIPSTRAL=0; WANT_OCR=0; WANT_SPEECH=0
 TOO_BIG=()
 if [ -z "$SECONDARY" ]; then
   lane_wanted image "$NO_IMAGE" "$WITH_IMAGE"; WANT_IMAGE="$WANT"
@@ -2204,6 +2242,7 @@ if [ -z "$SECONDARY" ]; then
   lane_wanted qwen4-35b-fp8 "$NO_QWEN4_35B_FP8" "$WITH_QWEN4_35B_FP8"; WANT_QWEN4_35B_FP8="$WANT"
   lane_wanted cyber-frost-35b "$NO_CYBER_FROST_35B" "$WITH_CYBER_FROST_35B"; WANT_CYBER_FROST_35B="$WANT"
   lane_wanted deepseek-v41 "$NO_DEEPSEEK_V41" "$WITH_DEEPSEEK_V41"; WANT_DEEPSEEK_V41="$WANT"
+  lane_wanted mistral-5-nano "$NO_MISTRAL_5_NANO" "$WITH_MISTRAL_5_NANO"; WANT_MISTRAL_5_NANO="$WANT"
   lane_wanted embeddings "$NO_EMBEDDINGS" "$WITH_EMBEDDINGS"; WANT_EMBEDDINGS="$WANT"
   lane_wanted clipstral "$NO_CLIPSTRAL" "$WITH_CLIPSTRAL"; WANT_CLIPSTRAL="$WANT"
   lane_wanted ocr "$NO_OCR" "$WITH_OCR"; WANT_OCR="$WANT"
@@ -2347,7 +2386,7 @@ side_tensorfold_begun(){  # $1 the lane's unit, $2 the lane
   [ -d "$CONFIG_DIR/$2-view/model" ]
 }
 side_begun(){  # $1 lane (image, video, kolibri, nemotron, nemotron-super, flash-local, ornith-122b, flash-unsloth, image-h3,
-               # transcribe, lfm25, lfm3, inkling, muse-glimmer, qwen4-35b, qwen4-35b-fp8, cyber-frost-35b, deepseek-v41, embeddings, clipstral,
+               # transcribe, lfm25, lfm3, inkling, muse-glimmer, qwen4-35b, qwen4-35b-fp8, cyber-frost-35b, deepseek-v41, mistral-5-nano, embeddings, clipstral,
                # ocr)
   case "$1" in
     image|video|image-h3) [ -x "$(side_lane_dir "$1")/venv/bin/python" ] ;;
@@ -2366,6 +2405,13 @@ side_begun(){  # $1 lane (image, video, kolibri, nemotron, nemotron-super, flash
     qwen4-35b-fp8) side_tensorfold_begun "$QWEN4_35B_FP8_UNIT_PATH" qwen4-35b-fp8 ;;
     cyber-frost-35b) side_tensorfold_begun "$CYBER_FROST_35B_UNIT_PATH" cyber-frost-35b ;;
     deepseek-v41) side_ds4_begun "$DEEPSEEK_V41_UNIT_PATH" ;;
+    mistral-5-nano)
+      # Nano uses a locally assembled runtime and a read-only Hub snapshot.
+      local image cache
+      image="$(grep -m1 -oE 'qwen38-mistral-5-nano:[a-f0-9]{24}' "$MISTRAL_5_NANO_UNIT_PATH" 2>/dev/null || true)"
+      cache="$(unit_hf_cache "$MISTRAL_5_NANO_UNIT_PATH")"
+      [ -n "$image" ] && [ -n "$cache" ] && docker image inspect "$image" >/dev/null 2>&1 \
+        && [ -d "$cache/hub/models--mistralai--NemoChonk-Nano-95B-A7B-Preview/snapshots" ] ;;
     embeddings) side_gguf_begun "$EMBEDDINGS_UNIT_PATH" ;;
     clipstral) side_gguf_begun "$CLIPSTRAL_UNIT_PATH" ;;
     ocr) side_gguf_begun "$OCR_UNIT_PATH" ;;
@@ -2379,6 +2425,13 @@ side_begun(){  # $1 lane (image, video, kolibri, nemotron, nemotron-super, flash
 # for it, and it says so; when nothing waits, the rest of its update follows as before, with nothing to download.
 # --with-<lane> and --all-weights update it whole now, as asked.
 SIDE_WAITED=" "
+# Clients are initially generated before the side units exist. Add the
+# provider only after the new unit has landed, leaving the active model alone.
+nano_clients_follow(){
+  [ "${OPENCODE:-0}" -eq 1 ] && [ "${OC_MISTRAL_5_NANO:-0}" -eq 0 ] && [ "${NANO_UNIT_OWN:-0}" -eq 0 ] || return 0
+  [ -f "$MISTRAL_5_NANO_UNIT_PATH" ] || return 0
+  bash "$REPO_DIR/switch-model.sh" mistral-5-nano --clients
+}
 side_install(){  # $1 lane, $2 its mode (side_mode), $3 1 when named (--with-<lane>): runs its installer
   local unit="/etc/systemd/system/qwen38-$1.service"
   # the embed lane's unit is the short name (install-embeddings.sh), not its flag's name
@@ -2658,8 +2711,8 @@ claude_local_launcher(){
 cockpit_runs_older(){   # its files: those step 10 compares (dashboard/install-dashboard.sh), its code and what it loads once
   [ -f /etc/systemd/system/qwen38-dashboard.service ] \
     && grep -qF "$REPO_DIR/dashboard/cockpit.py" /etc/systemd/system/qwen38-dashboard.service \
-    && lane_serves_older qwen38-dashboard.service "$REPO_DIR"/dashboard/*.py "$REPO_DIR/clients/oc-fit-limits.py" \
-         "$REPO_DIR/clients/oc-merge-limits.py" "$REPO_DIR/clients/oc-permissions.py" "$REPO_DIR/lanes/engine-inputs.py" \
+    && lane_serves_older qwen38-dashboard.service "$REPO_DIR"/dashboard/*.py "$REPO_DIR/clients/oc-mistral-5-nano.py" \
+         "$REPO_DIR/clients/oc-fit-limits.py" "$REPO_DIR/clients/oc-merge-limits.py" "$REPO_DIR/clients/oc-permissions.py" "$REPO_DIR/lanes/engine-inputs.py" \
          "$REPO_DIR/lanes/conformity.py" "$REPO_DIR/lanes/boxmem.py" "$REPO_DIR/lanes/lane_registry.py" "$REPO_DIR/CHANGELOG.md"
 }
 # The job the cockpit's process runs now, by its audit log (a job_start since that process started, with no job_end):
@@ -2847,7 +2900,7 @@ if [ "$ALL_WEIGHTS" -eq 0 ]; then
             qwen38-image.service qwen38-video.service qwen38-image-h3.service qwen38-kolibri.service \
             qwen38-nemotron.service qwen38-nemotron-super.service qwen38-flash-local.service qwen38-ornith-122b.service \
             qwen38-flash-unsloth.service qwen38-transcribe.service qwen38-lfm25.service qwen38-lfm3.service qwen38-inkling.service qwen38-muse-glimmer.service qwen38-qwen4-35b.service \
-            qwen38-qwen4-35b-fp8.service qwen38-cyber-frost-35b.service qwen38-deepseek-v41.service; do
+            qwen38-qwen4-35b-fp8.service qwen38-cyber-frost-35b.service qwen38-deepseek-v41.service qwen38-mistral-5-nano.service; do
     # unit NAMES, as /etc/systemd/system/ is put before them: the *_UNIT_PATH variables are whole paths, and the
     # path they made never existed, so a box holding Kolibri, Nemotron, FP4-Local, Ornith or Unsloth alone did not
     # arm the wait (the CI of 550345d, test_lane_lists_whole, and the box-only test, whose decor gave bare names)
@@ -3448,15 +3501,57 @@ if [ -n "$SECONDARY" ]; then
 elif [ "$OPENCODE" -eq 0 ]; then
   step "7/10 opencode integration: off"
   mkdir -p "$CONFIG_DIR"
-  [ -f "$OC_OFF_MARK" ] || printf 'disabled with ./install.sh --no-opencode on %s\n' "$(date -u +%Y-%m-%dT%H:%MZ)" > "$OC_OFF_MARK"
+  # A marker alone would leave the Web service running with a deleted
+  # config. Only stop a service with our exact owner, paths and no overrides.
+  oc_web=/etc/systemd/system/opencode-web.service
+  oc_dash=/etc/systemd/system/qwen38-dashboard.service
+  oc_defer="$CONFIG_DIR/.agent-relay-stop"
+  oc_keep=0
+  if [ -f "$oc_web" ] && grep -Fxq "Environment=OPENCODE_CONFIG=$CONFIG_DIR/opencode.json" "$oc_web"; then
+    oc_keep=1
+    if [ "$NO_SERVICE" -eq 1 ]; then
+      echo "No systemd changes requested. Keeping the Web configuration until the next service install."
+    elif [ ! -L "$oc_web" ] && grep -Fxq "User=$(id -un)" "$oc_web" \
+      && grep -Fxq "EnvironmentFile=$CONFIG_DIR/opencode-web.env" "$oc_web" \
+      && grep -q '^Description=opencode web server for the Spark Cockpit Agent tab ' "$oc_web"; then
+      oc_status="$(systemctl show -p FragmentPath -p DropInPaths -p ActiveState -p UnitFileState opencode-web.service)" \
+        || die "Could not check the Agent. Its configuration was kept."
+      if grep -Fxq "FragmentPath=$oc_web" <<< "$oc_status" && grep -Fxq 'DropInPaths=' <<< "$oc_status"; then
+        if ! grep -Eq '^ActiveState=(inactive|failed)$' <<< "$oc_status" \
+          || ! grep -Fxq 'UnitFileState=disabled' <<< "$oc_status"; then
+          echo "Stopping the managed OpenCode Web server and disabling it at boot. Active turns end. Saved sessions stay on disk."
+          sudo systemctl disable --now opencode-web.service || die "Could not stop the Agent. Its configuration was kept."
+        fi
+        oc_keep=0
+      fi
+    fi
+    if [ "$oc_keep" -eq 1 ] && [ "$NO_SERVICE" -eq 0 ]; then
+      echo "The Web unit has custom settings. Its state and configuration are unchanged."
+    fi
+  fi
+  if [ ! -f "$OC_OFF_MARK" ]; then
+    if [ -f "$oc_dash" ] && grep -Fq "$REPO_DIR/dashboard/cockpit.py" "$oc_dash"; then
+      touch "$oc_defer"
+    fi
+    printf 'disabled with ./install.sh --no-opencode on %s\n' "$(date -u +%Y-%m-%dT%H:%MZ)" > "$OC_OFF_MARK"
+  fi
+  if [ -f "$oc_defer" ] && [ "$NO_SERVICE" -eq 0 ]; then
+    if [ -f "$oc_dash" ] && grep -Fq "$REPO_DIR/dashboard/cockpit.py" "$oc_dash" \
+      && systemctl is-active --quiet qwen38-dashboard.service; then
+      if cockpit_job_runs >/dev/null; then die "Finish the cockpit job and repeat the install to turn off the Agent relay."; fi
+      sudo systemctl try-restart qwen38-dashboard.service || die "Could not turn off the Agent relay. Retry this install."
+    fi
+    rm -f "$oc_defer"
+  fi
   if grep -q 'dgx-spark-qwen38' "$HOME/.local/bin/oc" 2>/dev/null; then
     rm -f "$HOME/.local/bin/oc"; echo "removed this repo's oc launcher"
   fi
-  rm -f "$CONFIG_DIR/opencode.json"
-  echo "no generated config, no launcher; switch-model.sh leaves your opencode default model alone."
-  echo "Your own ~/.config/opencode/opencode.json is never touched either way. Re-enable: ./install.sh --with-opencode"
+  if [ "$oc_keep" -eq 0 ]; then rm -f "$CONFIG_DIR/opencode.json"; fi
+  echo "OpenCode integration is off. Your own configuration and selected model stay unchanged."
+  echo "Re-enable with ./install.sh --with-opencode"
 else
 rm -f "$OC_OFF_MARK"
+rm -f "$CONFIG_DIR/.agent-relay-stop"
 step "7/10 opencode provider config + oc launcher"
 # What opencode-web reads, as it stands before this step writes any of it: the server is
 # restarted at the end of the step only when one of them changed (see there). A file that
@@ -3638,13 +3733,21 @@ fi
 # the array this repo wrote; a person's own table is left alone. Like the compaction rollback
 # below, the removal is guarded by OC_WAS_2: a host that never chose 2 (no marker at the start
 # of this run) is not even asked, so it gets no NOTE on every install (blind review 2026-11-20, D4).
-if [ "${OPENCODE:-1}" -eq 1 ] && [ "${OC_SERVE_MAJOR:-1}" != 2 ] && [ "${OC_WAS_2:-0}" -eq 1 ] && [ -f "$HOME/.config/opencode/opencode.json" ]; then
-  if ! OC_RM="$(python3 "$REPO_DIR/clients/oc-merge-limits.py" "$HOME/.config/opencode/opencode.json" --remove-permissions 2>&1)"; then
-    echo "NOTE: $OC_RM"
-    echo "      OpenCode 1.19 refuses to start while a config holds \"permissions\": that array holds rules this"
-    echo "      repo did not write, so it was left alone. Take it out of $HOME/.config/opencode/opencode.json by"
-    echo "      hand, or stay on OpenCode 2 with ./install.sh --opencode 2 (docs/opencode.md)."
-  fi
+if [ "${OPENCODE:-1}" -eq 1 ] && [ "${OC_SERVE_MAJOR:-1}" != 2 ] && [ "${OC_WAS_2:-0}" -eq 1 ]; then
+  # The v2 install may have updated a managed JSONC before a JSON sibling
+  # appeared. Check both independently, even when one has personal rules.
+  for OC_PERMS_CFG in "$HOME/.config/opencode/opencode.json" "$HOME/.config/opencode/opencode.jsonc"; do
+    [ -f "$OC_PERMS_CFG" ] || continue
+    if [[ $OC_PERMS_CFG == *.jsonc ]] && ! python3 "$REPO_DIR/clients/oc-merge-limits.py" "${OC_PERMS_CFG%c}" --managed-jsonc; then
+      continue
+    fi
+    if ! OC_RM="$(python3 "$REPO_DIR/clients/oc-merge-limits.py" "$OC_PERMS_CFG" --remove-permissions 2>&1)"; then
+      echo "NOTE: $OC_RM"
+      echo "      OpenCode 1.19 refuses to start while a config holds \"permissions\"."
+      echo "      Check the permissions in $OC_PERMS_CFG or stay on OpenCode 2"
+      echo "      with ./install.sh --opencode 2 (docs/opencode.md)."
+    fi
+  done
 fi
 # Going back to 1.x also takes the v2 compaction keys (keep, background) out of BOTH configs
 # the v2 wrote them in, the generated one and the user's global one: OpenCode 2's block is
@@ -3655,7 +3758,10 @@ fi
 # touched at all.
 if [ "${OPENCODE:-1}" -eq 1 ] && [ "${OC_SERVE_MAJOR:-1}" != 2 ] && [ "${OC_WAS_2:-0}" -eq 1 ]; then
   for OC_V2_CFG in "$CONFIG_DIR/opencode.json" "$HOME/.config/opencode/opencode.json"; do
-    [ -f "$OC_V2_CFG" ] || continue
+    # The helper also checks a managed global JSONC, even when it stands alone.
+    if [ ! -f "$OC_V2_CFG" ] && { [ "$OC_V2_CFG" != "$HOME/.config/opencode/opencode.json" ] || [ ! -f "${OC_V2_CFG}c" ]; }; then
+      continue
+    fi
     python3 "$REPO_DIR/clients/oc-merge-limits.py" "$OC_V2_CFG" --remove-compaction-v2 \
       || echo "NOTE: could not take the v2 compaction keys out of $OC_V2_CFG; remove \"keep\" and \"background\" from its \"compaction\" block by hand"
   done
@@ -3811,7 +3917,7 @@ OC_PORT="$PROXY_PORT"
 # box (nobody should be offered a model that nothing serves); the model being
 # installed right now always appears. The default model is the one being
 # installed. json.dump writes the file: no hand-escaping.
-OC_27B=0; OC_FLASH=0; OC_KOLIBRI=0; OC_NEMOTRON=0; OC_NEMOTRON_SUPER=0; OC_FLASH_LOCAL=0; OC_ORNITH_122B=0; OC_FLASH_UNSLOTH=0; OC_LFM25=0; OC_LFM3=0; OC_INKLING=0; OC_MUSE_GLIMMER=0; OC_QWEN4_35B=0; OC_QWEN4_35B_FP8=0; OC_CYBER_FROST_35B=0; OC_DEEPSEEK_V41=0
+OC_27B=0; OC_FLASH=0; OC_KOLIBRI=0; OC_NEMOTRON=0; OC_NEMOTRON_SUPER=0; OC_FLASH_LOCAL=0; OC_ORNITH_122B=0; OC_FLASH_UNSLOTH=0; OC_LFM25=0; OC_LFM3=0; OC_INKLING=0; OC_MUSE_GLIMMER=0; OC_QWEN4_35B=0; OC_QWEN4_35B_FP8=0; OC_CYBER_FROST_35B=0; OC_DEEPSEEK_V41=0; OC_MISTRAL_5_NANO=0
 { [ "$LANE" = "27b" ] || [ -f "$SGL_UNIT_PATH" ]; } && OC_27B=1
 { [ "$LANE" = "flash" ] || [ -f "$FLASH_UNIT_PATH" ]; } && OC_FLASH=1
 # The Kolibri lane is installed at the end of a run (install-kolibri.sh): its provider comes
@@ -3949,6 +4055,35 @@ if [ "$OC_DEEPSEEK_V41" -eq 1 ]; then
   OC_DEEPSEEK_V41_CTX="${OC_DEEPSEEK_V41_PAIR%% *}"; OC_DEEPSEEK_V41_OUT="$(echo "$OC_DEEPSEEK_V41_PAIR" | cut -d' ' -f2)"
   OC_DEEPSEEK_V41_NAME="$(python3 "$REPO_DIR/clients/oc-point-default.py" --label deepseek-v41 "$OC_DEEPSEEK_V41_WINDOW" || true)"
 fi
+# The Nano provider shares its OpenCode limits with switch-model.sh.
+OC_KEEP_NANO=0
+if [ -f "$MISTRAL_5_NANO_UNIT_PATH" ]; then
+  if [ "${NO_MISTRAL_5_NANO:-0}" -eq 1 ] && [ "$MISTRAL_5_NANO_BOOT" -eq 0 ]; then
+    OC_KEEP_NANO=1
+  else
+    OC_MISTRAL_5_NANO=1
+  fi
+fi
+OC_MISTRAL_5_NANO_CTX=""; OC_MISTRAL_5_NANO_OUT=""; OC_MISTRAL_5_NANO_NAME=""; OC_MISTRAL_5_NANO_WINDOW=""
+NANO_UNIT_OWN=0
+# A unit edited by hand, outside the profiles, is read for no window: its generated client entry stays as it is, and the
+# update goes on. It stopped here, before the cockpit and every other lane were updated (code review of v1.70.0).
+if [ "$OC_MISTRAL_5_NANO" -eq 1 ] \
+   && ! _nano_settings="$(python3 -IB "$REPO_DIR/clients/oc-mistral-5-nano.py" --installed "$MISTRAL_5_NANO_UNIT_PATH")"; then
+  # Nano at boot: its clients would be pointed at the text lane this run installs, which does not serve (review of the
+  # v1.70.0 fix batch), so the update stops here, as it did before, with what to do
+  [ "$MISTRAL_5_NANO_BOOT" -eq 0 ] || die "the Mistral 5 Nano unit, the boot lane, has settings of its own, outside its profiles. Pick one with ./switch-model.sh mistral-5-nano --nano-profile <window> <budget>, then run the update again."
+  echo "NOTE: the Mistral 5 Nano unit has settings of its own, outside its profiles: its client settings are kept as they are."
+  echo "      Pick a profile with Load in the cockpit, or ./switch-model.sh mistral-5-nano --nano-load <window> <budget>."
+  OC_MISTRAL_5_NANO=0; OC_KEEP_NANO=1; NANO_UNIT_OWN=1
+fi
+if [ "$OC_MISTRAL_5_NANO" -eq 1 ]; then
+  OC_MISTRAL_5_NANO_WINDOW="${_nano_settings%% *}"
+  OC_MISTRAL_5_NANO_PAIR="$("$REPO_DIR/clients/oc-limits.sh" mistral-5-nano "$OC_MISTRAL_5_NANO_WINDOW")" \
+    || die "oc-limits.sh refused mistral-5-nano (repo bug: please open an issue)"
+  OC_MISTRAL_5_NANO_CTX="${OC_MISTRAL_5_NANO_PAIR%% *}"; OC_MISTRAL_5_NANO_OUT="$(echo "$OC_MISTRAL_5_NANO_PAIR" | cut -d' ' -f2)"
+  OC_MISTRAL_5_NANO_NAME="$(python3 "$REPO_DIR/clients/oc-point-default.py" --label mistral-5-nano "$OC_MISTRAL_5_NANO_WINDOW" || true)"
+fi
 # The Qwen4 35B-A3B lane, its own provider (its own served model) with its unit, at its one window.
 # a new box (NEW_BOX_QWEN4) installs its unit further down this run, and serves it: opencode points at it from the start
 { [ -f "$QWEN4_35B_UNIT_PATH" ] || [ "$NEW_BOX_QWEN4" -eq 1 ]; } && OC_QWEN4_35B=1
@@ -4064,6 +4199,10 @@ if [ "$DEEPSEEK_V41_BOOT" -eq 1 ] && [ "$OC_DEEPSEEK_V41" -eq 1 ] && [ -n "$OC_D
   OC_KEEP="$("$REPO_DIR/clients/oc-limits.sh" --preserve "$OC_DEEPSEEK_V41_CTX")" \
     || die "oc-limits.sh --preserve failed for $OC_DEEPSEEK_V41_CTX (repo bug: please open an issue)"
 fi
+if [ "$MISTRAL_5_NANO_BOOT" -eq 1 ] && [ "$OC_MISTRAL_5_NANO" -eq 1 ] && [ -n "$OC_MISTRAL_5_NANO_CTX" ]; then
+  OC_KEEP="$("$REPO_DIR/clients/oc-limits.sh" --preserve "$OC_MISTRAL_5_NANO_CTX")" \
+    || die "oc-limits.sh --preserve failed for $OC_MISTRAL_5_NANO_CTX (repo bug: please open an issue)"
+fi
 if [ "$QWEN4_35B_BOOT" -eq 1 ] && [ "$OC_QWEN4_35B" -eq 1 ] && [ -n "$OC_QWEN4_35B_CTX" ]; then
   if [ -n "$OC_QWEN4_35B_KEPT" ]; then
     # the compaction the kept block gives; none (a block written by hand with too little room for a prompt) is no fit to
@@ -4164,6 +4303,8 @@ OC_CYBER_FROST_35B="$OC_CYBER_FROST_35B" OC_CYBER_FROST_35B_CTX="$OC_CYBER_FROST
 OC_CYBER_FROST_35B_NAME="$OC_CYBER_FROST_35B_NAME" OC_CYBER_FROST_35B_BOOT="$CYBER_FROST_35B_BOOT" \
 OC_DEEPSEEK_V41="$OC_DEEPSEEK_V41" OC_DEEPSEEK_V41_CTX="$OC_DEEPSEEK_V41_CTX" OC_DEEPSEEK_V41_OUT="$OC_DEEPSEEK_V41_OUT" \
 OC_DEEPSEEK_V41_NAME="$OC_DEEPSEEK_V41_NAME" OC_DEEPSEEK_V41_BOOT="$DEEPSEEK_V41_BOOT" \
+OC_KEEP_NANO="$OC_KEEP_NANO" OC_MISTRAL_5_NANO="$OC_MISTRAL_5_NANO" OC_MISTRAL_5_NANO_CTX="$OC_MISTRAL_5_NANO_CTX" OC_MISTRAL_5_NANO_OUT="$OC_MISTRAL_5_NANO_OUT" \
+OC_MISTRAL_5_NANO_NAME="$OC_MISTRAL_5_NANO_NAME" OC_MISTRAL_5_NANO_BOOT="$MISTRAL_5_NANO_BOOT" \
 OC_KEEP="$OC_KEEP" OC_PIN="$OPENCODE_PIN" OC_DENY="$(python3 "$REPO_DIR/clients/oc-merge-limits.py" --deny-permission)" \
 OC_DENY_V2="$(python3 "$REPO_DIR/clients/oc-merge-limits.py" --deny-permissions)" \
 OC_MAJOR="${OC_SERVE_MAJOR:-${OPENCODE_MAJOR:-1}}" \
@@ -4368,6 +4509,24 @@ if os.environ.get("OC_DEEPSEEK_V41") == "1":
     providers["deepseek-v41"] = ocds.provider(base_url, f"{cfg_dir}/api-key",
                                               int(os.environ["OC_DEEPSEEK_V41_CTX"]), int(os.environ["OC_DEEPSEEK_V41_OUT"]),
                                               os.environ.get("OC_DEEPSEEK_V41_NAME") or "DeepSeek V4.1 Flash 1214 (local, beta)")
+if os.environ.get("OC_MISTRAL_5_NANO") == "1":
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("oc_mistral_5_nano", os.path.join(os.environ["OC_REPO_DIR"], "clients/oc-mistral-5-nano.py"))
+    ocms = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(ocms)
+    providers["mistral-5-nano"] = ocms.provider(base_url, f"{cfg_dir}/api-key",
+                                                int(os.environ["OC_MISTRAL_5_NANO_CTX"]), int(os.environ["OC_MISTRAL_5_NANO_OUT"]),
+                                                os.environ.get("OC_MISTRAL_5_NANO_NAME") or "Mistral 5 Nano (local, 1M)")
+elif os.environ.get("OC_KEEP_NANO") == "1":
+    # An excluded lane may have an older or custom unit. Keep its generated
+    # entry without interpreting that unit or importing personal providers.
+    try:
+        with open(f"{cfg_dir}/opencode.json") as f:
+            saved = json.load(f)["provider"]["mistral-5-nano"]
+        if isinstance(saved, dict) and (saved.get("options") or {}).get("apiKey") == key_ref:
+            providers["mistral-5-nano"] = saved
+    except (OSError, KeyError, TypeError, AttributeError, ValueError):
+        pass
 
 default = "flashnext/qwen3.8-flash-next" if lane == "flash" else "qwen38/qwen3.8-27b"
 if os.environ.get("OC_KOLIBRI_BOOT") == "1" and "kolibri" in providers:
@@ -4398,6 +4557,8 @@ if os.environ.get("OC_CYBER_FROST_35B_BOOT") == "1" and "cyber-frost-35b" in pro
     default = "cyber-frost-35b/cyber-frost-35b-fp8"
 if os.environ.get("OC_DEEPSEEK_V41_BOOT") == "1" and "deepseek-v41" in providers:
     default = "deepseek-v41/deepseek-v4.1-flash"
+if os.environ.get("OC_MISTRAL_5_NANO_BOOT") == "1" and "mistral-5-nano" in providers:
+    default = "mistral-5-nano/mistral-5-nano"
 # Compaction is global in opencode.json, not per-model, so it is sized from the
 # INSTALLED target (oc-limits.sh --preserve) and rewritten by every install and
 # switch. preserve_recent_tokens exists because opencode's own default clamps it
@@ -4472,30 +4633,40 @@ if not same:
 print(f"{'kept' if same else 'wrote'} {cfg_dir}/opencode.json (default {default}, "
       f"providers: {', '.join(providers) or 'none'})")
 PYEOF
-echo "opencode limits: context $OC_CTX, output $OC_OUT, port $OC_PORT"
-if [ "${OC_SERVE_MAJOR:-1}" = "2" ]; then
-  # OpenCode 2 keeps 15% of the window free before auto compaction, at least 16,000 tokens
-  # above a 32,000-token window (calculateCeiling, packages/core/src/session/compaction.ts
-  # of 2.3.2), and keeps OC_KEEP verbatim beside the summary (keep.tokens)
-  OC_BUF=$((OC_CTX * 15 / 100))
-  if [ "$OC_CTX" -ge 32000 ] && [ "$OC_BUF" -lt 16000 ]; then OC_BUF=16000; fi
-  echo "  compaction fires at $((OC_CTX - OC_BUF)) tokens and keeps $OC_KEEP verbatim (keep.tokens, background summary on)"
-else
-  # opencode's threshold is limit.input - min(20,000, limit.output) (see oc-limits.sh)
-  echo "  compaction fires at $((OC_CTX - (OC_OUT < 20000 ? OC_OUT : 20000))) tokens and keeps $OC_KEEP verbatim"
-fi
 OC_USER_CFG="$HOME/.config/opencode/opencode.json"
 # A box with no opencode config of its own gets this one. There is nothing to merge
 # into and nothing of the user's to keep, and nothing else points opencode at the file
 # above: without this, a first install left opencode, oc and the Agent tab with no
 # provider for the model the box serves, and a printed cp command to find.
+# A lone JSONC is already a global config. Update it only if it opted into this
+# box. OpenCode 1 also reads config.json. Leave that legacy file to its owner.
+OC_PERSONAL_ONLY=""
 if [ ! -e "$OC_USER_CFG" ]; then
+  if [ -L "$OC_USER_CFG" ]; then
+    OC_PERSONAL_ONLY="$OC_USER_CFG"
+  elif [ -e "${OC_USER_CFG}c" ] || [ -L "${OC_USER_CFG}c" ]; then
+    if python3 "$REPO_DIR/clients/oc-merge-limits.py" "$OC_USER_CFG" --managed-jsonc; then
+      OC_USER_CFG="${OC_USER_CFG}c"
+    else
+      OC_PERSONAL_ONLY="${OC_USER_CFG}c"
+    fi
+  elif [ "${OC_MAJOR:-1}" = 1 ] && [ -e "$HOME/.config/opencode/config.json" ]; then
+    OC_PERSONAL_ONLY="$HOME/.config/opencode/config.json"
+  fi
+fi
+if [ -n "$OC_PERSONAL_ONLY" ]; then
+  echo "  kept your $OC_PERSONAL_ONLY. To add this box to plain opencode, see docs/opencode.md."
+elif [ ! -e "$OC_USER_CFG" ]; then
   mkdir -p "$HOME/.config/opencode"
   install -m 644 "$CONFIG_DIR/opencode.json" "$OC_USER_CFG"
   echo "  no opencode config yet: installed this repo's at $OC_USER_CFG"
   # the copy carries the shell rules for the hosts of Cohere's report already (deny_permission)
-elif ! grep -qsE '"(qwen38|flashnext|kolibri|nemotron|nemotron-super|flash-local|ornith-122b|flash-unsloth|lfm25|lfm3|inkling|muse-glimmer|qwen4-35b|qwen4-35b-fp8|cyber-frost-35b|deepseek-v41)"' "$OC_USER_CFG"; then
-  # the user's own config, with none of this repo's providers in it: theirs to merge
+elif OC_MANAGED_RC=0; python3 "$REPO_DIR/clients/oc-merge-limits.py" "$OC_USER_CFG" --managed-file >/dev/null || OC_MANAGED_RC=$?
+     [ "$OC_MANAGED_RC" -eq 1 ]; then
+  echo "  could not read $OC_USER_CFG: left as it is (docs/opencode.md)"
+elif [ "$OC_MANAGED_RC" -ne 0 ]; then
+  # the user's own config, with none of this repo's providers in it by their shape (oc-merge-limits.py --managed-file:
+  # a grep took a private homonym or a name in a comment for one): theirs to merge
   echo "  your $OC_USER_CFG has no provider for this box: merge the \"qwen38\" (or \"flashnext\")"
   echo "  block from $CONFIG_DIR/opencode.json into it (docs/opencode.md). oc and the Agent tab"
   echo "  read the box's shell rules from that file; plain opencode needs them in yours"
@@ -4603,6 +4774,16 @@ if [ -f "$OC_USER_CFG" ]; then
     fi
     unset _q4c _q4i _q4o
   fi
+  # The user's OpenCode file can predate a change to the installed window.
+  if [ "${OC_MISTRAL_5_NANO:-0}" -eq 1 ] && [ -n "${OC_MISTRAL_5_NANO_CTX:-}" ]; then
+    read -r _nc _ni _no < <(python3 -IB "$REPO_DIR/clients/oc-mistral-5-nano.py" --limits "$OC_MISTRAL_5_NANO_CTX" "$OC_MISTRAL_5_NANO_OUT") \
+      || die "could not resolve Nano client limits"
+    python3 "$REPO_DIR/clients/oc-merge-limits.py" "$OC_USER_CFG" mistral-5-nano mistral-5-nano "$_nc" "$_no" --input "$_ni" >/dev/null \
+      || { [ $? -eq 3 ] || echo "NOTE: check the Nano limits in $OC_USER_CFG"; }
+    python3 "$REPO_DIR/clients/oc-point-default.py" --name-only "$OC_USER_CFG" mistral-5-nano mistral-5-nano "$OC_MISTRAL_5_NANO_WINDOW" \
+      || echo "NOTE: check the Nano label in $OC_USER_CFG"
+    unset _nc _ni _no
+  fi
 fi
 # The default model and the served entry's picker name follow the install, not
 # just the limits: an install that changes lane left opencode offering and
@@ -4666,12 +4847,43 @@ if [ "$DEEPSEEK_V41_BOOT" -eq 1 ] && [ "$OC_DEEPSEEK_V41" -eq 1 ]; then
   # the DeepSeek V4.1 Flash 1214 lane is this box's lane, as its operator chose: opencode's default stays on it
   OC_POINT_LANE=deepseek-v41; OC_POINT_CHOICE=deepseek-v41; OC_POINT_WINDOW="${OC_DEEPSEEK_V41_WINDOW:-524288}"
 fi
+if [ "$MISTRAL_5_NANO_BOOT" -eq 1 ] && [ "$OC_MISTRAL_5_NANO" -eq 1 ]; then
+  # the Mistral 5 Nano lane is this box's lane, as its operator chose: opencode's default stays on it
+  OC_POINT_LANE=mistral-5-nano; OC_POINT_CHOICE=mistral-5-nano; OC_POINT_WINDOW="${OC_MISTRAL_5_NANO_WINDOW:-1048576}"
+fi
 python3 "$REPO_DIR/clients/oc-point-default.py" "$CONFIG_DIR/opencode.json" "$OC_POINT_LANE" "$OC_POINT_CHOICE" "$OC_POINT_WINDOW" \
   || die "could not point the generated opencode config at the installed lane"
 if [ -f "$OC_USER_CFG" ]; then
   python3 "$REPO_DIR/clients/oc-point-default.py" "$OC_USER_CFG" "$OC_POINT_LANE" "$OC_POINT_CHOICE" "$OC_POINT_WINDOW" || true
 fi
 [ -z "${OC_STAYS:-}" ] || printf -v "$OC_STAYS" 0
+# Read the selected provider after oc-point-default has applied its buffer. The
+# generic 27B pair can be unrelated to the lane selected for this box.
+python3 -IB - "$CONFIG_DIR/opencode.json" "$OC_PORT" <<'OCLIMITS'
+import json
+import sys
+
+with open(sys.argv[1]) as f:
+    cfg = json.load(f)
+provider, _, model = cfg.get("model", "").partition("/")
+entry = cfg.get("provider", {}).get(provider, {}).get("models", {}).get(model, {})
+limit = entry.get("limit", {})
+context = limit.get("context")
+output = limit.get("output")
+if context and output:
+    print(f"OpenCode defaults for {provider}/{model} on port {sys.argv[2]}")
+    window = min(context, limit.get("input") or context)
+    print(f"  context {context}, input {window}, output up to {output}")
+    cfg = cfg.get("compaction", {})
+    if cfg.get("auto") is not False and "keep" in cfg:
+        # OpenCode 2.5.1, packages/core/src/session/compaction.ts, calculateCeiling.
+        reserve = cfg.get("buffer")
+        if not isinstance(reserve, int) or not 0 <= reserve < window:
+            reserve = max(window * 15 // 100, 16000 if window >= 32000 else 0)
+        print(f"  compaction near {window - reserve} tokens, keeps {cfg['keep']['tokens']} recent tokens")
+    elif cfg.get("auto") is not False and "preserve_recent_tokens" in cfg:
+        print(f"  compaction near {window - min(output, 20000)} tokens, keeps {cfg['preserve_recent_tokens']} recent tokens")
+OCLIMITS
 # pi and omp (docs/pi.md): their files are regenerated from the opencode.json written above, as
 # switch-model.sh does after a switch (block 4f), and only on a box that asked for them once
 # (./clients/pi-gen.py made the directories). An update left them behind it: v1.30.0's changed Kolibri's
@@ -5307,6 +5519,10 @@ if [ -z "$SECONDARY" ] && [ "$DEEPSEEK_V41_BOOT" -eq 0 ] && systemctl is-enabled
   echo "disabling the DeepSeek V4.1 Flash 1214 lane at boot (unit kept, switch back anytime from the cockpit)"
   sudo systemctl disable qwen38-deepseek-v41.service
 fi
+if [ -z "$SECONDARY" ] && [ "$MISTRAL_5_NANO_BOOT" -eq 0 ] && systemctl is-enabled --quiet qwen38-mistral-5-nano.service 2>/dev/null; then
+  echo "disabling the Mistral 5 Nano lane at boot (unit kept, switch back anytime from the cockpit)"
+  sudo systemctl disable qwen38-mistral-5-nano.service
+fi
 KEEPALIVE_UNIT="qwen38-keepalive.service"
 KA_CHANGED=0      # whether this run changed what the proxy runs (see its restart below)
 # The proxy, its code and its unit are the serving run's (see the secondary run above).
@@ -5392,7 +5608,7 @@ if [ -n "$SECONDARY" ]; then
   fi
   exit 0
 fi
-if [ -z "$ATS_CANNOT" ] && [ "$IMAGE_BOOT" -eq 0 ] && [ "$VIDEO_BOOT" -eq 0 ] && [ "$KOLIBRI_BOOT" -eq 0 ] && [ "$NEMOTRON_BOOT" -eq 0 ] && [ "$NEMOTRON_SUPER_BOOT" -eq 0 ] && [ "$FLASH_LOCAL_BOOT" -eq 0 ] && [ "$ORNITH_122B_BOOT" -eq 0 ] && [ "$FLASH_UNSLOTH_BOOT" -eq 0 ] && [ "$IMAGE_H3_BOOT" -eq 0 ] && [ "$TRANSCRIBE_BOOT" -eq 0 ] && [ "$LFM25_BOOT" -eq 0 ] && [ "$LFM3_BOOT" -eq 0 ] && [ "$INKLING_BOOT" -eq 0 ] && [ "$MUSE_GLIMMER_BOOT" -eq 0 ] && [ "$QWEN4_35B_BOOT" -eq 0 ] && [ "$QWEN4_35B_FP8_BOOT" -eq 0 ] && [ "$CYBER_FROST_35B_BOOT" -eq 0 ] && [ "$DEEPSEEK_V41_BOOT" -eq 0 ] && [ -z "$STARTS_NONE" ]; then
+if [ -z "$ATS_CANNOT" ] && [ "$SIDE_BOOT" -eq 0 ] && [ -z "$STARTS_NONE" ]; then
   sudo systemctl enable "$UNIT_NAME"
   text_lane_note "$UNIT_NAME"
 else
@@ -5522,6 +5738,15 @@ else
     side_install deepseek-v41 "$(side_mode deepseek-v41 "$WITH_DEEPSEEK_V41")" "$WITH_DEEPSEEK_V41" \
       || echo "NOTE: the DeepSeek V4.1 Flash 1214 lane did not install or update; retry with ./lanes/install-deepseek-v41.sh --no-smoke"
   fi
+  if [ "$WANT_MISTRAL_5_NANO" -eq 1 ]; then
+    if ! side_install mistral-5-nano "$(side_mode mistral-5-nano "$WITH_MISTRAL_5_NANO")" "$WITH_MISTRAL_5_NANO" \
+       || ! nano_clients_follow; then
+      [ "$WITH_MISTRAL_5_NANO" -eq 0 ] || die "Nano installation failed. Check the engine preparation and client settings above."
+      echo "NOTE: the Mistral 5 Nano lane did not install or update, or its client settings did not; retry with ./install.sh --with-mistral-5-nano"
+    elif [ "$WITH_MISTRAL_5_NANO" -eq 1 ]; then
+      echo "Mistral 5 Nano prepared, test deferred to preserve the running or stopped lanes. Check it after Load."
+    fi
+  fi
   if [ "$WANT_EMBEDDINGS" -eq 1 ]; then
     side_install embeddings "$(side_mode embeddings "$WITH_EMBEDDINGS")" "$WITH_EMBEDDINGS" \
       || echo "NOTE: the pplx-embed v1 0.6B lane did not install or update; retry with ./lanes/install-embeddings.sh --no-smoke"
@@ -5574,6 +5799,7 @@ else
   [ "$QWEN4_35B_FP8_BOOT" -eq 1 ] && SERVING_LANE="Qwen4 35B-A3B FP8"
   [ "$CYBER_FROST_35B_BOOT" -eq 1 ] && SERVING_LANE="Cyber-Frost 35B FP8"
   [ "$DEEPSEEK_V41_BOOT" -eq 1 ] && SERVING_LANE="DeepSeek V4.1 Flash 1214"
+  [ "$MISTRAL_5_NANO_BOOT" -eq 1 ] && SERVING_LANE="Mistral 5 Nano"
   # what a run that starts no lane leaves as it was (STARTS_NONE)
   STAYS=""
   case "$STARTS_NONE" in
@@ -5903,7 +6129,7 @@ except Exception as e:
     # New here, and proved when this run builds it whole: a lane with no unit yet, or one whose
     # runtime is not on the box (installed on demand, its units only: --all-weights on such a
     # box built every lane and proved none, found in review, 2026-10-15).
-    IMAGE_FRESH=0; VIDEO_FRESH=0; KOLIBRI_FRESH=0; NEMOTRON_FRESH=0; NEMOTRON_SUPER_FRESH=0; FLASH_LOCAL_FRESH=0; ORNITH_122B_FRESH=0; FLASH_UNSLOTH_FRESH=0; IMAGE_H3_FRESH=0; TRANSCRIBE_FRESH=0; LFM25_FRESH=0; LFM3_FRESH=0; INKLING_FRESH=0; MUSE_GLIMMER_FRESH=0; QWEN4_35B_FRESH=0; QWEN4_35B_FP8_FRESH=0; CYBER_FROST_35B_FRESH=0; DEEPSEEK_V41_FRESH=0; EMBEDDINGS_FRESH=0; CLIPSTRAL_FRESH=0; OCR_FRESH=0
+    IMAGE_FRESH=0; VIDEO_FRESH=0; KOLIBRI_FRESH=0; NEMOTRON_FRESH=0; NEMOTRON_SUPER_FRESH=0; FLASH_LOCAL_FRESH=0; ORNITH_122B_FRESH=0; FLASH_UNSLOTH_FRESH=0; IMAGE_H3_FRESH=0; TRANSCRIBE_FRESH=0; LFM25_FRESH=0; LFM3_FRESH=0; INKLING_FRESH=0; MUSE_GLIMMER_FRESH=0; QWEN4_35B_FRESH=0; QWEN4_35B_FP8_FRESH=0; CYBER_FROST_35B_FRESH=0; DEEPSEEK_V41_FRESH=0; MISTRAL_5_NANO_FRESH=0; EMBEDDINGS_FRESH=0; CLIPSTRAL_FRESH=0; OCR_FRESH=0
     { [ -f /etc/systemd/system/qwen38-image.service ] && side_begun image; } || IMAGE_FRESH=1
     { [ -f /etc/systemd/system/qwen38-video.service ] && side_begun video; } || VIDEO_FRESH=1
     { [ -f "$KOLIBRI_UNIT_PATH" ] && side_begun kolibri; } || KOLIBRI_FRESH=1
@@ -5922,10 +6148,11 @@ except Exception as e:
     { [ -f "$QWEN4_35B_FP8_UNIT_PATH" ] && side_begun qwen4-35b-fp8; } || QWEN4_35B_FP8_FRESH=1
     { [ -f "$CYBER_FROST_35B_UNIT_PATH" ] && side_begun cyber-frost-35b; } || CYBER_FROST_35B_FRESH=1
     { [ -f "$DEEPSEEK_V41_UNIT_PATH" ] && side_begun deepseek-v41; } || DEEPSEEK_V41_FRESH=1
+    { [ -f "$MISTRAL_5_NANO_UNIT_PATH" ] && side_begun mistral-5-nano; } || MISTRAL_5_NANO_FRESH=1
     { [ -f "$EMBEDDINGS_UNIT_PATH" ] && side_begun embeddings; } || EMBEDDINGS_FRESH=1
     { [ -f "$CLIPSTRAL_UNIT_PATH" ] && side_begun clipstral; } || CLIPSTRAL_FRESH=1
     { [ -f "$OCR_UNIT_PATH" ] && side_begun ocr; } || OCR_FRESH=1
-    IMAGE_STATE=off; VIDEO_STATE=off; KOLIBRI_STATE=off; NEMOTRON_STATE=off; NEMOTRON_SUPER_STATE=off; FLASH_LOCAL_STATE=off; ORNITH_122B_STATE=off; FLASH_UNSLOTH_STATE=off; IMAGE_H3_STATE=off; TRANSCRIBE_STATE=off; LFM25_STATE=off; LFM3_STATE=off; INKLING_STATE=off; MUSE_GLIMMER_STATE=off; QWEN4_35B_STATE=off; QWEN4_35B_FP8_STATE=off; CYBER_FROST_35B_STATE=off; DEEPSEEK_V41_STATE=off; EMBEDDINGS_STATE=off; CLIPSTRAL_STATE=off; OCR_STATE=off
+    IMAGE_STATE=off; VIDEO_STATE=off; KOLIBRI_STATE=off; NEMOTRON_STATE=off; NEMOTRON_SUPER_STATE=off; FLASH_LOCAL_STATE=off; ORNITH_122B_STATE=off; FLASH_UNSLOTH_STATE=off; IMAGE_H3_STATE=off; TRANSCRIBE_STATE=off; LFM25_STATE=off; LFM3_STATE=off; INKLING_STATE=off; MUSE_GLIMMER_STATE=off; QWEN4_35B_STATE=off; QWEN4_35B_FP8_STATE=off; CYBER_FROST_35B_STATE=off; DEEPSEEK_V41_STATE=off; MISTRAL_5_NANO_STATE=off; EMBEDDINGS_STATE=off; CLIPSTRAL_STATE=off; OCR_STATE=off
     if [ "$WANT_IMAGE" -eq 1 ]; then
       step "Qwen-Image 2.1 lane (text-to-image, editing, native RGBA)"
       IMAGE_MODE="$(side_mode image "$WITH_IMAGE")"
@@ -6072,6 +6299,14 @@ except Exception as e:
         echo "NOTE: the DeepSeek V4.1 Flash 1214 lane did not install (the lines above say why); the rest goes on."
       fi
     fi
+    if [ "$WANT_MISTRAL_5_NANO" -eq 1 ]; then
+      step "Mistral 5 Nano lane (with Alzeo GB10 Engine, text and images, up to 32 requests sharing the cache, up to 1,048,576 tokens in one request)"
+      MISTRAL_5_NANO_MODE="$(side_mode mistral-5-nano "$WITH_MISTRAL_5_NANO")"
+      if side_install mistral-5-nano "$MISTRAL_5_NANO_MODE" "$WITH_MISTRAL_5_NANO" && nano_clients_follow; then MISTRAL_5_NANO_STATE=installed; { [ "$MISTRAL_5_NANO_MODE" = --units-only ] || side_waited mistral-5-nano; } && MISTRAL_5_NANO_STATE=units; else
+        MISTRAL_5_NANO_STATE=failed
+        echo "NOTE: the Mistral 5 Nano lane did not install (the lines above say why); the rest goes on."
+      fi
+    fi
     if [ "$WANT_EMBEDDINGS" -eq 1 ]; then
       step "pplx-embed v1 0.6B lane (embeddings of texts, on the CPU, beside every lane)"
       EMBEDDINGS_MODE="$(side_mode embeddings "$WITH_EMBEDDINGS")"
@@ -6102,7 +6337,7 @@ except Exception as e:
     SECOND_WITH=0
     { [ "$SECOND_LANE" = flash ] && [ "$WITH_FLASH" -eq 1 ]; } && SECOND_WITH=1
     { [ "$SECOND_LANE" = 27b ] && [ "$WITH_27B" -eq 1 ]; } && SECOND_WITH=1
-    PROVE_SECOND=0; PROVE_IMAGE=0; PROVE_VIDEO=0; PROVE_KOLIBRI=0; PROVE_NEMOTRON=0; PROVE_NEMOTRON_SUPER=0; PROVE_FLASH_LOCAL=0; PROVE_ORNITH_122B=0; PROVE_FLASH_UNSLOTH=0; PROVE_IMAGE_H3=0; PROVE_TRANSCRIBE=0; PROVE_LFM25=0; PROVE_LFM3=0; PROVE_INKLING=0; PROVE_MUSE_GLIMMER=0; PROVE_QWEN4_35B=0; PROVE_QWEN4_35B_FP8=0; PROVE_CYBER_FROST_35B=0; PROVE_DEEPSEEK_V41=0; PROVE_EMBEDDINGS=0; PROVE_CLIPSTRAL=0; PROVE_OCR=0
+    PROVE_SECOND=0; PROVE_IMAGE=0; PROVE_VIDEO=0; PROVE_KOLIBRI=0; PROVE_NEMOTRON=0; PROVE_NEMOTRON_SUPER=0; PROVE_FLASH_LOCAL=0; PROVE_ORNITH_122B=0; PROVE_FLASH_UNSLOTH=0; PROVE_IMAGE_H3=0; PROVE_TRANSCRIBE=0; PROVE_LFM25=0; PROVE_LFM3=0; PROVE_INKLING=0; PROVE_MUSE_GLIMMER=0; PROVE_QWEN4_35B=0; PROVE_QWEN4_35B_FP8=0; PROVE_CYBER_FROST_35B=0; PROVE_DEEPSEEK_V41=0; PROVE_MISTRAL_5_NANO=0; PROVE_EMBEDDINGS=0; PROVE_CLIPSTRAL=0; PROVE_OCR=0
     { [ "$SECOND_STATE" = installed ] && { [ "$SECOND_NEW" -eq 1 ] || [ "$SECOND_WITH" -eq 1 ]; }; } && PROVE_SECOND=1
     { [ "$IMAGE_STATE" = installed ] && { [ "$IMAGE_FRESH" -eq 1 ] || [ "$WITH_IMAGE" -eq 1 ]; }; } && PROVE_IMAGE=1
     { [ "$VIDEO_STATE" = installed ] && { [ "$VIDEO_FRESH" -eq 1 ] || [ "$WITH_VIDEO" -eq 1 ]; }; } && PROVE_VIDEO=1
@@ -6122,6 +6357,7 @@ except Exception as e:
     { [ "$QWEN4_35B_FP8_STATE" = installed ] && { [ "$QWEN4_35B_FP8_FRESH" -eq 1 ] || [ "$WITH_QWEN4_35B_FP8" -eq 1 ]; }; } && PROVE_QWEN4_35B_FP8=1
     { [ "$CYBER_FROST_35B_STATE" = installed ] && { [ "$CYBER_FROST_35B_FRESH" -eq 1 ] || [ "$WITH_CYBER_FROST_35B" -eq 1 ]; }; } && PROVE_CYBER_FROST_35B=1
     { [ "$DEEPSEEK_V41_STATE" = installed ] && { [ "$DEEPSEEK_V41_FRESH" -eq 1 ] || [ "$WITH_DEEPSEEK_V41" -eq 1 ]; }; } && PROVE_DEEPSEEK_V41=1
+    { [ "$MISTRAL_5_NANO_STATE" = installed ] && { [ "$MISTRAL_5_NANO_FRESH" -eq 1 ] || [ "$WITH_MISTRAL_5_NANO" -eq 1 ]; }; } && PROVE_MISTRAL_5_NANO=1
     { [ "$EMBEDDINGS_STATE" = installed ] && { [ "$EMBEDDINGS_FRESH" -eq 1 ] || [ "$WITH_EMBEDDINGS" -eq 1 ]; }; } && PROVE_EMBEDDINGS=1
     { [ "$CLIPSTRAL_STATE" = installed ] && { [ "$CLIPSTRAL_FRESH" -eq 1 ] || [ "$WITH_CLIPSTRAL" -eq 1 ]; }; } && PROVE_CLIPSTRAL=1
     { [ "$OCR_STATE" = installed ] && { [ "$OCR_FRESH" -eq 1 ] || [ "$WITH_OCR" -eq 1 ]; }; } && PROVE_OCR=1
@@ -6137,7 +6373,13 @@ except Exception as e:
     if [ "$PROVE_OCR" -eq 1 ]; then
       if "$REPO_DIR/lanes/install-ocr.sh"; then OCR_STATE=proved; else OCR_STATE=unproved; fi
     fi
-    if [ $((PROVE_SECOND + PROVE_IMAGE + PROVE_VIDEO + PROVE_KOLIBRI + PROVE_NEMOTRON + PROVE_NEMOTRON_SUPER + PROVE_FLASH_LOCAL + PROVE_ORNITH_122B + PROVE_FLASH_UNSLOTH + PROVE_IMAGE_H3 + PROVE_TRANSCRIBE + PROVE_LFM25 + PROVE_LFM3 + PROVE_INKLING + PROVE_MUSE_GLIMMER + PROVE_QWEN4_35B + PROVE_QWEN4_35B_FP8 + PROVE_CYBER_FROST_35B + PROVE_DEEPSEEK_V41)) -gt 0 ]; then
+    # Check OCR and Clipstral before stopping the current generation lane,
+    # even when either service was installed separately.
+    if [ "$PROVE_MISTRAL_5_NANO" -eq 1 ] && ! bash "$REPO_DIR/servers/nano-preflight.sh" --check-side-services; then
+      PROVE_MISTRAL_5_NANO=0
+      MISTRAL_5_NANO_STATE=unproved
+    fi
+    if [ $((PROVE_SECOND + PROVE_IMAGE + PROVE_VIDEO + PROVE_KOLIBRI + PROVE_NEMOTRON + PROVE_NEMOTRON_SUPER + PROVE_FLASH_LOCAL + PROVE_ORNITH_122B + PROVE_FLASH_UNSLOTH + PROVE_IMAGE_H3 + PROVE_TRANSCRIBE + PROVE_LFM25 + PROVE_LFM3 + PROVE_INKLING + PROVE_MUSE_GLIMMER + PROVE_QWEN4_35B + PROVE_QWEN4_35B_FP8 + PROVE_CYBER_FROST_35B + PROVE_DEEPSEEK_V41 + PROVE_MISTRAL_5_NANO)) -gt 0 ]; then
       step "Proving the new lanes serve: the ${LANE/27b/27B} lane stops meanwhile, then comes back"
       : > "$CONFIG_DIR/install-starts"
       sudo systemctl stop "$UNIT_NAME"
@@ -6213,6 +6455,9 @@ except Exception as e:
         if "$REPO_DIR/lanes/install-deepseek-v41.sh"; then DEEPSEEK_V41_STATE=proved; else DEEPSEEK_V41_STATE=unproved; fi
         start_held
       fi
+      if [ "$PROVE_MISTRAL_5_NANO" -eq 1 ]; then
+        if "$REPO_DIR/lanes/install-mistral-5-nano.sh"; then MISTRAL_5_NANO_STATE=proved; else MISTRAL_5_NANO_STATE=unproved; fi
+      fi
       step "The ${LANE/27b/27B} lane again"
       prove_text_lane "$UNIT_NAME" "$SMOKE_MODEL" \
         || die "the ${LANE/27b/27B} lane did not come back after the other lanes' proofs (the lines above say why). Start it with: sudo systemctl start $UNIT_NAME"
@@ -6236,6 +6481,14 @@ except Exception as e:
       fi
     fi
 
+    # Report an explicit Nano failure after restoring the serving lane.
+    if [ "$WITH_MISTRAL_5_NANO" -eq 1 ]; then
+      case "$MISTRAL_5_NANO_STATE" in
+        proved) ;;
+        failed) die "Nano installation failed. See the preparation and client checks above." ;;
+        *) die "Nano test did not pass or could not start. Stop OCR and Clipstral and retry the Nano checks." ;;
+      esac
+    fi
     printf '\n'"${C_DONE-}${C_CHECK-}"'Installed, verified, and enabled at boot.'"${C_OFF-}"'\n'
     echo
     # the cockpit's address and a sign-in code come last (open_the_cockpit), after a first load of Bolt or Qwen4 that
@@ -6268,7 +6521,7 @@ except Exception as e:
       elif [ "$(command -v oc || true)" != "$HOME/.local/bin/oc" ]; then
         OC_START="$HOME/.local/bin/oc"
       fi
-      OC_READS="${OC_USER_CFG:-$HOME/.config/opencode/opencode.json}"
+      OC_READS="${OC_PERSONAL_ONLY:-${OC_USER_CFG:-$HOME/.config/opencode/opencode.json}}"
       if [ -z "$OC_NOW" ]; then
         echo "  opencode   : NOT installed (see step 7). Its config is ready at $OC_READS;"
         echo "               re-run ./install.sh to install it, or get it from https://opencode.ai"
@@ -6349,6 +6602,7 @@ except Exception as e:
     lane_line "Qwen4 FP8  " "$QWEN4_35B_FP8_STATE" qwen4-35b-fp8 qwen4-35b-fp8 "69 GB" "$QWEN4_35B_FP8_UNIT_PATH"
     lane_line "Cyber-Frost" "$CYBER_FROST_35B_STATE" cyber-frost-35b cyber-frost-35b "70 GB" "$CYBER_FROST_35B_UNIT_PATH"
     lane_line "DeepSeek   " "$DEEPSEEK_V41_STATE" deepseek-v41 deepseek-v41 "322 GB" "$DEEPSEEK_V41_UNIT_PATH"
+    lane_line "Mistral    " "$MISTRAL_5_NANO_STATE" mistral-5-nano mistral-5-nano "64 GB" "$MISTRAL_5_NANO_UNIT_PATH"
     lane_line "Embeddings " "$EMBEDDINGS_STATE" embeddings - "57 GB" "$EMBEDDINGS_UNIT_PATH"
     lane_line "Clipstral  " "$CLIPSTRAL_STATE" clipstral - "57 GB" "$CLIPSTRAL_UNIT_PATH"
     lane_line "OCR        " "$OCR_STATE" ocr - "56 GB" "$OCR_UNIT_PATH"

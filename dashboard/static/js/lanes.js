@@ -14,6 +14,7 @@ function laneCard(unit){
   const who = el('div', 'who'), names = el('div', 'names'), kind = el('p', 'kind'); names.append(h, kind); who.append(makerMark(unit), names); head.append(who, state);
   // a new lane: its pills beside its name (NEW_LANES, BETA_LANES); Qwen4's crystal art behind its card (ART_LANES)
   if (ART_LANES.has(unit)) root.classList.add('fresh');
+  if (unit === MISTRAL_5_NANO_UNIT) root.classList.add('nano-art');
   const pills = lanePills(unit); if (pills) who.append(pills);
   const grid = el('div', 'lane-body');
   const left = el('div', 'lane-left'), slot = el('div', 'lane-slot');
@@ -86,7 +87,8 @@ function laneCard(unit){
   // serves (visual audit, 2026-11-30). To another lane it is the switch, alone; away from this one, systemd's disable
   boot_.addEventListener('click', () => BESIDE_UNITS.has(unit) ? askAction('unit', {verb: (F.units[unit] || {}).enabled === 'enabled' ? 'disable' : 'enable', unit}, [])
     : (F.units[unit] || {}).enabled === 'enabled' ? askAction('boot_off', {unit}, [])
-    : askAction('switch', {target: c.target || LANE_TARGETS[unit][0]}, (servingEngine() || [unit])[0] !== unit ? [`Nothing stops: ${laneLabel(servingEngine()[0])} goes on serving until the next boot, or a Load.`] : []));
+    : askAction('switch', unit === MISTRAL_5_NANO_UNIT ? {target:'mistral-5-nano', nano_boot:'only'}
+      : {target: c.target || LANE_TARGETS[unit][0]}, (servingEngine() || [unit])[0] !== unit ? [`Nothing stops: ${laneLabel(servingEngine()[0])} goes on serving until the next boot, or a Load.`] : []));
   logs.addEventListener('click', () => { LOGS_WANT.src = unit; showView('logs'); });
   LCARDS.set(unit, c); $('lanes-list').append(root);
   return c;
@@ -162,8 +164,9 @@ function renderLanes(){
     // the same test as the journey's (base.js, laneJourneySteps): the card names the restart
     // only when its Load is that restart
     const owedUpdate = here && laneTarget(unit) === target && (!!updateOwed(unit) || (!!pend && pendAsked));
-    c.load.hidden = !has || (here && sameTarget && !owedUpdate);
-    setText(c.load, pend && pendAsked && owedUpdate ? `Load the update of ${LANE_NAME[unit]}`
+    const setNano = unit === MISTRAL_5_NANO_UNIT && !!(e && e.nano) && (st === 'ready' || st === 'degraded');
+    c.load.hidden = !has || (here && sameTarget && !owedUpdate && !setNano);
+    setText(c.load, setNano && !owedUpdate ? 'Change context & memory' : pend && pendAsked && owedUpdate ? `Load the update of ${LANE_NAME[unit]}`
       : owedUpdate ? `Restart ${LANE_NAME[unit]} to apply the update`
       : here || LANE_TARGETS[unit].length > 1 ? `Load ${TARGET_NAME[target]}` : `Load ${LANE_NAME[unit]}`);
     // installed on demand and not prepared yet, or prepared and not switched to yet (its
@@ -191,7 +194,7 @@ function renderLanes(){
       // a file it reads is missing (its unit's guard): the reason says which, and the Load brings it back
       // or the box had too little memory for its start (a lane beside every lane)
       : st === 'failed' && (e.lacks || e.room) ? `${sentence(e.lacks || e.room)}.`
-      : st === 'failed' ? 'The unit failed: read its journal, then start it again.' : blocked ? blocked[0] : '');
+      : blocked ? blocked[0] : st === 'failed' ? 'The unit failed: read its journal, then start it again.' : '');
     c.logs.hidden = !has;
     // boot or stop in progress
     if (e && TRANSITIONAL.has(st)){
@@ -226,7 +229,7 @@ function renderLanes(){
       ['Checkpoint', pending ? F.model.split('/').pop() : e && e.model ? e.model.split('/').pop() : !has ? 'not installed' : e || F.life ? 'unknown' : '…'],
       ['Target', laneTarget(unit) ? TARGET_NAME[laneTarget(unit)] : null],
       // the engine and its version the lane's installer pins
-      ['Engine', engineLabel(unit) || null],
+      ['Engine', engineLabel(unit) || null, unit === MISTRAL_5_NANO_UNIT ? 'wrap' : null],
       ['Next start loads', pending ? TARGET_NAME[e.target] : null],
       ['At boot', has ? (en === 'enabled' ? 'starts' : en === '?' ? 'unknown' : 'manual start') : null],
       ['Boot takes', has ? readyIn(unit) : null],
@@ -238,8 +241,12 @@ function renderLanes(){
       !has && !laneFits(unit) ? ['Install', NEEDS_128] : ['Install', !has ? LANE_INSTALL[unit] : null, 'code']]);
     const booting = !!e && TRANSITIONAL.has(st), doing = booting && !e.held ? startFacts(e).slice(0, 3) : [];
     if (!booting) clear(c.watch);
-    facts(c.main, doing.length ? doing : !has ? [['Engine', engineLabel(unit) || 'not read'], [laneFits(unit) ? 'Installs with' : 'This box', laneFits(unit) ? LANE_INSTALL[unit] : NEEDS_128.replace('needs', 'too small:'), 'code'], ['Boot takes', 'not installed']]
-      : [['Engine', engineLabel(unit) || 'not read'], ['Boot takes', readyIn(unit)], ['At boot', en === 'enabled' ? 'starts' : en === '?' ? 'unknown' : 'manual start']]);
+    const engine = ['Engine', engineBadge(unit) || engineLabel(unit) || 'not read'];
+    const install = laneFits(unit) ? ['Installs with', LANE_INSTALL[unit], 'code']
+      : ['This box', NEEDS_128.replace('needs', 'too small:'), 'code'];
+    const spec = unit === MISTRAL_5_NANO_UNIT ? ['Weights', 'Original MXFP4'] : ['Boot takes', 'not installed'];
+    facts(c.main, doing.length ? doing : !has ? [engine, install, spec]
+      : [engine, ['Boot takes', readyIn(unit)], ['At boot', en === 'enabled' ? 'starts' : en === '?' ? 'unknown' : 'manual start']]);
     c.root.classList.toggle('seated-card', here);
     c.root.classList.toggle('serves', live); c.root.classList.toggle('moves', here && !live);
     c.root.classList.toggle('broken', st === 'failed' || st === 'orphan'); c.root.dataset.here = String(has);
@@ -314,18 +321,20 @@ on('engine_info', d => {
   // the version the serving engine reports, which engineLabel says for its lane
   // its unit: the target it names, or the lane that serves when it names none (a checkpoint no pin names)
   const liveUnit = d.served_target ? TARGET_UNIT(d.served_target) : (servingEngine() || [])[0];
-  F.liveEngine = liveUnit && i.version ? {unit: liveUnit, version: i.version, window: i.context_length || 0} : null;
+  F.liveEngine = liveUnit && i.version ? {unit: liveUnit, version: i.version, window: i.context_length || 0,
+    share: i.mem_fraction_static || 0, pool: i.max_total_num_tokens || 0} : null;
   // which engine, named as everywhere else on the page: SGLang gives a bare number, the Kolibri lane "vLLM 0.29.0"
   // (the row read "SGLang vLLM 0.29.0" there: review, 2026-10-14), the flash lane's nightly "0.0.0.dev1+g53295c697"
   const named = F.liveEngine ? engineLabel(F.liveEngine.unit) : '';
   const ver = String(i.version ?? 'n/a').split('+')[0];
   setText('eng-ver', named || (/^\d/.test(ver) ? 'SGLang ' + ver : ver));
 });
-on('containers', d => {
-  const serving = Object.entries(d.containers || {}).find(([, c]) => c.image);
-  setText('eng-image', serving ? serving[1].image.replace(/@sha256:([0-9a-f]{12})[0-9a-f]+/, '@$1…') : 'no serving container');
-  setTitle('eng-image', serving ? serving[1].image : '');
-  setText('px-cont', serving ? serving[0] : imageServing() || videoServing() ? 'none (a diffusion lane runs natively)' : 'none');
+afterApply(() => {
+  const name = servingEngine()?.[0].replace(/\.service$/, '');
+  const image = name && !lastErrors.containers && F.containers?.[name]?.image;
+  setText('eng-image', image ? image.replace(/@sha256:([0-9a-f]{12})[0-9a-f]+/, '@$1…') : 'no serving container');
+  setTitle('eng-image', image || '');
+  setText('px-cont', image ? name : imageServing() || videoServing() ? 'none (a diffusion lane runs natively)' : 'none');
 });
 on('canary', d => {
   setText('px-probe', F.canaryTxt || '…');

@@ -624,6 +624,18 @@ class AnUnreadableOpencodeConfigSaysSo(unittest.TestCase):
     """U31: a config that does not parse read like an empty one: "none" for the default
     model, "not declared" for the limits."""
 
+    def test_off_does_not_show_a_personal_model_or_an_old_limit(self):
+        r = run(self, r"""
+        feed({opencode: {enabled: false, real: {present: true, default:'private/project',
+             limits:{'qwen38/qwen3.8-27b':{context:24000, output:123}}},
+             launcher: {present: true, ours: false}, fit: null}});
+        report([txt('oc-state'), txt('oc-default'), txt('oc-lim27'), txt('oc-launcher')]);
+        """)
+        self.assertIn("--no-opencode", r[0])
+        self.assertNotIn("private", r[1])
+        self.assertNotIn("123", r[2])
+        self.assertNotIn("foreign", r[3])
+
     def test_the_error_is_shown(self):
         r = run(self, r"""
         feed({opencode: {enabled: true, real: {present: true, default: null, limits: {}, error: 'Expecting value: line 3 column 5 (char 20)'},
@@ -1298,6 +1310,27 @@ class AClientIsToldWhereToSendItsRequests(unittest.TestCase):
 class ALaneSaysTheWindowItsUnitRuns(unittest.TestCase):
     """Discussion #63 (2026-11-09): FLASH_LOCAL_CONTEXT=1m serves 1,048,576 tokens, and the lane's words, written for its
     native window, said "262K tokens of context" of it. The engine table reads each unit's window."""
+
+    def test_nano_cards_follow_the_served_window_when_the_unit_changes(self):
+        # a reading of the engine counts once it is younger than the unit's start (c5576261, review of the Nano lane R49):
+        # one from before it says nothing of this start, and the cards say the window the unit saved, as saved
+        sizes = run(self, r"""
+        const unit = MISTRAL_5_NANO_UNIT;
+        const U = JSON.parse(JSON.stringify(UNITS));
+        U.units[unit] = {active:'active', enabled:'disabled'};
+        const result = [];
+        for (const [context_length, age] of [[131072, 0], [262144, 0], [524288, 0], [1048576, 0], [131072, 700]]){
+          const data = wrap({config: CONFIG, units: U, lifecycle: life({[unit]: eng('ready', {elapsed: 600})}),
+                             engine_table: {table: {[unit]: {engine:'vLLM', label:'Alzeo', pinned:true, window:1048576}}},
+                             engine_info: {served_target:'mistral-5-nano', info:{context_length, version:'0.20.1'}}});
+          data.engine_info.ts -= age;
+          apply(data);
+          result.push([BAYS.get(unit).kind.textContent, LCARDS.get(unit).kind.textContent]);
+        }
+        report(result);
+        """)
+        for size, cards in zip(("128K", "256K", "512K", "1M", "1M saved"), sizes, strict=True):
+            self.assertEqual(cards, [f"Text and images, {size} context"] * 2)
 
     def test_the_fp4_local_lane_says_1m_when_its_unit_runs_it(self):
         r = run(self, r"""

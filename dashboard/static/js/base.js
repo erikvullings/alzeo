@@ -73,7 +73,7 @@ function labelCells(t){
 }
 function facts(dl, rows){
   clear(dl);
-  rows.forEach(([k, v, cls]) => { if (v == null) return; dl.append(el('dt', null, k)); const dd = el('dd', cls || null, v); dl.append(dd); });
+  rows.forEach(([k, v, cls]) => { if (v == null) return; dl.append(el('dt', null, k)); const dd = el('dd', cls || null); dd.append(v); dl.append(dd); });
 }
 
 // ── vocabulary: one word per engine state, everywhere ─────────────────────────
@@ -110,6 +110,7 @@ const U27 = 'qwen38-sglang.service', UFLASH = 'qwen38-flash.service', IMAGE_UNIT
       LFM25_UNIT = 'qwen38-lfm25.service', LFM3_UNIT = 'qwen38-lfm3.service', INKLING_UNIT = 'qwen38-inkling.service',
       MUSE_GLIMMER_UNIT = 'qwen38-muse-glimmer.service', QWEN4_35B_UNIT = 'qwen38-qwen4-35b.service',
       QWEN4_35B_FP8_UNIT = 'qwen38-qwen4-35b-fp8.service', CYBER_FROST_35B_UNIT = 'qwen38-cyber-frost-35b.service',
+      MISTRAL_5_NANO_UNIT = 'qwen38-mistral-5-nano.service',
       DEEPSEEK_V41_UNIT = 'qwen38-deepseek-v41.service',
       EMBED_UNIT = 'qwen38-embed.service',
       CLIPSTRAL_UNIT = 'qwen38-clipstral.service', OCR_UNIT = 'qwen38-ocr.service',
@@ -124,7 +125,7 @@ const U27 = 'qwen38-sglang.service', UFLASH = 'qwen38-flash.service', IMAGE_UNIT
 // (2026-11-30), roughly: Flash-Next's three builds, Inkling 2 Mini (the 27B's equal by its card), the 27B, Ornith, Super VL,
 // Kolibri, Bolt, and Liquid AI's two small ones; then the images, the video and the speech recognizer,
 // and the two embeddings lanes, on the CPU beside every one of them (v1.60), and the OvisOCR3 lane, beside them on the GPU (v1.62), last.
-const LANE_UNITS = [QWEN4_35B_UNIT, QWEN4_35B_FP8_UNIT, DEEPSEEK_V41_UNIT, CYBER_FROST_35B_UNIT, FLASH_LOCAL_UNIT, UFLASH, FLASH_UNSLOTH_UNIT, INKLING_UNIT, MUSE_GLIMMER_UNIT, U27, ORNITH_UNIT, NEMOTRON_SUPER_UNIT, KOLIBRI_UNIT, NEMOTRON_UNIT, LFM25_UNIT, LFM3_UNIT, IMAGE_UNIT, IMAGE_H3_UNIT, VIDEO_UNIT, TRANSCRIBE_UNIT, EMBED_UNIT, CLIPSTRAL_UNIT, OCR_UNIT];
+const LANE_UNITS = [MISTRAL_5_NANO_UNIT, QWEN4_35B_UNIT, QWEN4_35B_FP8_UNIT, DEEPSEEK_V41_UNIT, CYBER_FROST_35B_UNIT, FLASH_LOCAL_UNIT, UFLASH, FLASH_UNSLOTH_UNIT, INKLING_UNIT, MUSE_GLIMMER_UNIT, U27, ORNITH_UNIT, NEMOTRON_SUPER_UNIT, KOLIBRI_UNIT, NEMOTRON_UNIT, LFM25_UNIT, LFM3_UNIT, IMAGE_UNIT, IMAGE_H3_UNIT, VIDEO_UNIT, TRANSCRIBE_UNIT, EMBED_UNIT, CLIPSTRAL_UNIT, OCR_UNIT];
 // Among them, the lanes beside every lane, on the CPU (and the OvisOCR3 lane on the GPU, with a share of its own): a card and a bay like the others, never the lane that serves nor
 // the boot lane, which are the GPU's turn. Taken for them, the embeddings lane running alone was what "served" (a Load
 // of the 27B stopped it first, the text actions read a text engine ready on a closed :30000) and, enabled at boot,
@@ -132,7 +133,7 @@ const LANE_UNITS = [QWEN4_35B_UNIT, QWEN4_35B_FP8_UNIT, DEEPSEEK_V41_UNIT, CYBER
 const BESIDE_UNITS = new Set([EMBED_UNIT, CLIPSTRAL_UNIT, OCR_UNIT]);
 // the lanes a release has just brought: at the top of the rack and of Lanes, a pill that says New; a later release takes
 // a lane out of it (2026-12-04)
-const NEW_LANES = new Set([QWEN4_35B_UNIT, DEEPSEEK_V41_UNIT]);
+const NEW_LANES = new Set([MISTRAL_5_NANO_UNIT, DEEPSEEK_V41_UNIT]);
 // the crystal art the reference box made for Qwen4 (img/qwen4-27b.webp, its making in img/NOTICE.md), behind Qwen4's card
 // alone: it is Qwen's mark, and a New pill alone does not bring it
 const ART_LANES = new Set([QWEN4_35B_UNIT]);
@@ -155,7 +156,7 @@ const isImageLane = u => u === IMAGE_UNIT || u === IMAGE_H3_UNIT;
 const isNemotron = u => u === NEMOTRON_UNIT || u === NEMOTRON_SUPER_UNIT;
 // the vLLM lanes on b12x, the two Nemotron lanes, the Qwen3.8 Flash-Next FP4-Local lane and the Ornith lane: the
 // same routes, the same counters, the same belts that cannot act; each says its own name
-const isB12x = u => isNemotron(u) || u === FLASH_LOCAL_UNIT || u === ORNITH_UNIT;
+const isB12x = u => isNemotron(u) || u === MISTRAL_5_NANO_UNIT || u === FLASH_LOCAL_UNIT || u === ORNITH_UNIT;
 const b12xName = u => `the ${LANE_NAME[u]} lane`;
 // the vLLM lanes the server reads from one table (cockpit.py TABLE_LANES): the b12x family's, and the Liquid AI LFM3
 // lane's, on vLLM's own nightly without b12x or a drafter: the same routes, counters and belts that cannot act
@@ -191,9 +192,8 @@ const LANE_NAME = {[U27]: 'Qwen3.8 27B', [UFLASH]: 'Qwen3.8 Flash-Next', [FLASH_
                    [ORNITH_UNIT]: 'Ornith 1.5 122B', [FLASH_UNSLOTH_UNIT]: 'Qwen3.8 Flash-Next Unsloth GGUF',
                    [IMAGE_UNIT]: 'Qwen-Image 2.1', [IMAGE_H3_UNIT]: 'MiniMax-H3-Image', [VIDEO_UNIT]: 'MiniMax-H3',
                    [TRANSCRIBE_UNIT]: 'NVIDIA Nemotron Transcribe', [LFM25_UNIT]: 'Liquid AI LFM2.5 24B-A2B',
-                   [LFM3_UNIT]: 'Liquid AI LFM3', [INKLING_UNIT]: 'Inkling 2 Mini',
-                   [MUSE_GLIMMER_UNIT]: 'Muse Glimmer 1.5 30B', [QWEN4_35B_UNIT]: 'Qwen4 35B-A3B',
-                   [QWEN4_35B_FP8_UNIT]: 'Qwen4 35B-A3B FP8', [CYBER_FROST_35B_UNIT]: 'Cyber-Frost 35B FP8',
+                   [LFM3_UNIT]: 'Liquid AI LFM3', [INKLING_UNIT]: 'Inkling 2 Mini', [MUSE_GLIMMER_UNIT]: 'Muse Glimmer 1.5 30B', [QWEN4_35B_UNIT]: 'Qwen4 35B-A3B',
+                   [QWEN4_35B_FP8_UNIT]: 'Qwen4 35B-A3B FP8', [MISTRAL_5_NANO_UNIT]: 'Mistral 5 Nano', [CYBER_FROST_35B_UNIT]: 'Cyber-Frost 35B FP8',
                    [DEEPSEEK_V41_UNIT]: 'DeepSeek V4.1 Flash 1214', [EMBED_UNIT]: 'pplx-embed v1 0.6B',
                    [CLIPSTRAL_UNIT]: 'Mistral Multimodal Embed 1B', [OCR_UNIT]: 'OvisOCR3'};
 // What each lane is, for people: the kind of work it does and the one line that says so.
@@ -212,6 +212,7 @@ const LANE_META = {
   [MUSE_GLIMMER_UNIT]: {title: 'Muse Glimmer 1.5 30B NVFP4', kind: 'Text only; 1M context', desc: 'Meta Models’ Apache-2.0 NVFP4 model with its DFlash-2 assistant, served by SGLang. Text and tool calls were tested on Spark; image and video input are not enabled. Quality against BF16 has not been measured.', view: 'agent', lane: 'muse-glimmer', maker: 'meta-models'},
   [QWEN4_35B_UNIT]: {title: 'Qwen4 35B-A3B', kind: 'Text, images and video, 1M tokens of context', desc: 'Qwen’s mixture of experts, 35B with 3B active, hybrid linear and sparse attention, in RadixArk’s NVFP4 or, its refusals removed, in dealignai’s own NVFP4, served by SGLang with RadixArk’s DFlash2 draft and Qwen’s tokenizer, its KV cache holding the model’s whole window. Reasoning at the effort asked, tool calls and vision.', view: 'agent', lane: 'qwen4-35b', maker: 'qwen'},
   [QWEN4_35B_FP8_UNIT]: {title: 'Qwen4 35B-A3B FP8', kind: 'Text and images, 524K tokens of context', desc: 'Beta. Qwen’s mixture of experts, 35B with 3B active, in Qwen’s own FP8 build, served by TensorFold, an engine with kernels of its own for this GPU, as MiaAI-Lab’s recipe builds and sets it, with RadixArk’s DFlash2 draft: 524,288 tokens for each of 16 requests at once, a prompt cache that gives an agent’s turns back whole. Reasoning, tool calls and images.', view: 'agent', lane: 'qwen4-35b-fp8', maker: 'qwen'},
+  [MISTRAL_5_NANO_UNIT]: {title: 'Mistral 5 Nano', kind: 'Text and images, up to 1M', desc: 'Mistral’s 95B preview activates 7B parameters per token. Alzeo runs it on GB10 with image input, tool calls and three reasoning levels.', view: 'agent', lane: 'mistral-5-nano', maker: 'mistral'},
   [CYBER_FROST_35B_UNIT]: {title: 'Cyber-Frost 35B FP8', kind: 'Text and images, 524K tokens of context', desc: 'Beta. Blackfrost AI’s variant of Qwen4-35B-A3B in FP8, its refusals reduced on purpose for authorized security work (its card), served by TensorFold as MiaAI-Lab’s recipe builds and sets it, with its own DFlash2 draft. Never a box’s default: its note says what its card warns of.', view: 'agent', lane: 'cyber-frost-35b', maker: 'blackfrost'},
   [DEEPSEEK_V41_UNIT]: {title: 'DeepSeek V4.1 Flash 1214', kind: 'Text and images, 512K tokens of context', desc: 'Beta. DeepSeek’s mixture of experts in Baekpica’s hVQ pack, its routed experts vector-quantized by 8 dimensions to about 1.6 bits a weight and the rest in Q4_K, served by ds4-dfm-rs with DeepSeek’s own Engram tables read from the disk: 512K tokens of context, one request at a time, ready in about 3 minutes. Reasoning, tool calls and images. It takes the box alone, and is never a box’s default.', view: 'agent', lane: 'deepseek-v41', maker: 'deepseek'},
   [LFM3_UNIT]: {title: 'Liquid AI LFM3', kind: 'Text, 262K tokens of context', desc: 'Liquid AI’s small hybrid model, 1.7B, in its official NVFP4 build, served by vLLM. Post-trained for agents: reasoning (on or off) and tool calls, many requests at once.', view: 'agent', lane: 'lfm3', maker: 'liquid'},
@@ -235,10 +236,10 @@ function markOf(maker, cls = 'mark'){
 // How long each lane takes to answer after a start, before the box has seen one of its
 // boots (measured on the reference box). Once a lane booted in front of the cockpit, the
 // median of its own boots replaces these.
-const READY_DEFAULT = {[U27]: 540, [UFLASH]: 780, [FLASH_LOCAL_UNIT]: 1020, [KOLIBRI_UNIT]: 600, [NEMOTRON_UNIT]: 450, [NEMOTRON_SUPER_UNIT]: 660, [ORNITH_UNIT]: 420, [FLASH_UNSLOTH_UNIT]: 420, [IMAGE_UNIT]: 70, [IMAGE_H3_UNIT]: 451, [VIDEO_UNIT]: 720, [TRANSCRIBE_UNIT]: 15, [LFM25_UNIT]: 290, [LFM3_UNIT]: 160, [INKLING_UNIT]: 180, [MUSE_GLIMMER_UNIT]: 600, [QWEN4_35B_UNIT]: 580, [QWEN4_35B_FP8_UNIT]: 110, [CYBER_FROST_35B_UNIT]: 85, [DEEPSEEK_V41_UNIT]: 180, [EMBED_UNIT]: 10, [CLIPSTRAL_UNIT]: 10, [OCR_UNIT]: 150};
+const READY_DEFAULT = {[U27]: 540, [UFLASH]: 780, [FLASH_LOCAL_UNIT]: 1020, [KOLIBRI_UNIT]: 600, [NEMOTRON_UNIT]: 450, [NEMOTRON_SUPER_UNIT]: 660, [ORNITH_UNIT]: 420, [FLASH_UNSLOTH_UNIT]: 420, [IMAGE_UNIT]: 70, [IMAGE_H3_UNIT]: 451, [VIDEO_UNIT]: 720, [TRANSCRIBE_UNIT]: 15, [LFM25_UNIT]: 290, [LFM3_UNIT]: 160, [INKLING_UNIT]: 180, [MUSE_GLIMMER_UNIT]: 600, [QWEN4_35B_UNIT]: 580, [QWEN4_35B_FP8_UNIT]: 110, [CYBER_FROST_35B_UNIT]: 85, [DEEPSEEK_V41_UNIT]: 180, [MISTRAL_5_NANO_UNIT]: 280, [EMBED_UNIT]: 10, [CLIPSTRAL_UNIT]: 10, [OCR_UNIT]: 150};
 const TARGET_UNIT = t => t === 'image' || t === 'image-turbo' ? IMAGE_UNIT : t === 'image-h3' ? IMAGE_H3_UNIT : t === 'video' ? VIDEO_UNIT
   : t === 'transcribe' ? TRANSCRIBE_UNIT : t === 'lfm25' ? LFM25_UNIT : t === 'lfm3' ? LFM3_UNIT : t === 'inkling' ? INKLING_UNIT : t === 'muse-glimmer' ? MUSE_GLIMMER_UNIT : t === 'qwen4-35b' || t === 'qwen4-35b-uncensored' ? QWEN4_35B_UNIT
-  : t === 'qwen4-35b-fp8' ? QWEN4_35B_FP8_UNIT : t === 'cyber-frost-35b' ? CYBER_FROST_35B_UNIT : t === 'deepseek-v41' ? DEEPSEEK_V41_UNIT
+  : t === 'qwen4-35b-fp8' ? QWEN4_35B_FP8_UNIT : t === 'mistral-5-nano' ? MISTRAL_5_NANO_UNIT : t === 'cyber-frost-35b' ? CYBER_FROST_35B_UNIT : t === 'deepseek-v41' ? DEEPSEEK_V41_UNIT
   : String(t).startsWith('kolibri') ? KOLIBRI_UNIT : t === 'nemotron-super' ? NEMOTRON_SUPER_UNIT : String(t).startsWith('nemotron') ? NEMOTRON_UNIT
   : t === 'flash-local' ? FLASH_LOCAL_UNIT : t === 'ornith-122b' ? ORNITH_UNIT : String(t).startsWith('flash-unsloth') ? FLASH_UNSLOTH_UNIT
   : t === 'embeddings' ? EMBED_UNIT : t === 'clipstral' ? CLIPSTRAL_UNIT : t === 'ocr' ? OCR_UNIT : String(t).startsWith('flash') ? UFLASH : U27;
@@ -247,9 +248,8 @@ const LANE_TARGETS = {[U27]: ['stock', 'uncensored', 'fp8', 'uncensored-fp8', 'a
                       [KOLIBRI_UNIT]: ['kolibri', 'kolibri-nvfp4'], [NEMOTRON_UNIT]: ['nemotron'], [NEMOTRON_SUPER_UNIT]: ['nemotron-super'],
                       [ORNITH_UNIT]: ['ornith-122b'], [FLASH_UNSLOTH_UNIT]: ['flash-unsloth-iq3', 'flash-unsloth'], [IMAGE_UNIT]: ['image', 'image-turbo'],
                       [IMAGE_H3_UNIT]: ['image-h3'], [VIDEO_UNIT]: ['video'], [TRANSCRIBE_UNIT]: ['transcribe'], [LFM25_UNIT]: ['lfm25'],
-                      [LFM3_UNIT]: ['lfm3'], [INKLING_UNIT]: ['inkling'], [MUSE_GLIMMER_UNIT]: ['muse-glimmer'],
-                      [QWEN4_35B_UNIT]: ['qwen4-35b', 'qwen4-35b-uncensored'],
-                      [QWEN4_35B_FP8_UNIT]: ['qwen4-35b-fp8'], [CYBER_FROST_35B_UNIT]: ['cyber-frost-35b'],
+                      [LFM3_UNIT]: ['lfm3'], [INKLING_UNIT]: ['inkling'], [MUSE_GLIMMER_UNIT]: ['muse-glimmer'], [QWEN4_35B_UNIT]: ['qwen4-35b', 'qwen4-35b-uncensored'],
+                      [QWEN4_35B_FP8_UNIT]: ['qwen4-35b-fp8'], [MISTRAL_5_NANO_UNIT]: ['mistral-5-nano'], [CYBER_FROST_35B_UNIT]: ['cyber-frost-35b'],
                       [DEEPSEEK_V41_UNIT]: ['deepseek-v41'], [EMBED_UNIT]: ['embeddings'],
                       [CLIPSTRAL_UNIT]: ['clipstral'], [OCR_UNIT]: ['ocr']};
 // Each version's official name: the model, its precision, and who publishes it, read off the repository its
@@ -273,7 +273,7 @@ const TARGET_NAME = {stock: 'Qwen3.8 27B NVFP4 · RadixArk', uncensored: 'Qwen3.
                      inkling: 'Inkling 2 Mini · Thinking Machines', 'muse-glimmer': 'Muse Glimmer 1.5 30B NVFP4 · Meta Models',
                      'qwen4-35b': 'Qwen4-35B-A3B NVFP4 · RadixArk',
                      'qwen4-35b-uncensored': 'Qwen4-35B-A3B NVFP4 · dealignai',
-                     'qwen4-35b-fp8': 'Qwen4-35B-A3B FP8 · Qwen', 'cyber-frost-35b': 'Cyber-Frost-35B FP8 · Blackfrost AI',
+                     'qwen4-35b-fp8': 'Qwen4-35B-A3B FP8 · Qwen', 'mistral-5-nano': 'NemoChonk-Nano-95B-A7B-Preview · Mistral AI', 'cyber-frost-35b': 'Cyber-Frost-35B FP8 · Blackfrost AI',
                      'deepseek-v41': 'DeepSeek V4.1 Flash 1214 VQ-GGUF · Baekpica',
                      embeddings: 'pplx-embed v1 0.6B · Perplexity', clipstral: 'Mistral Multimodal Embed 1B · Mistral AI', ocr: 'OvisOCR3 · ATH-MaaS'};
 // A version's name on its button in Lanes, and the line that tells it apart once chosen. A
@@ -284,8 +284,7 @@ const TARGET_SHORT_NAME = {stock: 'NVFP4 · RadixArk', uncensored: 'Abliterated 
   'kolibri-nvfp4': 'NVFP4 · Quantinine', nemotron: 'Bolt', 'nemotron-super': 'Super VL', 'flash-local': 'FP4-Local',
   'ornith-122b': '122B', 'flash-unsloth': 'UD-Q4_K_XL · Unsloth', 'flash-unsloth-iq3': 'UD-IQ3_XXS · Unsloth',
   'image-h3': 'H3-Image', transcribe: 'Q8_0', lfm25: 'FP8 · Liquid AI', lfm3: 'NVFP4 · Liquid AI',
-  inkling: 'NVFP4 and MXFP8 · Thinking Machines', 'muse-glimmer': 'NVFP4 · Meta Models',
-  'qwen4-35b': 'NVFP4 · RadixArk', 'qwen4-35b-fp8': 'FP8 · Qwen',
+  inkling: 'NVFP4 and MXFP8 · Thinking Machines', 'muse-glimmer': 'NVFP4 · Meta Models', 'qwen4-35b': 'NVFP4 · RadixArk', 'qwen4-35b-fp8': 'FP8 · Qwen', 'mistral-5-nano': 'MXFP4 · Mistral AI',
   'qwen4-35b-uncensored': 'NVFP4 · dealignai', 'cyber-frost-35b': 'FP8 · Blackfrost AI', 'deepseek-v41': 'hVQ · Baekpica', embeddings: 'pplx-embed', clipstral: 'Clipstral', ocr: 'OvisOCR3'};
 const TARGET_LINE = {
   stock: 'The default: smallest and fastest', uncensored: 'Refusals removed, same size and speed',
@@ -309,12 +308,16 @@ const TARGET_LINE = {
   'muse-glimmer': 'Upstream NVFP4 checkpoint and DFlash-2 assistant; text only; 1M context',
   'qwen4-35b': 'RadixArk’s NVFP4 experts, its DFlash2 draft and Qwen’s tokenizer',
   'qwen4-35b-uncensored': 'Refusals removed, in dealignai’s own NVFP4: the same draft and flags; not for a hosted service',
+  'mistral-5-nano': 'Original Mistral weights. Alzeo checks speculative tokens against Nano and shares the available context cache across requests.',
   'qwen4-35b-fp8': 'The one version: Qwen’s FP8 and RadixArk’s DFlash2 draft, on TensorFold',
   'cyber-frost-35b': 'The one version: Blackfrost AI’s FP8 and its DFlash2 draft, on TensorFold; its refusals reduced',
   'deepseek-v41': 'Beta, the one version: Baekpica’s hVQ pack and DeepSeek’s own Engram tables, on ds4-dfm-rs; the box alone',
   embeddings: 'The one version: 0.6B in float32, 1024 dimensions',
   clipstral: 'The one version: 1.24B, texts and images in 1024 dimensions',
   ocr: 'The one version: 0.8B in bfloat16, its prompts from its own folder'};
+// New targets can give the load planner a size even if their display text changes.
+const NANO_BUILD_GIB = 32;
+const CHECKPOINT_GB = Object.freeze({'mistral-5-nano': 64});
 const TARGET_NOTE = {
   embeddings: 'Perplexity’s pplx-embed-v1-0.6b (MIT), 0.6B in float32 with mean pooling, served by this project’s own server on the CPU, capped by its cgroup and pinned to the A725 cores, its vectors the int8 ones of the ONNX export Perplexity publishes. On the reference box: 736 to 741 tokens/s over 16 inputs of 512 tokens, a question of twelve words in 0.11 s, 1 GiB of its own. For texts: documents, code, an index to search with words. The first Load downloads about 3 GB, and the Qwen3.8 27B lane’s image on a box without it.',
   clipstral: 'Mistral’s Multimodal Embed 1B (codename Clipstral, Apache-2.0): texts and images in one space, so that a sentence finds the photos it describes, served by this project’s own server on the CPU, its vectors those of the code Mistral publishes. On the reference box: 0.91 s a photo, 1,024 tokens/s of texts when indexing, ready in 7 to 9 s, 6.4 GiB at its highest. Documents, OCR-heavy content and code are out of its scope, by its card. The first Load downloads about 3 GB, and the Qwen3.8 27B lane’s image on a box without it.',
@@ -349,9 +352,15 @@ const TARGET_NOTE = {
   'qwen4-35b': 'Qwen’s Qwen4-35B-A3B (Apache-2.0), a mixture of experts: 35B parameters with 3B active per token, a 20B n-gram embedding table beside them, Gated DeltaNet and Qwen Sparse Attention over the model’s window of 1,048,576 tokens; text, images and video in. In RadixArk’s NVFP4 build (its routed experts in NVFP4, the rest as Qwen published it), served by SGLang from the image its cookbook gives Qwen4 (it is in no SGLang release yet) with the DFlash2 arm of the cookbook’s DGX Spark recipe: RadixArk’s DFlash2 draft proposing 7 tokens at a time, its own KV cache in BF16, a memory share of 0.72, and the model’s KV cache in FP8 so that it holds the whole window, Qwen’s tokenizer and the sampling of Qwen’s card (temperature 1.0 when it reasons, 0.7 when it does not). It reasons at the effort a request asks (off, low, high or xhigh, high by default; the proxy maps the other levels clients send onto these four). It reads images. On the reference box (2026-12-04, the GPU clock capped at 2,000 MHz): 61 tok/s on one stream (1,024 tokens in, 512 out), 85 to 127 on bench.sh’s greedy probes and up to 151 on its sampled one, 41 requests at a time, a KV cache of 1,278,336 tokens, a needle found at 900,000 tokens, GSM8K 0.976. The first switch downloads about 48 GB.',
   'qwen4-35b-fp8': 'Qwen’s own FP8 of Qwen4-35B-A3B (Apache-2.0), with RadixArk’s DFlash2 draft for it, served by TensorFold (Zig and CUDA, Apache-2.0) from the image MiaAI-Lab’s recipe builds, with that recipe’s settings (recipe by MiaAI-Lab, mia-ai.net, github.com/MiaAI-Lab/Qwen4-35B-FP8-DGX-Spark): 524,288 tokens of context for each of 16 requests at once, the KV cache in FP8, a prompt cache of 16 GiB, temperature 0.6, top_p 0.95, top_k 20, reasoning on (off, low, high or xhigh per request), images in. Measured on the reference box (2026-12-07, the checkpoint as it was before Qwen’s update of its MTP weights that day, the GPU clock capped at 2,000 MHz): ready in 110 s, an agent’s turns of 44,500 tokens read back from its cache whole, 54.4 tokens/s on one stream of prose, 533.9 in all at 16, 61 to 69 GiB of the box’s memory left. Its view of the checkpoint is links to the cache, read-only: nothing is written there. The first Load downloads about 61 GB, and the TensorFold image.',
   'cyber-frost-35b': 'Blackfrost AI’s Cyber-Frost-35B-FP8 (Apache-2.0), a modification of Qwen4-35B-A3B, with its own DFlash2 draft and Qwen’s tokenizer and chat template of Qwen4-35B-A3B-FP8, served by TensorFold as the Qwen4 35B-A3B FP8 lane is (recipe by MiaAI-Lab). Warning, from its card: it is published for authorized cybersecurity research, defensive engineering, vulnerability analysis and red and purple team work; its refusals were reduced on purpose (it refused 24.6 % of the card’s 443 prompts that stock Qwen4-35B-A3B refused 79.5 % of, and 28 to 38 % of AdvBench and StrongREJECT); its release red-line holdout was waived by its operator; deploy it with application-level policy controls where strict organizational guardrails are required. Never a box’s default. Measured on the reference box (2026-12-07, the GPU clock capped at 2,000 MHz): ready in 85 s, an agent’s turns read back from its cache whole, 73.1 tokens/s on one stream of prose, 533.7 in all at 16. The first Load downloads about 62 GB, and the TensorFold image.',
+  'mistral-5-nano': 'Mistral AI’s NemoChonk-Nano-95B-A7B-Preview. The Mistral 5 Ecosystem Open-Weight License applies. Supports text, images and tools. Allow 32 GiB on Docker’s disk for the runtime build.',
   'deepseek-v41': 'Beta. DeepSeek’s DeepSeek-V4.1-Flash-1214 (MIT) in Baekpica’s hVQ pack for ds4-dfm-rs: its 384 routed experts vector-quantized by 8 dimensions, about 1.6 bits a weight, the rest of the model in Q4_K, 105.8 GiB in the GPU’s memory once loaded; and DeepSeek’s own two Engram tables (203 GB), which the engine reads from the disk row by row as the tokens need them, so from a fast internal disk. Served by ds4-dfm-rs’s own server, from the image its project publishes, pinned by its digest: one request at a time, a conversation’s KV kept on the disk when another request comes, its reasoning, its tool calls and its images. Its window is 524,288 tokens (512K), written in the model by its install: at the model’s own 1,048,576, the engine’s memory admission refused a conversation’s next turn past about 512K on a 128 GB box. Measured on the reference box through the lane (2026-12-17, the GPU clock capped at 2,000 MHz): ready in 169 s; 9.5 GiB of memory available once it serves and 4.3 GiB at the lowest under prompts of 518,269 tokens; 32.2 tok/s decoding one request; 24 of 24 tool-call tasks. It takes the box alone: its Load stops the lanes beside every lane first, and they do not start beside it. Never a box’s default. The first Load downloads about 318 GB, and the ds4-dfm-rs image (about 3.7 GB).'};
-// What the first switch to a target downloads, in GB of 10^9, as its note says it
-const targetGB = t => Number((/The first (?:switch|Load) downloads about (\d+) GB/.exec(TARGET_NOTE[t] || '') || [])[1]) || null;
+function targetNote(t){
+  const note = TARGET_NOTE[t] || '';
+  return Object.hasOwn(CHECKPOINT_GB, t) ? `${note} The first Load downloads about ${CHECKPOINT_GB[t]} GB of weights.` : note;
+}
+// Older targets still carry their checkpoint size in their note, in decimal GB.
+const targetGB = t => Object.hasOwn(CHECKPOINT_GB, t) ? CHECKPOINT_GB[t]
+  : Number((/The first (?:switch|Load) downloads about (\d+) GB/.exec(TARGET_NOTE[t] || '') || [])[1]) || null;
 // What installs a lane this box does not have. Since v1.20 a plain ./install.sh installs
 // every lane, so one missing here was left out (a --no-<lane> on the last run) or did not fit:
 // --with-<lane> installs it beside the lane that serves, which keeps serving. A text lane comes with
@@ -363,8 +372,7 @@ const LANE_INSTALL = {[U27]: './install.sh --with-27b', [UFLASH]: './install.sh 
                       [FLASH_UNSLOTH_UNIT]: './install.sh --with-flash-unsloth', [IMAGE_H3_UNIT]: './install.sh --with-image-h3',
                       [TRANSCRIBE_UNIT]: './install.sh --with-transcribe', [LFM25_UNIT]: './install.sh --with-lfm25',
                       [LFM3_UNIT]: './install.sh --with-lfm3', [INKLING_UNIT]: './install.sh --with-inkling',
-                      [MUSE_GLIMMER_UNIT]: './install.sh --with-muse-glimmer',
-                      [QWEN4_35B_UNIT]: './install.sh --with-qwen4-35b', [QWEN4_35B_FP8_UNIT]: './install.sh --with-qwen4-35b-fp8',
+                      [MUSE_GLIMMER_UNIT]: './install.sh --with-muse-glimmer', [QWEN4_35B_UNIT]: './install.sh --with-qwen4-35b', [QWEN4_35B_FP8_UNIT]: './install.sh --with-qwen4-35b-fp8', [MISTRAL_5_NANO_UNIT]: './install.sh --with-mistral-5-nano',
                       [CYBER_FROST_35B_UNIT]: './install.sh --with-cyber-frost-35b', [DEEPSEEK_V41_UNIT]: './install.sh --with-deepseek-v41',
                       [EMBED_UNIT]: './install.sh --with-embeddings',
                       [CLIPSTRAL_UNIT]: './install.sh --with-clipstral', [OCR_UNIT]: './install.sh --with-ocr'};
@@ -509,17 +517,45 @@ function nameParts(full, unit){
 const laneKind = unit => {
   const k = LANE_META[unit].kind, live = F.liveEngine && F.liveEngine.unit === unit ? F.liveEngine.window : 0;
   const w = live > 0 ? live : ((F.engineTable || {})[unit] || {}).window;
+  if (unit === MISTRAL_5_NANO_UNIT){
+    const cfg = (engines()[unit] || {}).nano;
+    const installed = cfg && cfg.windows && cfg.windows[cfg.window];
+    const n = live || (installed && installed.tokens) || w;
+    if (!n) return k;
+    const label = n === 1048576 ? '1M' : n % 1024 === 0 ? n / 1024 + 'K' : fmtN(n);
+    const unconfirmed = servingEngine()?.[0] === unit && !live;
+    return 'Text and images, ' + label + (unconfirmed ? ' saved context' : ' context');
+  }
   return w >= 1000000 && /262K tokens/.test(k) ? k.replace('262K tokens', '1M tokens') : k;
 };
+// A lane without a unit is showing the install recipe. Never brand an unknown running build.
+function recipeOnly(unit){
+  const u = (F.units || {})[unit];
+  return !!u && u.enabled === '' && u.active === 'inactive' && !engines()[unit] && F.liveEngine?.unit !== unit;
+}
 function engineLabel(unit){
   // the table the cockpit reads every 30 s (engine_table)
   const e = ((F.engineTable || {})[unit]);
   if (!e) return '';
   // the engine's own word, for the lane that serves (F.liveEngine, cleared once that lane no longer serves)
   const live = F.liveEngine && F.liveEngine.unit === unit ? String(F.liveEngine.version || '').replace(/^vLLM /, '') : '';
-  if (live) return e.reports && live !== e.reports ? `${e.engine} ${live}` : e.label;
+  if (live && e.reports && live !== e.reports) return `${e.engine} ${live}`;
+  // Two different images can share the same upstream build, including Nano's binary overlay.
   // a lane its installer set on an image of the operator's: not the pin's version (pinned, read in its unit)
-  return e.pinned === false ? `${e.engine}, another image` : e.label;
+  const container = F.containers?.[unit.replace(/\.service$/, '')];
+  const running = container?.image;
+  if (e.pinned === false || (e.distribution && running && running !== e.unit_image)) return `${e.engine}, another image`;
+  if (unit === MISTRAL_5_NANO_UNIT && (F.liveEngine?.unit === unit || running || F.units?.[unit]?.active === 'active')
+      && container?.nano_verified !== true) return `${e.engine}, build unverified`;
+  if (e.distribution && e.pinned !== true && !recipeOnly(unit)) return `${e.engine}, build unverified`;
+  return e.label;
+}
+function engineBadge(unit){
+  const e = (F.engineTable || {})[unit];
+  if (!e?.distribution || !e.label || engineLabel(unit) !== e.label) return null;
+  const tag = el('span', 'engine-badge', e.distribution);
+  tag.title = (recipeOnly(unit) ? 'On install · ' : '') + e.label;
+  return tag;
 }
 // When systemctl did not say ('?'), the lifecycle's list decides: it leaves out a diffusion lane
 // with no unit file. Read as installed, '?' showed the image and video lanes of a box whose
@@ -541,6 +577,17 @@ const lastGood = {}, renderErr = {}, warned = {};
 function warnOnce(name, msg){ if (warned[name] === msg) return; warned[name] = msg; console.warn(name, msg); }
 // order matters a little: config, units and engine info feed the others
 const ORDER = ['config', 'units', 'repo', 'engine_info', 'engine_fast', 'lifecycle', 'machine', 'gpu'];
+// engine_info runs less often than lifecycle. A same-name restart can
+// change both limits. Validate the incoming frame before any panel reads it.
+function currentNanoSample(state, ages, errors){
+  if (!state.engine_info && !state.lifecycle) return true;
+  const reading = state.engine_info?.data;
+  const e = (state.lifecycle?.data?.engines ?? engines())[MISTRAL_5_NANO_UNIT];
+  if (reading?.served_target !== 'mistral-5-nano' && (!e || UNIT_DOWN.has(e.state))) return true;
+  return !!(e && !UNIT_DOWN.has(e.state) && !errors.lifecycle && !errors.engine_info
+    && reading?.served_target === 'mistral-5-nano' && e.elapsed != null
+    && ages.engine_info != null && ages.engine_info < e.elapsed);
+}
 function apply(state){
   lastState = state; lastMsgAt = Date.now();
   const serverNow = Math.max(0, ...Object.values(state).map(w => w && w.ts ? w.ts : 0));
@@ -553,13 +600,16 @@ function apply(state){
     ages[name] = lastGood[name] != null ? Math.max(0, serverNow - lastGood[name]) : null;
   }
   const names = ORDER.filter(n => n in state).concat(Object.keys(state).filter(n => !ORDER.includes(n)));
+  const fresh = currentNanoSample(state, ages, errors);
+  if (!fresh && !names.includes('engine_info')) names.unshift('engine_info');
   for (const name of names){
+    const stale = name === 'engine_info' && !fresh;
     const fns = HANDLERS[name]; if (!fns) continue;
     const wrap = state[name] || {};
     for (const fn of fns){
       try{
-        if (errors[name]) throw new Error(errors[name]);
-        fn(wrap.data || {});
+        if (errors[name] && !stale) throw new Error(errors[name]);
+        fn(stale ? {} : wrap.data || {});
         delete renderErr[name]; delete warned[name];
       }catch(e){
         if (!errors[name]) renderErr[name] = e.message;   // a bug here, not a dead source
@@ -936,12 +986,17 @@ const CYBER_FROST_35B_CANNOT = {
 const DEEPSEEK_V41_CANNOT = {
   flush_cache: 'The DeepSeek V4.1 Flash 1214 lane has no cache flush route: ds4-dfm-rs keeps its conversations\' KV itself, on the disk.',
   fit_opencode: 'The DeepSeek V4.1 Flash 1214 lane\'s opencode limits are its own: the 512K window it gives its clients decides them, not its pool.'};
+const MISTRAL_5_NANO_CANNOT = {
+  flush_cache: 'The Mistral 5 Nano lane evicts prefixes automatically. This engine has no manual flush endpoint.',
+  fit_opencode: 'The Mistral 5 Nano lane sets OpenCode limits from the window you choose at load.'};
 function cannotWhy(name){
+  if (name === 'fit_opencode' && F.ocEnabled === false)
+    return 'OpenCode integration is off. Use ./install.sh --with-opencode to turn it on.';
   const s = servingEngine();
   return !s ? '' : s[0] === KOLIBRI_UNIT ? (KOLIBRI_CANNOT[name] || '') : s[0] === FLASH_LOCAL_UNIT ? (FLASH_LOCAL_CANNOT[name] || '')
     : s[0] === FLASH_UNSLOTH_UNIT ? (FLASH_UNSLOTH_CANNOT[name] || '') : s[0] === LFM3_UNIT ? (LFM3_CANNOT[name] || '')
     : s[0] === QWEN4_35B_FP8_UNIT ? (QWEN4_35B_FP8_CANNOT[name] || '') : s[0] === CYBER_FROST_35B_UNIT ? (CYBER_FROST_35B_CANNOT[name] || '')
-    : s[0] === DEEPSEEK_V41_UNIT ? (DEEPSEEK_V41_CANNOT[name] || '')
+    : s[0] === DEEPSEEK_V41_UNIT ? (DEEPSEEK_V41_CANNOT[name] || '') : s[0] === MISTRAL_5_NANO_UNIT ? (MISTRAL_5_NANO_CANNOT[name] || '')
     : s[0] === ORNITH_UNIT ? (ORNITH_CANNOT[name] || '') : s[0] === NEMOTRON_SUPER_UNIT ? (NEMOTRON_SUPER_CANNOT[name] || '')
     : isNemotron(s[0]) ? (NEMOTRON_CANNOT[name] || '') : '';
 }
@@ -981,7 +1036,8 @@ const EXPLAIN = {
     return `systemd starts ${lane}: it loads its weights and answers in ${readyIn(p.unit)}. Follow the boot in the dock and on the Now view.`;
   },
   boot_off: p => `systemd no longer starts ${LANE_NAME[p.unit]} with the box. It stays as it is now, serving or stopped, and after the next boot no lane serves until one is loaded here, or started on the box.`,
-  switch: p => (TARGET_NOTE[p.target] ? TARGET_NOTE[p.target] + '\n\n' : '') +
+  switch: p => p.nano_boot === 'only' ? 'Verifies the checkpoint and selects Nano for startup. Active clients keep running with their current model.' + nanoBootSides()
+    : (TARGET_NOTE[p.target] ? targetNote(p.target) + '\n\n' : '') +
     `switch-model.sh verifies the checkpoint, makes this lane the one enabled at boot and ${TARGET_UNIT(p.target) === VIDEO_UNIT || TARGET_UNIT(p.target) === IMAGE_H3_UNIT ? 'changes nothing else'
       : TARGET_UNIT(p.target) === TRANSCRIBE_UNIT ? 'fetches what its GGUF files lack and puts in its unit for them: the proxy and opencode, text clients, stay as they are'
       : TARGET_UNIT(p.target) === IMAGE_UNIT ? 'points its unit at this checkpoint'
@@ -991,6 +1047,7 @@ const EXPLAIN = {
       : TARGET_UNIT(p.target) === FLASH_UNSLOTH_UNIT ? `fetches what its GGUF files and its draft lack, puts in its unit for them with its chat template, and makes ${LANE_NAME[FLASH_UNSLOTH_UNIT]} opencode's default model, with its compaction`
       : TARGET_UNIT(p.target) === DEEPSEEK_V41_UNIT ? `fetches what its files lack, assembles its model from its parts when it is not there, puts in its unit for them, and makes ${LANE_NAME[DEEPSEEK_V41_UNIT]} opencode's default model, with its compaction, for the 512K window it gives its clients`
       : TARGET_UNIT(p.target) === LFM25_UNIT ? `fetches what its checkpoint and its draft lack, puts in its unit for them, and makes ${LANE_NAME[LFM25_UNIT]} opencode's default model, with its compaction`
+      : TARGET_UNIT(p.target) === MISTRAL_5_NANO_UNIT ? `fetches and verifies the Nano checkpoint and prepares Alzeo GB10 Engine`
       : TARGET_UNIT(p.target) === LFM3_UNIT ? `puts in its unit for this checkpoint, and makes ${LANE_NAME[LFM3_UNIT]} opencode's default model, with its compaction`
       : TARGET_UNIT(p.target) === INKLING_UNIT ? `fetches what its checkpoint lacks, puts in its unit for it, and makes ${LANE_NAME[INKLING_UNIT]} opencode's default model, with its compaction`
       : TARGET_UNIT(p.target) === MUSE_GLIMMER_UNIT ? `fetches the upstream checkpoint, puts in its unit, and makes ${LANE_NAME[MUSE_GLIMMER_UNIT]} opencode's default model, with its compaction`
@@ -1086,7 +1143,8 @@ const argvFor = (name, p) => name === 'unit' ? ['sudo', '-n', '/usr/bin/systemct
   : name === 'speech_boot' ? ['sudo', '-n', '/usr/bin/systemctl', p.verb, SPEECH_UNIT]
   : name === 'fit_opencode' ? ['python3', 'clients/oc-fit-limits.py', '--restart-agent']
   : name === 'boot_off' ? ['sudo', '-n', '/usr/bin/systemctl', 'disable', p.unit]
-  : name === 'switch' ? ['bash', 'switch-model.sh', p.target] : name === 'fetch' ? ['bash', 'switch-model.sh', p.target, '--fetch']
+  : name === 'switch' ? ['bash', 'switch-model.sh', p.target].concat(p.nano_boot === 'only' ? ['--nano-boot-only'] : p.nano_window ? [p.nano_boot === 'keep' ? '--nano-load' : '--nano-profile', p.nano_window, p.nano_budget] : [])
+  : name === 'fetch' ? ['bash', 'switch-model.sh', p.target, '--fetch']
   : name === 'clients' ? ['bash', 'switch-model.sh', p.target, '--clients']
   : name === 'prepare' ? ['bash', 'lanes/prepare-lane.sh', laneOfTarget(p.target)].concat(['flash', '27b'].includes(laneOfTarget(p.target)) ? [p.target] : [])
   : name === 'gpu_clock' && GC.has !== false && ((F.config || {}).gpu_clock_argv || {})[p.cap] ? F.config.gpu_clock_argv[p.cap]
@@ -1123,6 +1181,7 @@ function syncInert(){
 }
 function openSheet(focusId = 'sh-go'){
   const a = document.activeElement; OPENER.sheet = a && !a.closest('#scrim') ? a : OPENER.sheet;
+  show('sh-nano', !!(SHEET && SHEET.nano));
   $('scrim').hidden = false; syncInert(); setTimeout(() => $(focusId).focus(), 0);
 }
 // A result's screen takes the shape of what it shows: its own proportions, as wide as the
@@ -1328,6 +1387,7 @@ const LANE_RUNTIME = {flash: 'its SGLang image (about 16 GB to download), its ch
   inkling: 'SGLang’s own image for it, about 16.4 GB to download (38.6 GB on disk), pulled as its cookbook names it',
   'muse-glimmer': 'SGLang’s Muse Glimmer image and NVFP4 target plus DFlash-2 assistant; about 81 GB is budgeted for both image and weights, a planning estimate',
   'qwen4-35b': 'SGLang’s own image for Qwen4, about 16.3 GB to download (37.8 GB on disk), pulled as its cookbook names it',
+  'mistral-5-nano': 'Alzeo GB10 Engine, its local runtime and Mistral’s checkpoint. Compilation takes several minutes on first load',
   'qwen4-35b-fp8': 'the TensorFold image this project publishes of MiaAI-Lab’s recipe, pulled by its digest (none before it is published: the Load says so and stops)',
   'cyber-frost-35b': 'the Qwen4 35B-A3B FP8 lane’s TensorFold image, pulled once for the two (none before it is published: the Load says so and stops)',
   'deepseek-v41': 'ds4-dfm-rs’s server image (about 3.7 GB to download, pulled by its digest) and its files (about 318 GB: Baekpica’s pack, its model assembled from its parts, and DeepSeek’s Engram tables), into the lane’s own folder, ~/.local/share/qwen38-deepseek-v41 unless its install chose another',
@@ -1337,9 +1397,8 @@ const LANE_RUNTIME = {flash: 'its SGLang image (about 16 GB to download), its ch
 const SIDE_LANE = {[IMAGE_UNIT]: 'image', [VIDEO_UNIT]: 'video', [KOLIBRI_UNIT]: 'kolibri', [NEMOTRON_UNIT]: 'nemotron',
                    [NEMOTRON_SUPER_UNIT]: 'nemotron-super', [FLASH_LOCAL_UNIT]: 'flash-local', [ORNITH_UNIT]: 'ornith-122b',
                    [FLASH_UNSLOTH_UNIT]: 'flash-unsloth', [IMAGE_H3_UNIT]: 'image-h3', [TRANSCRIBE_UNIT]: 'transcribe',
-                   [LFM25_UNIT]: 'lfm25', [LFM3_UNIT]: 'lfm3', [INKLING_UNIT]: 'inkling',
-                   [MUSE_GLIMMER_UNIT]: 'muse-glimmer', [QWEN4_35B_UNIT]: 'qwen4-35b',
-                   [QWEN4_35B_FP8_UNIT]: 'qwen4-35b-fp8', [CYBER_FROST_35B_UNIT]: 'cyber-frost-35b', [DEEPSEEK_V41_UNIT]: 'deepseek-v41',
+                   [LFM25_UNIT]: 'lfm25', [LFM3_UNIT]: 'lfm3', [INKLING_UNIT]: 'inkling', [MUSE_GLIMMER_UNIT]: 'muse-glimmer', [QWEN4_35B_UNIT]: 'qwen4-35b',
+                   [QWEN4_35B_FP8_UNIT]: 'qwen4-35b-fp8', [MISTRAL_5_NANO_UNIT]: 'mistral-5-nano', [CYBER_FROST_35B_UNIT]: 'cyber-frost-35b', [DEEPSEEK_V41_UNIT]: 'deepseek-v41',
                    [EMBED_UNIT]: 'embeddings', [CLIPSTRAL_UNIT]: 'clipstral', [OCR_UNIT]: 'ocr',
                    [UFLASH]: 'flash', [U27]: '27b'};
 // The lanes whose clients follow the window their unit starts with (FLASH_LOCAL_CONTEXT=1m, FLASH_UNSLOTH_CONTEXT=1m):
@@ -1348,7 +1407,7 @@ const SIDE_LANE = {[IMAGE_UNIT]: 'image', [VIDEO_UNIT]: 'video', [KOLIBRI_UNIT]:
 // the clients: back from 1M they kept a context of 830,000 tokens where the proxy refuses a prompt past 250,000, and
 // on the way to 1M they kept 205,000 (code review of v1.48.0, 2026-11-12; the FP4-Local lane's since v1.45.2). Its Load
 // now sets them first, with the step that sets them at every other Load, and a Load that starts nothing adds nothing.
-const WINDOW_CLIENTS = new Set([FLASH_LOCAL_UNIT, FLASH_UNSLOTH_UNIT, DEEPSEEK_V41_UNIT]);
+const WINDOW_CLIENTS = new Set([MISTRAL_5_NANO_UNIT, FLASH_LOCAL_UNIT, FLASH_UNSLOTH_UNIT, DEEPSEEK_V41_UNIT]);
 // the window those clients are set for: the one its unit starts with, or on the DeepSeek lane, whose unit names none (its
 // installer writes it in the model), the 512K its clients are given (clients/oc-deepseek-v41.py, WINDOW)
 const windowOf = unit => isDs4(unit) ? `the 512K window ${LANE_NAME[unit]} gives its clients`
@@ -1373,6 +1432,13 @@ const BESIDE_ROUTE = {[EMBED_UNIT]: 'the proxy’s /v1/embeddings', [CLIPSTRAL_U
                       [OCR_UNIT]: 'the OCR view and the proxy’s /v1/ocr'};
 const BESIDE_WORK = {[EMBED_UNIT]: 'an embedding it is computing', [CLIPSTRAL_UNIT]: 'an embedding it is computing',
                      [OCR_UNIT]: 'a document it is reading'};
+// OvisOCR3 and Clipstral never run beside Nano: giving Nano the boot takes the ones enabled at boot off it
+// (switch-model.sh), said before the click (code review of v1.70.0)
+function nanoBootSides(){
+  const off = [OCR_UNIT, CLIPSTRAL_UNIT].filter(u => (F.units?.[u] || {}).enabled === 'enabled').map(u => LANE_NAME[u]);
+  return off.length ? ` ${off.join(' and ')} ${off.length > 1 ? 'no longer start' : 'no longer starts'} at boot, `
+    + `since ${off.length > 1 ? 'they never run' : 'it never runs'} beside Nano.` : '';
+}
 function besideJourneySteps(unit){
   const target = LANE_TARGETS[unit][0], steps = [], e = engines()[unit];
   const pendAll = (F.pending || {})[unit];
@@ -1392,9 +1458,11 @@ function besideJourneySteps(unit){
   // In its turn it is not enabled at boot: the box boots its boot lane alone, as before. The lanes beside on
   // the CPU are refused there instead (roomWarns).
   const s = unit === OCR_UNIT && !up ? servingEngine() : null;
-  const avail = ((F.machine || {}).mem || {}).MemAvailable, room = BESIDE_ROOM_GIB[unit], little = s ? leavesLittle(s[0]) : 0;
+  const avail = ((F.machine || {}).mem || {}).MemAvailable, room = BESIDE_ROOM_GIB[unit], little = s ? leavesLittle(s[0], unit) : 0;
   const turn = !!s && (!!little || (avail != null && avail / GIB < room));
-  if ((F.units[unit] || {}).enabled !== 'enabled' && !turn)
+  // A temporary start must not schedule an incompatible service alongside Nano at boot.
+  const guest = turn || (bootUnit() === MISTRAL_5_NANO_UNIT && [OCR_UNIT, CLIPSTRAL_UNIT].includes(unit));
+  if ((F.units[unit] || {}).enabled !== 'enabled' && !guest)
     steps.push({name: 'unit', params: {verb: 'enable', unit}, title: `Enable ${LANE_NAME[unit]} at boot`,
       desc: 'No unit stops and no boot lane moves.'});
   if (up && (pend || updateOwed(unit)))
@@ -1402,20 +1470,20 @@ function besideJourneySteps(unit){
       desc: `It answers again in about ${READY_DEFAULT[unit]} s; ${BESIDE_WORK[unit]} then is cut, and the lane that serves is not touched.`});
   else if (!up){
     if (turn)
-      steps.push({name: 'unit', params: {verb: 'stop', unit: s[0]}, title: `Stop ${LANE_NAME[s[0]]}`, turn: !little,
+      steps.push({name: 'unit', params: {verb: 'stop', unit: s[0]}, title: `Stop ${LANE_NAME[s[0]]}`, turn: !little || F.units[s[0]]?.enabled !== 'enabled',
         desc: (little ? `${LANE_NAME[s[0]]} leaves the box as little as ${little} GiB`
                       : `The box has ${(Math.floor(avail / GIB * 10) / 10).toFixed(1)} GiB of memory available`)
           + `, and ${LANE_NAME[unit]} starts with ${room} GiB at least: ${LANE_NAME[s[0]]} stops first, the requests its clients `
           + 'are making end, and the OCR view offers to load it again.'});
     steps.push({name: 'unit', params: {verb: 'start', unit}, title: `Start ${LANE_NAME[unit]}`,
       desc: `It answers in about ${READY_DEFAULT[unit]} s, on its own port and through ${BESIDE_ROUTE[unit]}. `
-        + (turn && (F.units[unit] || {}).enabled !== 'enabled' ? 'In its turn it is not enabled at boot: the box boots its boot lane alone, as before.'
+        + (guest && (F.units[unit] || {}).enabled !== 'enabled' ? 'In its turn it is not enabled at boot: the box boots its boot lane alone, as before.'
            : "Its memory is the box's: a lane loaded while it runs gets a smaller KV cache, or leaves the box less.")});
   }
   return steps;
 }
 
-function laneJourneySteps(target){
+function laneJourneySteps(target, nano = null){
   const unit = TARGET_UNIT(target);
   // a lane beside every lane: its Load downloads what it lacks, enables it and
   // starts it, and stops nothing (no switch drives it)
@@ -1452,7 +1520,7 @@ function laneJourneySteps(target){
   // it (a lane started as installed is not the boot lane) or switch it back, which no update
   // asked for (found in review, 2026-10-17). The lane's card asks the same of it (lanes.js).
   const sv0 = servingEngine();
-  if (sv0 && sv0[0] === unit && laneTarget(unit) === target && (updateOwed(unit) || applies))
+  if (!nano && sv0 && sv0[0] === unit && laneTarget(unit) === target && (updateOwed(unit) || applies))
     return steps.concat(!WINDOW_CLIENTS.has(unit) ? [] : bootUnit() === unit ? [clientsStep(unit, target)] : [clientsOnlyStep(unit, target)],
                         [{name: 'unit', params: {verb: 'restart', unit}, title: `Restart ${LANE_NAME[unit]} on what the update installed`,
              desc: `It answers again in ${readyIn(unit)}.` + (isImageLane(unit) || unit === VIDEO_UNIT ? ' A generation in flight is lost.' : '')}]);
@@ -1465,7 +1533,33 @@ function laneJourneySteps(target){
   // alone and it failed again on the same missing file (found in review, 2026-10-20)
   const whole = !lane || (F.lanesStartable || {})[lane] !== false;
   const switchAt = steps.length;
-  if (enabled !== unit || (curTarget && curTarget !== target) || (!curTarget && LANE_TARGETS[unit].length > 1 && target !== LANE_TARGETS[unit][0])
+  if (nano){
+    const cfg = (engines()[unit] || {}).nano || {};
+    // Saving a profile and restarting are distinct jobs. A fresh server reading
+    // can still show the previous window or memory budget after the first job.
+    const live = servedTarget(unit) === target && F.liveEngine?.unit === unit ? F.liveEngine : null;
+    const requested = cfg.windows?.[nano.nano_window];
+    const share = requested?.memory?.[nano.nano_budget];
+    const same = serving && serving[0] === unit && serving[1].state === 'ready' && !serving[1].restarting
+      && cfg.window === nano.nano_window && cfg.budget === nano.nano_budget && whole && !steps.length
+      && !updateOwed(unit) && !(live?.window && requested && live.window !== requested.tokens)
+      && !(live?.share && share && live.share !== share);
+    if (same && F.nanoRefresh)
+      return [{name:'switch', params:{target, ...nano}, title:'Retry the Nano client update',
+        desc:'Verifies the checkpoint and reapplies client settings. ' + AGENT_RESTART}];
+    if (same && nano.nano_boot === 'keep') return [];
+    // A boot-only choice changes no active settings, even while we wait for
+    // a sample after a restart. A measured mismatch above still forces a Load.
+    if (same && nano.nano_boot === 'select')
+      return [{name:'switch', params:{target, nano_boot:'only'}, title:'Start Nano at boot',
+        desc:'Verifies the checkpoint and keeps the current engine and Agent running.' + nanoBootSides()}];
+    steps.push({name:'switch', params:{target, ...nano},
+      title:'Set Nano to ' + nano.nano_window.toUpperCase() + ' · ' + nanoBudgetLabel[nano.nano_budget],
+      desc:(F.ocEnabled === false ? 'Verifies the checkpoint and leaves OpenCode alone. '
+        : 'Verifies the checkpoint and updates managed clients. ')
+        + (nano.nano_boot === 'keep' ? 'Keeps the current startup settings.' : 'Makes Nano the model that starts at boot.' + nanoBootSides())
+        + (F.ocEnabled === false ? '' : ' ' + AGENT_RESTART)});
+  } else if (enabled !== unit || (curTarget && curTarget !== target) || (!curTarget && LANE_TARGETS[unit].length > 1 && target !== LANE_TARGETS[unit][0])
       || !whole || (pend && pendAsked && !applies))
     // for a boot lane that lacks a file, the step fetches or copies it: up to 102 GB, not a check
     steps.push({name: 'switch', params: {target},
@@ -1494,7 +1588,7 @@ function laneJourneySteps(target){
   const updated = !!updateOwed(unit);
   if (serving && serving[0] === unit && (switched || updated))
     steps.push({name: 'unit', params: {verb: 'restart', unit},
-      title: switched ? `Restart ${LANE_NAME[unit]} on the new checkpoint` : `Restart ${LANE_NAME[unit]} on what the update installed`,
+      title: nano ? 'Restart Nano with these settings' : switched ? `Restart ${LANE_NAME[unit]} on the new checkpoint` : `Restart ${LANE_NAME[unit]} on what the update installed`,
       desc: `It answers again in ${readyIn(unit)}.` + (isImageLane(unit) || unit === VIDEO_UNIT ? ' A generation in flight is lost.' : '')});
   else if (!serving || serving[0] !== unit)
     steps.push({name: 'unit', params: {verb: 'start', unit}, title: `Start ${LANE_NAME[unit]}`, desc: `It loads and answers in ${readyIn(unit)}.`});
@@ -1502,14 +1596,16 @@ function laneJourneySteps(target){
   // first, and does not start again while this one serves or boots (its unit's head)
   const at = steps.findIndex(s => s.name === 'unit' && s.params.unit === unit && s.params.verb !== 'stop');
   // a lane that takes the box alone stops every lane beside first, the embeddings lane too
-  for (const b of [EMBED_UNIT, CLIPSTRAL_UNIT, OCR_UNIT])
-    if (at >= 0 && unit !== UFLASH && besideUp(b) && (ALONE.has(unit) || (b !== EMBED_UNIT && LEAVES_LITTLE_GIB(unit, target))))
+  for (const b of [EMBED_UNIT, CLIPSTRAL_UNIT, OCR_UNIT]){
+    const separate = unit === MISTRAL_5_NANO_UNIT && b === CLIPSTRAL_UNIT;
+    if (at >= 0 && unit !== UFLASH && besideUp(b) && (separate || ALONE.has(unit) || (b !== EMBED_UNIT && LEAVES_LITTLE_GIB(unit, target, b))))
       steps.splice(at, 0, {name: 'unit', params: {verb: 'stop', unit: b}, title: `Stop ${LANE_NAME[b]}`,
-        desc: ALONE.has(unit) ? `${LANE_NAME[unit]} takes the box alone, ${ALONE.get(unit)}: this lane stops first. Start it again once another lane serves.`
-          : `${LANE_NAME[unit]} leaves the box as little as ${LEAVES_LITTLE_GIB(unit, target)} GiB, and this lane holds ${BESIDE_HOLDS_GIB[b]}: start it again once another lane serves.`});
+        desc: separate ? NANO_CLIPSTRAL_NOTE : ALONE.has(unit) ? `${LANE_NAME[unit]} takes the box alone, ${ALONE.get(unit)}: this lane stops first. Start it again once another lane serves.`
+          : `${LANE_NAME[unit]} leaves the box as little as ${LEAVES_LITTLE_GIB(unit, target, b)} GiB, and this lane holds ${BESIDE_HOLDS_GIB[b]}: start it again once another lane serves.`});
+  }
   // the speech lane, on the CPU, is no lane of the units collector: a lane its launcher refuses to run beside stops it first,
   // as it stops the lanes beside every lane (found in review, 2026-12-17: it kept its host memory beside the DeepSeek lane)
-  if (at >= 0 && SPEECH_REFUSED.has(unit) && F.speech && F.speech.installed && ['active', 'activating', 'reloading'].includes(F.speech.active))
+  if (at >= 0 && SPEECH_REFUSED.has(unit) && speechRunning())
     steps.splice(at, 0, {name: 'unit', params: {verb: 'stop', unit: SPEECH_UNIT}, title: 'Stop Speech',
       desc: `${LANE_NAME[unit]} takes the box alone, ${ALONE.get(unit)}: the speech lane stops first, and a transcription or a `
         + 'sentence being made is lost. Start it again once another lane serves.'});
@@ -1546,9 +1642,11 @@ function updateOwed(unit){
 // fixed (its unit's head).
 const BESIDE_ROOM_GIB = {[EMBED_UNIT]: 9, [CLIPSTRAL_UNIT]: 12, [OCR_UNIT]: 16},
       BESIDE_HOLDS_GIB = {[EMBED_UNIT]: 1, [CLIPSTRAL_UNIT]: 5, [OCR_UNIT]: 13};
-const LEAVES_LITTLE_GIB = (unit, target) => ({[UFLASH]: 6.9, [NEMOTRON_SUPER_UNIT]: 9.1})[unit] || (unit === KOLIBRI_UNIT && target === 'kolibri' ? 10.9 : 0)
-  || (unit === QWEN4_35B_UNIT ? 13.5 : 0) || (unit === DEEPSEEK_V41_UNIT ? 4.3 : 0);
-const leavesLittle = u => LEAVES_LITTLE_GIB(u, laneTarget(u));
+// Nano dropped to 12.66 GiB available. Only the GPU OCR lane needs a separate turn.
+const LEAVES_LITTLE_GIB = (unit, target, beside) => ({[UFLASH]: 6.9, [NEMOTRON_SUPER_UNIT]: 9.1})[unit] || (unit === KOLIBRI_UNIT && target === 'kolibri' ? 10.9 : 0)
+  || (unit === QWEN4_35B_UNIT ? 13.5 : 0) || (unit === DEEPSEEK_V41_UNIT ? 4.3 : 0)
+  || (unit === MISTRAL_5_NANO_UNIT && beside === OCR_UNIT ? 12.7 : 0);
+const leavesLittle = (u, beside) => LEAVES_LITTLE_GIB(u, laneTarget(u), beside);
 // The lanes that take the box alone, each with why (the Qwen4 35B-A3B lane with all the context it can hold, the DeepSeek V4.1
 // Flash 1214 lane with its weights, 105.8 GiB on ds4-dfm-rs, which left 9.5 GiB once it served and 4.26 GiB at the
 // lowest under prompts of 518,269 tokens, 2026-12-17): their Load stops every lane beside first, and no lane beside starts
@@ -1558,10 +1656,11 @@ const ALONE = new Map([[QWEN4_35B_UNIT, 'its KV cache holding its whole window']
 // Of those, the lanes the speech lane's launcher refuses to start beside, or while one is the boot lane (its exit 78): the
 // DeepSeek lane's alone. Its Load stops the speech lane first, and the speech card says why it offers no Start.
 const SPEECH_REFUSED = new Set([DEEPSEEK_V41_UNIT]);
+const speechRunning = () => F.speech && F.speech.installed && ['active', 'activating', 'reloading'].includes(F.speech.active);
 const besideUp = u => { const e = engines()[u]; return !!e && !UNIT_DOWN.has(e.state); };
 // The lane the OvisOCR3 lane's Load stopped for want of room, as this browser remembers it: the two did not fit,
-// and that lane's Load stops the OCR lane first. A lane stopped because it leaves the box too little needs no
-// memory: its own Load stops the OCR lane for that, or sizes itself by what is left (the flash lane). Another browser does not
+// and that lane's Load stops the OCR lane first. Remember a temporary lane even
+// if it always conflicts with OCR. Only a boot lane can fall back to the boot choice. Another browser does not
 // know it, and its Load of that lane warns that the OCR lane keeps its memory instead (roomWarns). Forgotten once that lane
 // serves again, and set anew at each start of the OCR lane.
 const OCR_TURN_KEY = 'cockpit.ocr.turn';
@@ -1576,11 +1675,13 @@ function ocrTurn(){
   if (s && s[0] === u){ ocrTurnSet(null); return null; }
   return besideUp(OCR_UNIT) ? u : null;
 }
-function tightLane(){
+function tightLane(beside){
   const s = servingEngine(), b = bootUnit();
-  return s && leavesLittle(s[0]) ? s[0] : b && b !== UFLASH && leavesLittle(b) ? b : null;
+  return s && leavesLittle(s[0], beside) ? s[0] : b && b !== UFLASH && b !== MISTRAL_5_NANO_UNIT && leavesLittle(b, beside) ? b : null;
 }
+const NANO_CLIPSTRAL_NOTE = 'Clipstral and Nano run separately. The 1M test covered text embeddings and speech.';
 function roomWarns(unit, target, steps){
+  const stopping = u => steps.some(s => s.name === 'unit' && s.params.unit === u && s.params.verb === 'stop');
   const does = verbs => steps.some(s => s.name === 'unit' && s.params.unit === unit && verbs.includes(s.params.verb));
   if (BESIDE_UNITS.has(unit)){
     // the OvisOCR3 lane's Load that stops the lane that serves first: its step says why, and the start then has its room
@@ -1589,7 +1690,9 @@ function roomWarns(unit, target, steps){
     const sv = servingEngine(), alone = [sv && sv[0], bootUnit()].find(u => u && ALONE.has(u));
     if (starts && alone && unit !== OCR_UNIT)
       return [`${LANE_NAME[alone]} takes the box alone, ${ALONE.get(alone)}: this lane does not start beside it, nor while it is the boot lane. Load another lane first.`];
-    const tight = starts ? tightLane() : null, little = tight ? leavesLittle(tight) : 0, holds = BESIDE_HOLDS_GIB[unit];
+    if ((starts || again) && unit === CLIPSTRAL_UNIT && sv?.[0] === MISTRAL_5_NANO_UNIT && !stopping(MISTRAL_5_NANO_UNIT))
+      return ['Stop Nano before starting Clipstral. ' + NANO_CLIPSTRAL_NOTE];
+    const tight = starts ? tightLane(unit) : null, little = tight ? leavesLittle(tight, unit) : 0, holds = BESIDE_HOLDS_GIB[unit];
     if (tight && unit === CLIPSTRAL_UNIT) out.push(`${LANE_NAME[tight]} leaves the box as little as ${little} GiB, and this lane holds ${holds}: its start would be refused. Load another lane first.`);
     // the boot lane, stopped, that leaves the box too little (the one that serves would have stopped first, above): the two
     // never run together, and the OvisOCR3 lane's unit's head and that lane's Load see to it
@@ -1601,12 +1704,92 @@ function roomWarns(unit, target, steps){
         + 'Stop the lane that serves first, or load one that leaves the box more.');
     return out;
   }
-  const up = [...BESIDE_UNITS].filter(u => besideUp(u) && !steps.some(s => s.name === 'unit' && s.params.unit === u && s.params.verb === 'stop'));
-  if (!up.length || !does(['start', 'restart'])) return [];
+  if (!does(['start', 'restart'])) return [];
+  const up = [...BESIDE_UNITS].filter(u => besideUp(u) && !stopping(u));
+  if (unit === MISTRAL_5_NANO_UNIT){
+    // Speech has its own collector. OCR and Clipstral have separate Stop steps.
+    if (up.includes(CLIPSTRAL_UNIT)) return ['Stop Clipstral before starting Nano. ' + NANO_CLIPSTRAL_NOTE];
+    if (up.includes(OCR_UNIT)) return [`Stop ${LANE_NAME[OCR_UNIT]} before starting Nano.`];
+    const cpu = up.map(u => LANE_NAME[u]);
+    if (speechRunning() && !stopping(SPEECH_UNIT)) cpu.push('Speech');
+    if (!cpu.length) return [];
+    const tip = `To free more shared memory for Nano, stop ${cpu.length > 1 ? 'them' : 'it'} before loading.`;
+    return [`${cpu.join(' and ')} ${cpu.length > 1 ? 'stay' : 'stays'} active. ${tip}`];
+  }
+  if (!up.length) return [];
   const many = up.length > 1, little = LEAVES_LITTLE_GIB(unit, target);
   return [`${up.map(u => LANE_NAME[u]).join(' and ')} run${many ? '' : 's'} beside every lane and keep${many ? '' : 's'} ${many ? 'their' : 'its'} memory: a lane loaded now gets a smaller KV cache, or leaves the box less. `
     + (little ? `This one leaves the box as little as ${little} GiB by itself: stop ${many ? 'them' : 'it'} first.` : `Stop ${many ? 'them' : 'it'} first to give it everything.`)];
 }
+// Keep both knobs in the confirmation sheet so Now and Lanes launch the same command.
+const nanoBudgetLabel = {compact: 'Compact', shared: 'Balanced', dedicated: 'Maximum'};
+// Nominal tokens from single launches on a 128 GB GX10. The window and the
+// fraction must match a row in docs/mistral-5-nano-evidence.md. Never use
+// these measurements to size requests, choose settings or report live state.
+const NANO_GX10_POOLS = Object.freeze({
+  '131072/0.615': 653060,
+  '131072/0.74': 2918076,
+  '131072/0.82': 4266738,
+  '262144/0.62': 690185,
+  '262144/0.74': 3165990,
+  '262144/0.82': 4703395,
+  '524288/0.635': 1003217,
+  '524288/0.74': 3249785,
+  '524288/0.82': 4990741,
+  '1048576/0.66': 1182903,
+  '1048576/0.74': 3026478,
+  '1048576/0.82': 4779587,
+});
+
+function pickNano(target, opts){
+  const cfg = (engines()[MISTRAL_5_NANO_UNIT] || {}).nano;
+  if (target !== 'mistral-5-nano' || !cfg || !cfg.windows || !$('sh-nano')) return null;
+  const panel = $('sh-nano'), windowPick = $('sh-nano-window'), budget = $('sh-nano-budget'), boot = $('sh-nano-boot');
+  const atBoot = bootUnit() === MISTRAL_5_NANO_UNIT;
+  panel.disabled = false;
+  windowPick.value = cfg.window || '1m'; budget.value = cfg.budget || 'dedicated';
+  boot.checked = false; show('sh-nano-boot-row', !atBoot);
+  const read = () => {
+    const k = windowPick.value, b = budget.value, info = cfg.windows[k], share = info.memory[b];
+    const total = F.machine?.mem?.MemTotal;
+    for (const option of budget.options){
+      const fraction = info.memory[option.value];
+      if (!fraction) continue;
+      const size = total ? fmtGiB(fraction * total) : (100 * fraction).toFixed(1) + '%';
+      setText(option, nanoBudgetLabel[option.value] + ' · ' + size);
+    }
+    const aim = total ? fmtGiB((1 - share) * total) + ' outside the target, including the OS.'
+      : 'The target includes model weights and cache.';
+    const purpose = {compact: 'Leaves room for other apps.', shared: 'Extra cache for parallel work.', dedicated: 'Largest shared cache for a dedicated box.'};
+    setText('sh-nano-memory', purpose[b] + ' ' + aim);
+    const major = F.ocEnabled && (F.ocMajor || F.agent?.major_choice);
+    const threshold = major === '1' ? info.compaction_v1 : info.compaction;
+    const cap = F.globalPromptCeiling;
+    const fits = Object.values(cfg.windows).filter(o => o.tokens <= cap).sort((a,b) => b.tokens - a.tokens)[0];
+    const client = cap > 0 && cap < info.tokens
+      ? 'The proxy limits prompts to ' + fmtN(cap) + ' tokens. OpenCode, pi/omp and claude-local can exceed this before compaction. '
+        + (fits ? 'Choose ' + (fits.tokens / 1024) + 'K or smaller.' : 'No Nano window fits this limit.')
+      : F.ocEnabled === false ? 'OpenCode integration is off.'
+      : major && threshold ? 'OpenCode ' + major + ' normally compacts near ' + fmtN(threshold) + '.'
+      : 'Compaction depends on the OpenCode version and settings.';
+    // A previous boot can have the same model name and a different KV pool.
+    const live = F.liveEngine;
+    const matching = live?.unit === MISTRAL_5_NANO_UNIT && live.window === info.tokens && live.share === share
+      && live.pool > 0 && servedTarget(live.unit) === target && textReady() && !updateOwed(live.unit);
+    const reference = NANO_GX10_POOLS[info.tokens + '/' + share];
+    const pool = matching ? 'Current shared KV pool · ' + fmtN(live.pool) + ' tokens.'
+      : reference ? 'GX10 reference · ' + fmtN(reference) + ' shared KV tokens. Capacity varies at load.'
+      : 'The KV pool is shared across requests.';
+    setText('sh-nano-oc', fmtN(info.tokens) + ' tokens including the answer. ' + client + ' ' + pool);
+    return {nano_window:k, nano_budget:b, nano_boot:!atBoot && boot.checked ? 'select' : 'keep'};
+  };
+  panel.onchange = () => {
+    if (!SHEET || SHEET.running || SHEET.target !== target || panel.disabled) return;
+    drawJourney(target, opts, read(), true);
+  };
+  return read();
+}
+
 function askJourney(target, opts = {}){
   if (offline) return toast('The cockpit is unreachable right now: nothing can be started.', 'err');
   if (loadRunning()) return toast(LOAD_RUNNING, 'warn');
@@ -1614,15 +1797,32 @@ function askJourney(target, opts = {}){
   if (!$('scrim').hidden) return;
   const unit = TARGET_UNIT(target);
   if (!installed(unit)) return toast(`${LANE_NAME[unit]} is not installed on this box. ${installHint(unit)}`, 'warn', 7000);
-  const steps = laneJourneySteps(target);
-  if (!steps.length) return toast(`${TARGET_NAME[target]} is already serving.`, 'ok');
-  setText('sh-title', `Load ${TARGET_NAME[target]}`);
-  setText('sh-lede', (TARGET_NOTE[target] || '') + `\n\nThe page runs these steps one after the other, each as its own job, and stops at the first that fails. Hide puts this window away while they run; closing the page stops the chain after the step that is running.` + (F.config.dry_run ? '\n\nDry run: nothing will really be executed, the state on the box never moves, and a gate can refuse a later step of the walk-through because it still reads the box as it was.' : ''));
+  if (unit === CLIPSTRAL_UNIT && servingEngine()?.[0] === MISTRAL_5_NANO_UNIT)
+    return toast('Stop Nano before starting Clipstral. ' + NANO_CLIPSTRAL_NOTE, 'warn', 7000);
+  drawJourney(target, opts, pickNano(target, opts), false);
+}
+function drawJourney(target, opts, nano, refresh){
+  // A generic switch would change the boot lane without the Nano opt-in.
+  if (target === 'mistral-5-nano' && !nano)
+    return toast('Nano settings are unavailable. Refresh the cockpit before loading.', 'warn', 7000);
+  const unit = TARGET_UNIT(target), steps = laneJourneySteps(target, nano);
+  if (!steps.length && !nano) return toast(`${TARGET_NAME[target]} is already serving.`, 'ok');
+  setText('sh-title', nano ? 'Load Mistral 5 Nano' : `Load ${TARGET_NAME[target]}`);
+  setText('sh-lede', targetNote(target) + `\n\nThe page runs these steps one after the other, each as its own job, and stops at the first that fails. Hide puts this window away while they run; closing the page stops the chain after the step that is running.` + (F.config.dry_run ? '\n\nDry run: nothing will really be executed, the state on the box never moves, and a gate can refuse a later step of the walk-through because it still reads the box as it was.' : ''));
   const w = $('sh-warns'); clear(w);
   // the Load of a lane beside every lane stops nothing and takes no turn on the GPU: none of the warnings below,
   // which are a Load's that takes that turn from the lane that serves, is true of it (code review of v1.60.0)
   const serving = BESIDE_UNITS.has(unit) ? null : servingEngine();
   const warns = roomWarns(unit, target, steps);
+  if (nano){
+    setText('sh-lede', 'Text and images · Up to 32 simultaneous requests. The Mistral 5 Ecosystem Open-Weight License applies.'
+      + (steps.some(s => s.name === 'prepare') ? ` First build needs about ${NANO_BUILD_GIB} GiB on Docker’s disk.` : '')
+      + (steps.some(s => s.name === 'switch') ? ` First download includes about ${targetGB(target)} GB of weights.` : '')
+      + (F.config.dry_run ? ' Dry run. No changes will be made.' : ''));
+    if ((engines()[unit].nano || {}).unknown) warns.push('The installed profile is unrecognized. Loading replaces those settings.');
+    if (steps.some(s => s.name === 'unit' && s.params.verb === 'restart'))
+      warns.push('Restarting clears the prefix cache and interrupts active requests. Finish your current turn first.');
+  }
   if (serving && serving[0] === UFLASH && TRANSITIONAL.has(serving[1].state)) warns.push('Flash is booting: stopping now throws that boot away, and the next start takes a whole boot again.');
   if (serving && serving[0] !== unit && (serving[0] === U27 || serving[0] === UFLASH || serving[0] === LFM25_UNIT || serving[0] === INKLING_UNIT || serving[0] === MUSE_GLIMMER_UNIT || serving[0] === QWEN4_35B_UNIT || serving[0] === KOLIBRI_UNIT || isVllmTable(serving[0]) || isLlamacpp(serving[0]) || isTensorfold(serving[0]) || isDs4(serving[0]))) warns.push(`Agent clients on ${proxyPort()} lose their engine until a text lane answers again.`);
   // stopped for another lane, or restarted on its other checkpoint: either ends a generation
@@ -1643,18 +1843,49 @@ function askJourney(target, opts = {}){
   $('sheet').setAttribute('aria-describedby', 'sh-lede sh-warns sh-status');
   setText('sh-status', journeyTime(steps, unit, target)); $('sh-status').className = 'status';
   const go = $('sh-go'); go.disabled = false; go.className = 'btn primary'; setText(go, `Load ${LANE_NAME[unit]}`);
-  SHEET = {mode: 'journey', target, steps, idx: 0, onClose: opts.onClose};
-  openSheet();
+  if (nanoBootOnly(steps)) setText(go, 'Set Nano at boot');
+  if (nano && !steps.length){
+    go.disabled = true;
+    const selected = engines()[unit]?.nano?.windows?.[nano.nano_window];
+    const live = F.liveEngine;
+    const confirmed = live?.unit === unit && servedTarget(unit) === target && selected?.tokens === live.window
+      && live.share > 0 && live.share === selected.memory?.[nano.nano_budget];
+    setText('sh-status', confirmed ? 'Nano is using these settings. Change an option to reload.'
+      : 'These settings are saved. Waiting for the engine to confirm the active profile.');
+  }
+  SHEET = {mode: 'journey', target, steps, idx: 0, onClose: opts.onClose, nano};
+  if (!refresh) openSheet(nano ? 'sh-nano-window' : 'sh-go');
   if (steps.some(s => s.name === 'switch' || s.name === 'prepare')) journeyPlan(SHEET, unit);
 }
 // How long a Load takes: the page can time a boot, not a download, so "in all" is said only of a Load with none. It stood
 // over 133 GB of one (found 2026-11-30). plan: what the server says of the checkpoint (cockpit.py load_plan), once it did.
+const nanoBytes = n => n < 1e8 ? (n < 1e6 ? 'under 1 MB' : Math.ceil(n / 1e6) + ' MB') : fmtGB(n);
+function nanoSpaceWarning(plan, build){
+  const files = plan.need_bytes, image = build ? NANO_BUILD_GIB * GIB : 0;
+  const n = files + Math.min(Math.floor(files / 20), 1e9);
+  if (image && plan.shared_disk && plan.free != null && plan.free < n + image)
+    return `Allow ${fmtGB(n + image)} for the weights, download reserve and runtime on the same disk. Free space on ${plan.mount} is ${fmtGB(plan.free)}.`;
+  const warnings = [];
+  if (!n && plan.state === 'incomplete')
+    warnings.push('The weight files are present but their index looks incomplete. Load will verify the files.');
+  if (n > 0 && plan.free != null && plan.free < n)
+    warnings.push(`Nano needs ${nanoBytes(n)} for weights and the download reserve. Free space on ${plan.mount} is ${fmtGB(plan.free)}.`);
+  if (image && plan.docker_free != null && plan.docker_free < image)
+    warnings.push(`The runtime build needs about ${NANO_BUILD_GIB} GiB. Docker has ${fmtGB(plan.docker_free)} free.`);
+  return warnings.join(' ');
+}
+const nanoBootOnly = steps => steps.length === 1 && steps[0].name === 'switch' && steps[0].params?.nano_boot === 'only';
 function journeyTime(steps, unit, target, plan){
+  if (nanoBootOnly(steps)) return 'Update startup settings without restarting Nano or the Agent.';
   const boot = fmtMin(bootSeconds(unit) + 15), n = `${steps.length} step${steps.length > 1 ? 's' : ''}`, gb = targetGB(target);
   if (steps.some(s => s.name === 'prepare'))
     return `${n}: its first Load downloads first (the line under each step says how far it is), then it answers in about ${boot}`;
   const fetches = steps.some(s => s.name === 'switch'), state = plan && plan.state;
   if (!fetches || state === 'complete') return `${n}, about ${boot} in all`;
+  if (plan && plan.need_bytes === 0 && state === 'incomplete')
+    return `${n} · verify files first · about ${boot} to start after that`;
+  if (plan && plan.need_bytes > 0)
+    return `${n} · ${nanoBytes(plan.need_bytes)} of weights to download · about ${boot} to start after that`;
   if (gb && (state === 'absent' || state === 'incomplete'))
     return `${n}: ${state === 'absent' ? `about ${gb} GB` : `the rest of about ${gb} GB`} to download first, then it answers in about ${boot}`;
   return `${n}, its boot about ${boot}: what this box lacks of its checkpoint downloads first`;
@@ -1664,7 +1895,7 @@ function journeyTime(steps, unit, target, plan){
 async function journeyPlan(sheet, unit){
   let plan = null;
   try { const r = await fetch('/api/load-plan?target=' + encodeURIComponent(sheet.target)); if (r.ok) plan = await r.json(); } catch { /* the words of before stay */ }
-  if (!plan || SHEET !== sheet || sheet.running || sheet.idx) return;
+  if (!plan || plan.target !== sheet.target || SHEET !== sheet || sheet.running || sheet.idx) return;
   const gb = targetGB(sheet.target), i = sheet.steps.findIndex(s => s.name === 'switch'), step = sheet.steps[i];
   const said = plan.state === 'complete' ? 'Verifies the checkpoint, already on this box, and makes this lane the one enabled at boot. Nothing restarts.'
     : gb && plan.state === 'absent' ? `Downloads the checkpoint (about ${gb} GB), verifies it and makes this lane the one enabled at boot. Nothing restarts.`
@@ -1672,12 +1903,26 @@ async function journeyPlan(sheet, unit){
   if (step && said && step.desc.startsWith('Verifies the checkpoint, downloads what')){
     step.desc = said; setText($('sh-journey').children[i].querySelector('.d'), said);
   }
-  const dk = ((F.machine || {}).disks || {}).docker;
+  const build = sheet.steps.some(s => s.name === 'prepare');
+  const detailed = sheet.nano && Number.isSafeInteger(plan.need_bytes) && plan.need_bytes >= 0;
+  if (detailed && step){
+    const download = plan.need_bytes ? `Fetches ${nanoBytes(plan.need_bytes)} of missing files. ` : '';
+    step.desc = download + step.desc;
+    setText($('sh-journey').children[i].querySelector('.d'), step.desc);
+  }
+  const dockerFree = plan.docker_free ?? ((F.machine || {}).disks || {}).docker?.free;
   const room = [plan.free != null ? `${fmtGB(plan.free)} on ${plan.mount} (its checkpoint)` : '',
-                sheet.steps.some(s => s.name === 'prepare') && dk && dk.free != null ? `${fmtGB(dk.free)} on Docker’s disk` : ''].filter(Boolean);
+                build && dockerFree != null && !plan.shared_disk ? `${fmtGB(dockerFree)} on Docker’s disk` : ''].filter(Boolean);
   const downloads = plan.state !== 'complete' || sheet.steps.some(s => s.name === 'prepare');
   setText('sh-status', journeyTime(sheet.steps, unit, sheet.target, plan) + (downloads && room.length ? `. Free now: ${room.join(', ')}` : ''));
-  if (gb && plan.state === 'absent' && plan.free != null && plan.free < gb * 1e9){
+  if (detailed){
+    const message = nanoSpaceWarning(plan, build);
+    if (message){
+      const w = $('sh-warns');
+      w.append(el('p', null, message));
+      w.hidden = false;
+    }
+  } else if (gb && plan.state === 'absent' && plan.free != null && plan.free < gb * 1e9){
     const w = $('sh-warns');
     w.append(el('p', null, `Its checkpoint takes about ${gb} GB, and ${plan.mount} has ${fmtGB(plan.free)} free: this Load would stop at its download. Free some room first (Library says what can go).`));
     w.hidden = false;
@@ -1695,7 +1940,12 @@ function jLive(i, text){
 }
 const jobLast = cur => String((cur.lines || []).slice(-1)[0] || '').replace(/\x1b\[[0-9;]*[A-Za-z]/g, '').trim();
 async function runJourney(){
-  const S = SHEET; S.running = true;
+  const S = SHEET;
+  if (S.nano){
+    if (!S.steps.length) return;
+    $('sh-nano').disabled = true;
+  }
+  S.running = true;
   $('sh-go').disabled = true; setText($('sh-cancel'), 'Hide'); journeyChanged();
   // A step that fails stops the chain, said in one place: the window comes back over whatever was open
   // (the menu, the image viewer), with the focus on its status line, never on a button, and deaf to Escape
@@ -1751,10 +2001,15 @@ async function runJourney(){
   }
   // nothing is left to cancel: the button only closes the window, which closes itself below
   S.running = false; setText($('sh-cancel'), 'Close');
-  setText('sh-status', 'Done. The lane is booting: the Now view and the dock follow it.');
+  const bootOnly = nanoBootOnly(S.steps);
+  const done = F.config.dry_run ? 'Dry run complete. No changes were made.'
+    : bootOnly ? 'Nano is selected at boot. No engine restart was requested.'
+    : 'Done. The lane is booting. Follow it in Now or in the dock.';
+  setText('sh-status', done);
   if (S.hidden){   // put away: the page stays where the person went, a toast says it ended
     if (SHEET === S) closeSheet(); else journeyChanged();
-    toast(`Load ${TARGET_NAME[S.target]}: every step done. The lane is booting; the Now view and the dock follow it.`, 'ok', 7000);
+    toast(bootOnly || F.config.dry_run ? done
+      : `Load ${TARGET_NAME[S.target]} · every step done. The lane is starting. Follow it in Now or in the dock.`, 'ok', 7000);
     return;
   }
   setTimeout(() => { if (SHEET === S) closeSheet(); showView('now'); }, 900);
@@ -2294,6 +2549,7 @@ ntRender();
 
 // ── sparklines: canvas, bounded series, device resolution ─────────────────────
 const SERIES = {};
+const requestScale = name => Math.max(4, F.maxRun || 0, ...(SERIES[name] || []));
 function push(name, v, max = 180){ (SERIES[name] = SERIES[name] || []).push(v); if (SERIES[name].length > max) SERIES[name].shift(); }
 function drawSpark(canvas, name, color, yMax, opts = {}){
   if (!canvas || !canvas.getContext) return;
@@ -2349,22 +2605,28 @@ on('pending', d => { F.pending = d || {}; });
 on('pending_targets', d => { F.pendingTargets = d || {}; });
 // how this very page's connection came in: the address of the box it arrived at, the one it came from (cockpit.py, here)
 on('here', d => { F.here = d; });
+on('api', d => { F.globalPromptCeiling = d.global_prompt_ceiling || 0; });
 on('agent', d => { F.agent = d; });
 on('containers', d => { F.containers = d.containers || {}; });
 on('job', renderJob);
 on('engine_info', d => {
-  if (d.prompt_ceiling_tokens != null) F.ceiling = d.prompt_ceiling_tokens;
+  F.ceiling = d.prompt_ceiling_tokens ?? null;
   F.target = d.served_target || null;
   const i = d.info || {};
   F.model = i.model_path || null;
-  if (i.max_total_num_tokens) F.pool = i.max_total_num_tokens;
-  if (i.context_length) F.window = i.context_length;
-  if (i.max_running_requests) F.maxRun = i.max_running_requests;
+  F.pool = i.max_total_num_tokens || null;
+  F.window = i.context_length || null;
+  F.maxRun = i.max_running_requests || null;
 });
 on('engine_fast', d => { F.load = (d.load || [])[0] || {}; F.noEngine = !d.load; F.memFloor = d.mem_floor || F.memFloor; F.prompt = d.prompt || null; F.canary = !!d.canary_inflight; });
 on('machine', d => { F.machine = d; });
 on('gpu', d => { F.gpu = d; });
-on('opencode', d => { F.ocfit = d.fit || null; });
+on('opencode', d => {
+  F.ocEnabled = d.enabled;
+  F.nanoRefresh = d.enabled !== false && !!d.nano_refresh;
+  F.ocMajor = d.major_choice;
+  F.ocfit = d.enabled === false ? null : d.fit || null;
+});
 // The pool a lane's facts show. The history holds the boots this cockpit watched, so a
 // cockpit restarted after the serving lane booted read the boot before as "this boot"
 // (400,384 tokens beside a live 491,136 on 2026-09-30): the serving text lane shows
@@ -2457,7 +2719,9 @@ function wireShell(){
     if (!$('scrim').hidden){
       if (e.key === 'Escape' && !justBack()) closeSheet();
       if (e.key === 'Tab'){   // focus stays inside the sheet
-        const f = [...$('sheet').querySelectorAll('button')].filter(b => !b.disabled);
+        const f = [...$('sheet').querySelectorAll('button, select, input, textarea, a[href]')]
+          .filter(b => b.tabIndex >= 0 && !b.matches(':disabled') && !b.closest('[hidden], [inert]')
+            && b.getClientRects().length && getComputedStyle(b).visibility === 'visible');
         if (!f.length) return;
         const i = f.indexOf(document.activeElement);
         e.preventDefault(); f[(i + (e.shiftKey ? -1 : 1) + f.length) % f.length].focus();

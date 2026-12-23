@@ -10,6 +10,7 @@
 #   ./tools/check-pins.sh          # every pin
 #   ./tools/check-pins.sh flash    # only the pins whose name matches
 #
+# An unmatched filter exits 1. A known unpublished placeholder is listed separately.
 # Exit 0 when every checked pin resolves, 1 otherwise: a pin that could not be
 # asked about (no answer, no registry token) has not resolved. CI does not run this
 # (a green build must not depend on Hugging Face being up); run it before a
@@ -31,6 +32,7 @@ FAIL=0
 FAILED=0
 UNASKED=0
 CHECKED=0
+SKIPPED=0
 
 # A failure is one of two kinds. A pin asked about and answered "gone" (a 404, a digest that
 # changed) is dead. A pin that could not be asked about (no answer, a 5xx, a rate limit, no
@@ -55,6 +57,7 @@ eval "$pins"
 more="$(grep -E '^(OPENCODE_VERSION|OPENCODE_SHA256|OPENCODE2_VERSION|OPENCODE2_SHA256)=' "$REPO_DIR/install.sh")"
 eval "$more"
 lane="$(grep -E '^(IMAGE_MODEL_PIN|IMAGE_MODEL_PIN_REV|IMAGE_TURBO_PIN|IMAGE_TURBO_PIN_REV|PIN|WHEEL)=' "$REPO_DIR/lanes/install-image.sh")"
+declare PIN WHEEL
 eval "$lane"
 IMAGE_PIN="$PIN"; IMAGE_WHEEL="$WHEEL"
 vline="$(grep -E '^(VIDEO_MODEL_PIN|VIDEO_MODEL_PIN_REV|VIDEO_TURBO_REPO|VIDEO_TURBO_REV|VIDEO_TURBO_FILE|PIN|WHEEL)=' "$REPO_DIR/lanes/install-video.sh")"
@@ -127,6 +130,77 @@ tfline="$(grep -E '^(QWEN4_35B_FP8_(REPO|REV|DRAFT_REPO|DRAFT_REV)|CYBER_FROST_3
 eval "$tfline"
 tfimg="$(grep -E '^(TENSORFOLD_IMAGE|TENSORFOLD_RECIPE_REPO|TENSORFOLD_RECIPE_COMMIT)=' "$REPO_DIR/lanes/tensorfold-lane.sh")"
 eval "$tfimg"
+nano_pin() {
+  sed -nE "s|^MISTRAL_5_NANO_${1}=\"([A-Za-z0-9._@:/-]+)\"$|\\1|p" "$REPO_DIR/lanes/install-mistral-5-nano.sh"
+}
+MISTRAL_5_NANO_REPO=$(nano_pin REPO)
+MISTRAL_5_NANO_REV=$(nano_pin REV)
+MISTRAL_5_NANO_IMAGE=$(nano_pin IMAGE)
+MISTRAL_5_NANO_CUDA=$(sed -nE 's|^FROM[[:space:]]+(nvidia/cuda:[^[:space:]]+)([[:space:]].*)?$|\1|p' "$REPO_DIR/images/nano-gb10/Dockerfile")
+
+# An incomplete checkout or a changed recipe can leave an extractor empty.
+# Do not count a response about a different resource as a check of this pin.
+nano_invalid() {
+  CHECKED=$((CHECKED + 1))
+  printf '  FAIL  %-14s (invalid or missing %s)\n' "$1" "$2"
+  failed
+}
+check_nano_image() {
+  [[ $1 == *"$FILTER"* ]] || return 0
+  if [[ $2 =~ $3 ]]; then check_image "$1" "$2"
+  else nano_invalid "$1" "image digest"
+  fi
+}
+check_nano_checkpoint() {
+  local file="$REPO_DIR/lanes/mistral-5-nano.sha256" sha name
+  local -A sums=()
+  local -a required=(LICENSE.md consolidated-0000{1..4}-of-00004.safetensors
+                     consolidated.safetensors.index.json params.json tekken.json)
+  local wanted=0
+  for name in "${required[@]}"; do
+    if [[ nano-model:$name == *"$FILTER"* ]]; then wanted=1; break; fi
+  done
+  (( wanted )) || return 0
+  if [[ $MISTRAL_5_NANO_REPO =~ ^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$ && $MISTRAL_5_NANO_REV =~ ^[a-f0-9]{40}$ && -r $file ]]; then
+    while read -r sha name; do
+      if [[ ! $sha =~ ^[0-9a-f]{64}$ || ! $name =~ ^[A-Za-z0-9_.-]+$ ]] || [[ -v sums[$name] ]]; then
+        sums=()
+        break
+      fi
+      sums[$name]=$sha
+    done < "$file"
+  fi
+  for name in "${required[@]}"; do
+    if [[ ! -v sums[$name] || ${#sums[@]} -ne ${#required[@]} ]]; then
+      nano_invalid nano-model "checkpoint manifest or revision"
+      return 0
+    fi
+  done
+  # Only LFS pointers contain a digest. The installer hashes all eight files.
+  for name in "${required[@]}"; do
+    case "$name" in *.safetensors|tekken.json) sha=${sums[$name]} ;; *) sha="" ;; esac
+    check_model "nano-model:$name" "$MISTRAL_5_NANO_REPO" "$MISTRAL_5_NANO_REV" "$name" "$sha"
+  done
+}
+check_nano_archive() {
+  # The Docker build verifies the downloaded files. Here check availability
+  # without fetching the 208 MiB wheel or sending credentials to either host.
+  local label="nano-upstream-$1" url code
+  [[ $label == *"$FILTER"* ]] || return 0
+  CHECKED=$((CHECKED + 1))
+  url=$(sed -nE "s|^${1} = \"(https://[^\"]+)\"$|\\1|p" "$REPO_DIR/images/nano-gb10/Dockerfile")
+  if [[ $url != "$2"* || $url == *[[:space:]]* ]]; then
+    printf '  FAIL  %-14s (check the URL in images/nano-gb10/Dockerfile)\n' "$label"
+    failed
+    return
+  fi
+  code=$(curl -q -s --head --proto '=https' -L --max-redirs 5 -m 25 -o /dev/null -w '%{http_code}' "$url") || code=000
+  case "$code" in
+    200) printf '  '"${C_OK-}"'ok'"${C_OFF-}"'    %-14s %s\n' "$label" "$url" ;;
+    404|410) printf '  '"${C_FAIL-}"'FAIL'"${C_OFF-}"'  %-14s %s (HTTP %s)\n' "$label" "$url" "$code"; failed ;;
+    *) printf '  '"${C_FAIL-}"'FAIL'"${C_OFF-}"'  %-14s %s (%s, so not checked)\n' "$label" "$url" "$(said "$code")"; unasked ;;
+  esac
+}
 tf_lfs(){  # $1 the installer, $2 the array: its LFS pins, PATH=SHA256:SIZE, one a line
   sed -n "/^$2=(/,/^)/p" "$REPO_DIR/lanes/$1" | grep -oE '"[^"=]+=[0-9a-f]{64}:[0-9]+"' | tr -d '"'
 }
@@ -608,6 +682,10 @@ for tpin in $(tf_lfs install-qwen4-35b-fp8.sh QWEN4_35B_FP8_DRAFT_FILES); do
   tpath="${tpin%%=*}"; tsha="${tpin##*=}"; tsha="${tsha%%:*}"
   check_model "qwen4-fp8-draft:${tpath##*/}" "$QWEN4_35B_FP8_DRAFT_REPO" "$QWEN4_35B_FP8_DRAFT_REV" "$tpath" "$tsha"
 done
+echo "Mistral 5 Nano lane"
+check_nano_checkpoint
+check_nano_archive source https://codeload.github.com/mistral/Mistral5-NemoChonk-Preview/tar.gz/
+check_nano_archive wheel https://wheels.vllm.ai/
 echo "Cyber-Frost 35B FP8 lane"
 check_model  cyber-frost     "$CYBER_FROST_35B_REPO" "$CYBER_FROST_35B_REV"
 check_model  cyber-frost-draft "$CYBER_FROST_35B_DRAFT_REPO" "$CYBER_FROST_35B_DRAFT_REV"
@@ -682,19 +760,26 @@ check_image qwen4-35b-image "$QWEN4_35B_IMAGE"
 if [[ "$TENSORFOLD_IMAGE" =~ @sha256:[0-9a-f]{64}$ ]]; then
   check_image tensorfold-image "$TENSORFOLD_IMAGE"
 elif [[ tensorfold-image == *"$FILTER"* ]]; then
+  SKIPPED=$((SKIPPED + 1))
   printf '  --    %-14s %s (not published yet: no digest pinned in lanes/tensorfold-lane.sh, nothing to ask)\n' tensorfold-image "$TENSORFOLD_IMAGE"
 fi
+check_nano_image nano-cuda "$MISTRAL_5_NANO_CUDA" '^nvidia/cuda:[A-Za-z0-9_.-]+@sha256:[0-9a-f]{64}$'
+check_nano_image nano-image "$MISTRAL_5_NANO_IMAGE" '^ghcr\.io/[a-z0-9._-]+/[a-z0-9._-]+@sha256:[0-9a-f]{64}$'
 check_image transcribe-image "$TRANSCRIBE_IMAGE"
 
 echo
-if [ "$FAIL" -eq 0 ]; then
+if [ "$CHECKED" -eq 0 ] && [ "$SKIPPED" -gt 0 ]; then
+  printf 'No published pins to check.\n'
+elif [ "$CHECKED" -eq 0 ]; then
+  printf 'No pins matched. Check the filter.\n'
+  exit 1
+elif [ "$FAIL" -eq 0 ]; then
   printf ''"${C_OK-}"'%s pins checked, all resolve.'"${C_OFF-}"'\n' "$CHECKED"
 elif [ "$UNASKED" -eq "$FAILED" ]; then
   printf ''"${C_FAIL-}"'%s of %s pins could not be asked about.'"${C_OFF-}"' That says nothing about the pins\n' "$UNASKED" "$CHECKED"
   printf '(no answer, or an error on the other side): run it again before re-pinning anything.\n'
 else
-  printf ''"${C_FAIL-}"'Some pins do not resolve.'"${C_OFF-}"' A removed upstream revision is not fixable\n'
-  printf 'from here: open an issue, and in the meantime MODEL_REV=main ./install.sh serves\n'
-  printf 'the current revision instead of the validated one.\n'
+  printf '%sSome pins do not resolve.%s A removed upstream revision is not fixable\n' "${C_FAIL-}" "${C_OFF-}"
+  printf 'from here. Open an issue with the failing pin and the status code.\n'
 fi
 exit "$FAIL"

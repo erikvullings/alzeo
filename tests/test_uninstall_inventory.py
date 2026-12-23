@@ -6,9 +6,10 @@ see. The scare that earned this file: qwen38-llamacpp.service sitting in
 llama.cpp unit (predates the repo's gguf work, created by no repo script),
 so the inventory is CORRECT to ignore it, and this test encodes exactly that
 distinction: repo-created means listed, operator-owned means nobody's
-business. Pure static parsing, runs anywhere, no box needed.
+business. Reads only definitions, without running the uninstaller or talking to Docker.
 """
 import re
+import subprocess
 import unittest
 from pathlib import Path
 __import__('sys').path.insert(0, str(__import__('pathlib').Path(__file__).resolve().parent))
@@ -26,7 +27,7 @@ def _vars(path, pattern):
     served drafter and the 27B digest, which were then never checked (found in review,
     2026-09-24)."""
     out = {}
-    for line in open(REPO / where(path)):
+    for line in (REPO / where(path)).read_text().splitlines():
         m = re.match(rf"^({pattern})=(.*)$", line.rstrip())
         if not m or m.group(1) in out:
             continue
@@ -42,17 +43,23 @@ def _between(text, start, end):
 
 
 def _literals(path, pattern):
-    return set(re.findall(pattern, open(REPO / where(path)).read()))
+    return set(re.findall(pattern, (REPO / where(path)).read_text()))
 
 
 class UninstallKnowsEveryResidue(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.install = _vars("install.sh", r"[A-Z0-9_]*_REPO|[A-Z0-9_]*IMAGE[A-Z0-9_]*")
-        ui = open(REPO / "uninstall.sh").read()
+        ui = (REPO / "uninstall.sh").read_text()
         cls.units = set(re.findall(r"for u in (.*?);\s*do", ui, re.S)[0].split())
         cls.local_images = set(re.findall(r"LOCAL_IMAGE_REPOS=\"(.*?)\"", ui)[0].split())
-        cls.base_images = set(re.findall(r"BASE_IMAGES=\"(.*?)\"", ui)[0].split())
+        # The inventory appends reads from lane installers to the original literal.
+        # Evaluate the assignments alone so a broken path or sed expression fails the test.
+        definitions = [line for line in ui.splitlines() if line.startswith("BASE_IMAGES=")]
+        output = subprocess.check_output(
+            ["bash", "-eu", "-c", "\n".join(definitions + ['printf "%s" "$BASE_IMAGES"'])],
+            text=True, timeout=10, env={"PATH": "/usr/bin:/bin", "REPO_DIR": str(REPO)})
+        cls.base_images = set(output.split())
         cls.hf_repos = set(re.findall(r"HF_REPOS=\"(.*?)\"", ui)[0].split())
         cls.ui_text = ui
         # What the removal itself names, as whole words: the sudo path (units there) stops
@@ -83,7 +90,7 @@ class UninstallKnowsEveryResidue(unittest.TestCase):
     def test_the_image_lanes_checkpoint_is_in_the_weights_inventory(self):
         # install-image.sh pins it, not install.sh, and it was the one missing: 31 GB
         # that uninstall.sh neither listed nor offered to reclaim (2026-09-23).
-        m = re.search(r'\bMODEL="\$\{MODEL:-([^}]+)\}"', open(REPO / "lanes/install-image.sh").read())
+        m = re.search(r'\bMODEL="\$\{MODEL:-([^}]+)\}"', (REPO / "lanes/install-image.sh").read_text())
         self.assertIsNotNone(m)
         self.assertIn(m.group(1), self.hf_repos)
 
@@ -116,6 +123,14 @@ class UninstallKnowsEveryResidue(unittest.TestCase):
                 if not ok:
                     missing.append(f"{path.name}: {k}={v}")
         self.assertEqual(missing, [])
+
+    def test_the_shared_tensorfold_and_nano_pins_are_read_from_their_sources(self):
+        for file, pin in (("tensorfold-lane.sh", "TENSORFOLD_IMAGE"),
+                          ("install-mistral-5-nano.sh", "MISTRAL_5_NANO_IMAGE")):
+            with self.subTest(pin=pin):
+                text = (REPO / "lanes" / file).read_text()
+                ref = re.search(rf'^{pin}="([^"]+)"$', text, re.M)[1]
+                self.assertIn(ref, self.base_images)
 
     def test_every_unit_any_installer_writes_is_listed_and_removed(self):
         written = set()

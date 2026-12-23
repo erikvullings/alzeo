@@ -4,6 +4,7 @@ from the lane's stream, what a model wrote is shown as text and the few tags a p
 to a CSV a spreadsheet cannot run, and the pages people type are the lane's, counted from 0."""
 import json
 import pathlib
+import runpy
 import sys
 import unittest
 
@@ -268,20 +269,28 @@ class InItsTurnWhenTheBoxCannotHoldBoth(unittest.TestCase):
     first), a fixed-share lane that leaves the box too little stops the OCR lane first, and the OCR view offers to load the boot
     lane again, nothing restarting by itself."""
 
-    def journey(self, target, avail, engines, boot=None, view=False, turn=None):
+    def journey(self, target, avail, engines, boot=None, view=False, turn=None, *, include_profile=True):
+        data = {"target": target, "avail": avail, "engines": engines, "boot": boot, "view": view, "turn": turn}
+        if include_profile and "qwen38-mistral-5-nano.service" in engines:
+            module = pathlib.Path(__file__).resolve().parents[2] / "clients/oc-mistral-5-nano.py"
+            profiles = runpy.run_path(str(module))
+            window, budget = profiles["DEFAULT"]
+            data["nano"] = {"window": window, "budget": budget, "windows": profiles["window_options"]()}
         return run(self, r"""
         const a = %s;
         if (a.turn) localStorage.setItem('cockpit.ocr.turn', a.turn);
         const units = {'qwen38-keepalive.service': {active: 'active', enabled: 'enabled'}}, engs = {};
         const T = {'qwen38-sglang.service': 'stock', 'qwen38-flash.service': 'flash', 'qwen38-nemotron-super.service': 'nemotron-super',
-                   'qwen38-lfm25.service': 'lfm25', 'qwen38-ocr.service': 'ocr'};
+                   'qwen38-lfm25.service': 'lfm25', 'qwen38-ocr.service': 'ocr',
+                   'qwen38-mistral-5-nano.service': 'mistral-5-nano', 'qwen38-clipstral.service': 'clipstral'};
         for (const [u, s] of Object.entries(a.engines)){
           units[u] = {active: s === 'ready' ? 'active' : 'inactive', enabled: a.boot === u ? 'enabled' : 'disabled'};
           engs[u] = {state: s, target: T[u], elapsed: 600};
+          if (T[u] === 'mistral-5-nano' && a.nano) engs[u].nano = a.nano;
         }
         __fetch = () => __response(200, {port: 30032, model: 'ovisocr3', modes: ['document']});
         feed({config: CONFIG, units: {units}, lifecycle: {engines: engs, events: [], blocked: {}},
-              lanes_ready: {ocr: true, '27b': true, flash: true, 'nemotron-super': true, lfm25: true},
+              lanes_ready: {ocr: true, '27b': true, flash: true, 'nemotron-super': true, lfm25: true, 'mistral-5-nano': true, clipstral: true},
               machine: {mem: {MemTotal: 121.6 * GIB, MemAvailable: a.avail * GIB, Cached: 2 * GIB, SwapTotal: 0, SwapFree: 0}, disks: {}, net: {}}});
         if (a.view){
           showView('ocr', false); await __advance(50);
@@ -291,9 +300,10 @@ class InItsTurnWhenTheBoxCannotHoldBoth(unittest.TestCase):
         } else {
           askJourney(a.target);
           report({steps: [...$('sh-journey').children].map(li => li.textContent),
-                  warns: $('sh-warns').hidden ? [] : [...$('sh-warns').children].map(p => p.textContent)});
+                  warns: $('sh-warns').hidden ? [] : [...$('sh-warns').children].map(p => p.textContent),
+                  toasts: txt('toasts')});
         }
-        """ % json.dumps({"target": target, "avail": avail, "engines": engines, "boot": boot, "view": view, "turn": turn}))
+        """ % json.dumps(data))
 
     @staticmethod
     def at(steps, words):
@@ -321,6 +331,61 @@ class InItsTurnWhenTheBoxCannotHoldBoth(unittest.TestCase):
         stop, start = self.at(r["steps"], "Stop Qwen3.8 Flash-Next"), self.at(r["steps"], "Start OvisOCR3")
         self.assertTrue(0 <= stop < start, r)
         self.assertIn("Qwen3.8 Flash-Next leaves the box as little as 6.9 GiB", r["steps"][stop])
+
+    def test_nano_and_ocr_take_turns_even_with_room_at_the_time_of_load(self):
+        nano, ocr = "qwen38-mistral-5-nano.service", "qwen38-ocr.service"
+        r = self.journey("ocr", 40, {nano: "ready", ocr: "stopped"})
+        stop, start = self.at(r["steps"], "Stop Mistral 5 Nano"), self.at(r["steps"], "Start OvisOCR3")
+        self.assertTrue(0 <= stop < start, r)
+        self.assertEqual(self.at(r["steps"], "Enable OvisOCR3"), -1, r)
+        r = self.journey("mistral-5-nano", 60, {nano: "stopped", ocr: "ready", "qwen38-clipstral.service": "ready"})
+        stop, start = self.at(r["steps"], "Stop OvisOCR3"), self.at(r["steps"], "Start Mistral 5 Nano")
+        self.assertTrue(0 <= stop < start, r)
+        # Clipstral stops too: Nano and it run separately (8f4f1a6f, review of the Nano lane R18), before Nano starts
+        clip = self.at(r["steps"], "Stop Mistral Multimodal Embed 1B")
+        self.assertTrue(0 <= clip < start, r)
+        self.assertIn("Clipstral and Nano run separately", r["steps"][clip])
+        self.assertEqual(sum("Stop OvisOCR3" in text for text in r["steps"]), 1, r)
+
+    def test_missing_nano_profile_offers_no_stop_or_boot_change(self):
+        r = self.journey("mistral-5-nano", 60, {"qwen38-mistral-5-nano.service": "stopped",
+                                                 "qwen38-ocr.service": "ready"}, include_profile=False)
+        self.assertEqual(r["steps"], [])
+
+    def test_nano_as_boot_lane_distinguishes_ocr_from_clipstral(self):
+        nano = "qwen38-mistral-5-nano.service"
+        # Nano at boot alone leaves a temporary turn of OvisOCR3 compatible (8f4f1a6f, review of the Nano lane R27): its
+        # Load starts it, not at boot, and says so in its step, with no warning
+        r = self.journey("ocr", 60, {nano: "stopped", "qwen38-ocr.service": "stopped"}, boot=nano)
+        start = self.at(r["steps"], "Start OvisOCR3")
+        self.assertGreaterEqual(start, 0, r)
+        self.assertIn("not enabled at boot", r["steps"][start])
+        self.assertEqual(self.at(r["steps"], "Enable OvisOCR3"), -1, r)
+        self.assertEqual(r["warns"], [], r)
+        # Clipstral and Nano run separately (8f4f1a6f, review of the Nano lane R18): its Load while Nano serves opens no
+        # sheet and says what to do first, where it offered a start beside it
+        r = self.journey("clipstral", 60, {nano: "ready", "qwen38-clipstral.service": "stopped"}, boot=nano)
+        self.assertEqual(r["steps"], [], r)
+        self.assertIn("Stop Nano before starting Clipstral", r["toasts"])
+        self.assertIn("separately", r["toasts"])
+        self.assertNotIn("refused", r["toasts"])
+
+    def test_giving_nano_the_boot_from_its_card_says_ocr_and_clipstral_leave_it(self):
+        # review of the v1.70.0 fix batch: the Load sheet said so, the card's boot toggle did not
+        said = run(self, r"""
+        const ocr = 'qwen38-ocr.service', clip = 'qwen38-clipstral.service';
+        const said = [];
+        for (const on of [[], [ocr], [ocr, clip]]){
+          const units = {'qwen38-keepalive.service': {active: 'active', enabled: 'enabled'}};
+          for (const u of [ocr, clip]) units[u] = {active: 'inactive', enabled: on.includes(u) ? 'enabled' : 'disabled'};
+          feed({config: CONFIG, units: {units}, lifecycle: {engines: {}, events: [], blocked: {}}});
+          said.push(EXPLAIN.switch({target: 'mistral-5-nano', nano_boot: 'only'}));
+        }
+        report(said);
+        """)
+        self.assertNotIn("no longer start", said[0])
+        self.assertIn("OvisOCR3 no longer starts at boot", said[1])
+        self.assertIn("OvisOCR3 and Mistral Multimodal Embed 1B no longer start at boot", said[2])
 
     def test_in_its_turn_beside_the_qwen4_lane(self):
         # its share of 0.72 left the box 13.5 GiB under 24 agents, less than the 16 this lane starts with (2026-12-04): a box
@@ -387,7 +452,7 @@ class InItsTurnWhenTheBoxCannotHoldBoth(unittest.TestCase):
 
     def test_its_load_remembers_the_lane_it_stopped_for_want_of_room_once_it_started(self):
         """The Load run to its end: enable, stop the 27B, start the OCR lane; the memory is written once the OCR lane started, and
-        a Load that stopped nothing, or a lane that leaves the box too little (its own Load handles that), leaves none."""
+        keep a temporary Nano lane even when its own Load already knows it has to stop OCR."""
         def load(avail, serving, target):
             return run(self, r"""
             const a = %s;
@@ -397,7 +462,7 @@ class InItsTurnWhenTheBoxCannotHoldBoth(unittest.TestCase):
               : url === '/api/ocr' ? __response(200, {port: 30032, model: 'ovisocr3', modes: ['document']})
               : new Promise(() => {});
             const box = (lane, ocr) => feed({config: CONFIG,
-              units: {units: {[a.serving]: {active: lane === 'ready' ? 'active' : 'inactive', enabled: 'enabled'},
+              units: {units: {[a.serving]: {active: lane === 'ready' ? 'active' : 'inactive', enabled: a.target === 'mistral-5-nano' ? 'disabled' : 'enabled'},
                               'qwen38-ocr.service': {active: ocr === 'ready' ? 'active' : 'inactive', enabled: 'disabled'},
                               'qwen38-keepalive.service': {active: 'active', enabled: 'enabled'}}},
               lanes_ready: {ocr: true}, lifecycle: {engines: {[a.serving]: {state: lane, target: a.target, elapsed: 600},
@@ -419,6 +484,9 @@ class InItsTurnWhenTheBoxCannotHoldBoth(unittest.TestCase):
         r = load(10, "qwen38-sglang.service", "stock")
         self.assertEqual(r["steps"], 2, r)
         self.assertEqual(r["turn"], "qwen38-sglang.service", r)
+        self.assertTrue(r["status"].startswith("Done."), r)
+        r = load(40, "qwen38-mistral-5-nano.service", "mistral-5-nano")
+        self.assertEqual((r["steps"], r["turn"]), (2, "qwen38-mistral-5-nano.service"), r)
         self.assertTrue(r["status"].startswith("Done."), r)
         for avail, serving, target, steps in ((40, "qwen38-sglang.service", "stock", 2),
                                               (40, "qwen38-nemotron-super.service", "nemotron-super", 2)):

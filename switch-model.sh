@@ -32,7 +32,9 @@
 #   ./switch-model.sh cyber-frost-35b # Blackfrost-AI/Cyber-Frost-35B-FP8 and its DFlash2 draft (the same image; a variant, its refusals reduced)
 #   ./switch-model.sh deepseek-v41    # Baekpica/DeepSeek-V4.1-Flash-1214-VQ-GGUF, DeepSeek's Engram beside it (ds4-dfm-rs; beta, the box alone)
 #   ./switch-model.sh <target> --fetch  # that target's checkpoint only, into the cache; nothing else changes
-#   ./switch-model.sh <flash-local|flash-unsloth|flash-unsloth-iq3|deepseek-v41> --clients
+#   ./switch-model.sh mistral-5-nano  # Mistral 5 Nano on GB10, text and images
+#   ./switch-model.sh mistral-5-nano --select  # point managed clients at Nano, keeping the boot lane and running model
+#   ./switch-model.sh <flash-local|flash-unsloth|flash-unsloth-iq3|deepseek-v41|mistral-5-nano> --clients
 #                                     # that lane's clients for its unit's window; nothing else
 #   ./switch-model.sh <qwen4-35b|qwen4-35b-uncensored> --clients
 #                                     # the Qwen4 35B-A3B entry's name for the checkpoint its unit names; nothing else
@@ -93,7 +95,7 @@ _ENV_HF_CACHE="${HF_CACHE:-}"      # before the pins below give it install.sh's 
 # 27B lane and restarting what follows it, where the usage was all anyone wanted (found
 # in review, 2026-09-24). MODEL_CHOICE= still names one, as install.sh takes it.
 CHOICE="${1:-${MODEL_CHOICE:-}}"
-case "$CHOICE" in stock|uncensored|fp8|uncensored-fp8|arete|daisyrose|flash|flash-nvda|flash-uncensored|image|image-turbo|video|kolibri|kolibri-nvfp4|nemotron|nemotron-super|flash-local|ornith-122b|flash-unsloth|flash-unsloth-iq3|image-h3|transcribe|lfm25|lfm3|inkling|muse-glimmer|qwen4-35b|qwen4-35b-uncensored|qwen4-35b-fp8|cyber-frost-35b|deepseek-v41) ;; *) printf 'usage: ./switch-model.sh <stock|uncensored|fp8|uncensored-fp8|arete|daisyrose|flash|flash-nvda|flash-uncensored|image|image-turbo|video|kolibri|kolibri-nvfp4|nemotron|nemotron-super|flash-local|ornith-122b|flash-unsloth|flash-unsloth-iq3|image-h3|transcribe|lfm25|lfm3|inkling|muse-glimmer|qwen4-35b|qwen4-35b-uncensored|qwen4-35b-fp8|cyber-frost-35b|deepseek-v41> [--fetch]\n       ./switch-model.sh <flash-local|flash-unsloth|flash-unsloth-iq3|deepseek-v41|qwen4-35b|qwen4-35b-uncensored> --clients\n' >&2; [ -z "$CHOICE" ] && exit 2; die "unknown target: $CHOICE" ;; esac
+case "$CHOICE" in stock|uncensored|fp8|uncensored-fp8|arete|daisyrose|flash|flash-nvda|flash-uncensored|image|image-turbo|video|kolibri|kolibri-nvfp4|nemotron|nemotron-super|flash-local|ornith-122b|flash-unsloth|flash-unsloth-iq3|image-h3|transcribe|lfm25|lfm3|inkling|muse-glimmer|qwen4-35b|qwen4-35b-uncensored|qwen4-35b-fp8|cyber-frost-35b|deepseek-v41|mistral-5-nano) ;; *) printf 'usage: ./switch-model.sh <stock|uncensored|fp8|uncensored-fp8|arete|daisyrose|flash|flash-nvda|flash-uncensored|image|image-turbo|video|kolibri|kolibri-nvfp4|nemotron|nemotron-super|flash-local|ornith-122b|flash-unsloth|flash-unsloth-iq3|image-h3|transcribe|lfm25|lfm3|inkling|muse-glimmer|qwen4-35b|qwen4-35b-uncensored|qwen4-35b-fp8|cyber-frost-35b|deepseek-v41|mistral-5-nano> [--fetch]\n       ./switch-model.sh <flash-local|flash-unsloth|flash-unsloth-iq3|deepseek-v41|mistral-5-nano|qwen4-35b|qwen4-35b-uncensored> --clients\n' >&2; [ -z "$CHOICE" ] && exit 2; die "unknown target: $CHOICE" ;; esac
 # --fetch: the target's checkpoint only, fetched as a switch fetches it (the cache first,
 # resumable, its room checked), and nothing else: no unit, no boot, no engine, no record.
 # Library's Download runs it, and a lane installed without its weights gets them so.
@@ -105,14 +107,26 @@ case "$CHOICE" in stock|uncensored|fp8|uncensored-fp8|arete|daisyrose|flash|flas
 # without being the boot lane, with an update owed to it, runs it before the restart: a switch would have pointed the boot
 # at it, which no update asks for, and a window chosen with --units-only reached the engine and not the clients (review
 # of v1.48.0, 2026-11-13).
-FETCH_ONLY=0; CLIENTS_ONLY=0
+FETCH_ONLY=0; CLIENTS_ONLY=0; NANO_SELECT=0
+NANO_SETTINGS=(); NANO_KEEP_BOOT=0; NANO_BOOT_ONLY=0
 case "${2:-}" in
   "") ;;
   --fetch) FETCH_ONLY=1 ;;
+  --nano-boot-only)
+    [ "$CHOICE" = mistral-5-nano ] && [ "$#" -eq 2 ] || die "--nano-boot-only is for the installed Nano profile"
+    NANO_BOOT_ONLY=1 ;;
+  --nano-profile|--nano-load)
+    [ "$CHOICE" = mistral-5-nano ] && [ "$#" -eq 4 ] || die "Nano needs a window and memory setting"
+    NANO_SETTINGS=(--profile "$3" "$4")
+    python3 -IB "$REPO_DIR/clients/oc-mistral-5-nano.py" "${NANO_SETTINGS[@]}" >/dev/null || die "invalid Nano settings"
+    if [ "$2" = --nano-load ]; then NANO_KEEP_BOOT=1; fi ;;
+  --select)
+    [ "$CHOICE" = mistral-5-nano ] || die "--select is available for mistral-5-nano"
+    CLIENTS_ONLY=1; NANO_SELECT=1 ;;
   --clients)
-    case "$CHOICE" in flash-local|flash-unsloth|flash-unsloth-iq3|deepseek-v41|qwen4-35b|qwen4-35b-uncensored) CLIENTS_ONLY=1 ;;
-      *) die "--clients is for flash-local, flash-unsloth, flash-unsloth-iq3 and deepseek-v41, the lanes whose clients follow their unit's window, and for qwen4-35b and qwen4-35b-uncensored, whose entry's name follows its unit's checkpoint" ;; esac ;;
-  *) die "unknown option: $2 (the options are --fetch, and --clients for flash-local, flash-unsloth, flash-unsloth-iq3, deepseek-v41, qwen4-35b and qwen4-35b-uncensored)" ;;
+    case "$CHOICE" in flash-local|flash-unsloth|flash-unsloth-iq3|deepseek-v41|mistral-5-nano|qwen4-35b|qwen4-35b-uncensored) CLIENTS_ONLY=1 ;;
+      *) die "--clients is for flash-local, flash-unsloth, flash-unsloth-iq3, mistral-5-nano and deepseek-v41, the lanes whose clients follow their unit's window, and for qwen4-35b and qwen4-35b-uncensored, whose entry's name follows its unit's checkpoint" ;; esac ;;
+  *) die "unknown option: $2 (the options are --fetch, --select for mistral-5-nano, and --clients for flash-local, flash-unsloth, flash-unsloth-iq3, deepseek-v41, mistral-5-nano, qwen4-35b and qwen4-35b-uncensored)" ;;
 esac
 fetched(){  # $1 what: in --fetch mode the checkpoint is in the cache, and the run ends here
   # The cockpit offers to stop a switch until this line (its Job.committed): past it the unit is rewritten and
@@ -140,6 +154,14 @@ unset _v
 # for its own calls.
 OC_MAJOR="$(head -1 "$CONFIG_DIR/opencode.major" 2>/dev/null || echo 1)"
 export OC_MAJOR
+
+# OpenCode loads JSONC even when there is no JSON beside it. In a pair the
+# merge helpers already update both copies of this box's providers.
+OC_USER_CFG="$HOME/.config/opencode/opencode.json"
+if [ ! -f "$CONFIG_DIR/opencode.off" ] && [ ! -e "$OC_USER_CFG" ] && [ ! -L "$OC_USER_CFG" ] \
+    && [ -f "${OC_USER_CFG}c" ] && python3 "$REPO_DIR/clients/oc-merge-limits.py" "$OC_USER_CFG" --managed-jsonc; then
+  OC_USER_CFG="${OC_USER_CFG}c"
+fi
 
 IMAGE_UNIT="/etc/systemd/system/qwen38-image.service"
 IMAGE_UNIT_NAME="qwen38-image.service"
@@ -187,8 +209,9 @@ dl_free_gb(){ { df -BG --output=avail "$(existing "${1:-$HF_CACHE}")" 2>/dev/nul
 . "$REPO_DIR/lanes/lanes.sh"
 # A target a 64 GB DGX Spark cannot hold is refused there before any download (boxmem.py).
 [ "$(box_mem_class)" != 64 ] || target_fits "$CHOICE" || die "The $CHOICE target needs a 128 GB DGX Spark, and this box is a 64 GB one."
-# A terminal opened before the account joined the docker group: the run goes on with it (lanes.sh).
-docker_session bash "$REPO_DIR/${BASH_SOURCE[0]##*/}" "$@"
+# A terminal opened before the account joined Docker can relaunch with the
+# group (lanes.sh). Client settings never need Docker or a new group session.
+[ "$CLIENTS_ONLY" -eq 1 ] || docker_session bash "$REPO_DIR/${BASH_SOURCE[0]##*/}" "$@"
 [ "$FETCH_ONLY" -eq 1 ] || [ "$CLIENTS_ONLY" -eq 1 ] || text_lane_migrate
 
 # ── The Kolibri lane: a text lane on vLLM, switched to the way the image lane is ────
@@ -330,7 +353,7 @@ if [ "$CHOICE" = "kolibri" ] || [ "$CHOICE" = "kolibri-nvfp4" ]; then
   done
   # The loop variable ends in UNIT_NAME on purpose: CI checks every
   # `sudo systemctl <verb> "$..UNIT_NAME"` against the cockpit's sudoers allowlist.
-  for TEXT_UNIT_NAME in qwen38-sglang.service qwen38-flash.service qwen38-image.service qwen38-video.service qwen38-nemotron.service qwen38-nemotron-super.service qwen38-flash-local.service qwen38-ornith-122b.service qwen38-flash-unsloth.service qwen38-image-h3.service qwen38-transcribe.service qwen38-lfm25.service qwen38-lfm3.service qwen38-inkling.service qwen38-muse-glimmer.service qwen38-qwen4-35b.service qwen38-qwen4-35b-fp8.service qwen38-cyber-frost-35b.service qwen38-deepseek-v41.service; do
+  for TEXT_UNIT_NAME in qwen38-sglang.service qwen38-flash.service qwen38-image.service qwen38-video.service qwen38-nemotron.service qwen38-nemotron-super.service qwen38-flash-local.service qwen38-ornith-122b.service qwen38-flash-unsloth.service qwen38-image-h3.service qwen38-transcribe.service qwen38-lfm25.service qwen38-lfm3.service qwen38-inkling.service qwen38-qwen4-35b.service qwen38-qwen4-35b-fp8.service qwen38-cyber-frost-35b.service qwen38-deepseek-v41.service qwen38-mistral-5-nano.service qwen38-muse-glimmer.service; do
     if systemctl is-enabled --quiet "$TEXT_UNIT_NAME" 2>/dev/null; then
       echo "disabling $TEXT_UNIT_NAME at boot (unit file kept for switching back)"
       sudo systemctl disable "$TEXT_UNIT_NAME"
@@ -339,7 +362,7 @@ if [ "$CHOICE" = "kolibri" ] || [ "$CHOICE" = "kolibri-nvfp4" ]; then
   sudo systemctl enable "$KOLIBRI_UNIT_NAME" >/dev/null 2>&1 || sudo systemctl enable "$KOLIBRI_UNIT_NAME"
   sudo systemctl daemon-reload
   RUNNING=""
-  for u in qwen38-sglang.service qwen38-flash.service qwen38-image.service qwen38-video.service qwen38-nemotron.service qwen38-nemotron-super.service qwen38-flash-local.service qwen38-ornith-122b.service qwen38-flash-unsloth.service qwen38-image-h3.service qwen38-transcribe.service qwen38-lfm25.service qwen38-lfm3.service qwen38-inkling.service qwen38-muse-glimmer.service qwen38-qwen4-35b.service qwen38-qwen4-35b-fp8.service qwen38-cyber-frost-35b.service qwen38-deepseek-v41.service; do
+  for u in qwen38-sglang.service qwen38-flash.service qwen38-image.service qwen38-video.service qwen38-nemotron.service qwen38-nemotron-super.service qwen38-flash-local.service qwen38-ornith-122b.service qwen38-flash-unsloth.service qwen38-image-h3.service qwen38-transcribe.service qwen38-lfm25.service qwen38-lfm3.service qwen38-inkling.service qwen38-qwen4-35b.service qwen38-qwen4-35b-fp8.service qwen38-cyber-frost-35b.service qwen38-deepseek-v41.service qwen38-mistral-5-nano.service qwen38-muse-glimmer.service; do
     systemctl is-active --quiet "$u" 2>/dev/null && RUNNING="$u"
   done
   printf '\n'"${C_DONE-}"'Switch queued: %s (%s)'"${C_OFF-}"'\n' "$KOL_MODEL" "$KOLIBRI_UNIT_NAME"
@@ -378,7 +401,7 @@ if [ "$CHOICE" = "kolibri" ] || [ "$CHOICE" = "kolibri-nvfp4" ]; then
       # kept almost all of a session verbatim against Kolibri's threshold and compacted again
       # every step or two (found in review, 2026-10-14). pi's keepRecentTokens follows (pi-gen).
       KOL_KEEP="$("$REPO_DIR/clients/oc-limits.sh" --preserve "${KOL_PAIR%% *}")" || KOL_KEEP=""
-      for OC_JSON in "$CONFIG_DIR/opencode.json" "$HOME/.config/opencode/opencode.json"; do
+      for OC_JSON in "$CONFIG_DIR/opencode.json" "$OC_USER_CFG"; do
         [ -f "$OC_JSON" ] || continue
         python3 "$REPO_DIR/clients/oc-merge-limits.py" "$OC_JSON" --add-providers "$KOL_SRC" >/dev/null || true
         python3 "$REPO_DIR/clients/oc-point-default.py" "$OC_JSON" kolibri "$CHOICE" 262144 \
@@ -602,7 +625,7 @@ if [ "$CHOICE" = "nemotron" ] || [ "$CHOICE" = "nemotron-super" ]; then
   done
   # The loop variable ends in UNIT_NAME on purpose: CI checks every
   # `sudo systemctl <verb> "$..UNIT_NAME"` against the cockpit's sudoers allowlist.
-  for TEXT_UNIT_NAME in qwen38-sglang.service qwen38-flash.service qwen38-image.service qwen38-video.service qwen38-kolibri.service qwen38-nemotron.service qwen38-nemotron-super.service qwen38-flash-local.service qwen38-ornith-122b.service qwen38-flash-unsloth.service qwen38-image-h3.service qwen38-transcribe.service qwen38-lfm25.service qwen38-lfm3.service qwen38-inkling.service qwen38-muse-glimmer.service qwen38-qwen4-35b.service qwen38-qwen4-35b-fp8.service qwen38-cyber-frost-35b.service qwen38-deepseek-v41.service; do
+  for TEXT_UNIT_NAME in qwen38-sglang.service qwen38-flash.service qwen38-image.service qwen38-video.service qwen38-kolibri.service qwen38-nemotron.service qwen38-nemotron-super.service qwen38-flash-local.service qwen38-ornith-122b.service qwen38-flash-unsloth.service qwen38-image-h3.service qwen38-transcribe.service qwen38-lfm25.service qwen38-lfm3.service qwen38-inkling.service qwen38-qwen4-35b.service qwen38-qwen4-35b-fp8.service qwen38-cyber-frost-35b.service qwen38-deepseek-v41.service qwen38-mistral-5-nano.service qwen38-muse-glimmer.service; do
     [ "$TEXT_UNIT_NAME" = "$NEM_UNIT_NAME" ] && continue
     if systemctl is-enabled --quiet "$TEXT_UNIT_NAME" 2>/dev/null; then
       echo "disabling $TEXT_UNIT_NAME at boot (unit file kept for switching back)"
@@ -616,7 +639,7 @@ if [ "$CHOICE" = "nemotron" ] || [ "$CHOICE" = "nemotron-super" ]; then
   fi
   sudo systemctl daemon-reload
   RUNNING=""
-  for u in qwen38-sglang.service qwen38-flash.service qwen38-image.service qwen38-video.service qwen38-kolibri.service qwen38-nemotron.service qwen38-nemotron-super.service qwen38-flash-local.service qwen38-ornith-122b.service qwen38-flash-unsloth.service qwen38-image-h3.service qwen38-transcribe.service qwen38-lfm25.service qwen38-lfm3.service qwen38-inkling.service qwen38-muse-glimmer.service qwen38-qwen4-35b.service qwen38-qwen4-35b-fp8.service qwen38-cyber-frost-35b.service qwen38-deepseek-v41.service; do
+  for u in qwen38-sglang.service qwen38-flash.service qwen38-image.service qwen38-video.service qwen38-kolibri.service qwen38-nemotron.service qwen38-nemotron-super.service qwen38-flash-local.service qwen38-ornith-122b.service qwen38-flash-unsloth.service qwen38-image-h3.service qwen38-transcribe.service qwen38-lfm25.service qwen38-lfm3.service qwen38-inkling.service qwen38-qwen4-35b.service qwen38-qwen4-35b-fp8.service qwen38-cyber-frost-35b.service qwen38-deepseek-v41.service qwen38-mistral-5-nano.service qwen38-muse-glimmer.service; do
     [ "$u" = "$NEM_UNIT_NAME" ] && continue
     systemctl is-active --quiet "$u" 2>/dev/null && RUNNING="$u"
   done
@@ -649,7 +672,7 @@ if [ "$CHOICE" = "nemotron" ] || [ "$CHOICE" = "nemotron-super" ]; then
       # The compaction block is global: sized from this lane's window as every text switch sizes
       # it from its own. pi's keepRecentTokens follows (pi-gen).
       NEM_KEEP="$("$REPO_DIR/clients/oc-limits.sh" --preserve "${NEM_PAIR%% *}")" || NEM_KEEP=""
-      for OC_JSON in "$CONFIG_DIR/opencode.json" "$HOME/.config/opencode/opencode.json"; do
+      for OC_JSON in "$CONFIG_DIR/opencode.json" "$OC_USER_CFG"; do
         [ -f "$OC_JSON" ] || continue
         python3 "$REPO_DIR/clients/oc-merge-limits.py" "$OC_JSON" --add-providers "$NEM_SRC" >/dev/null || true
         python3 "$REPO_DIR/clients/oc-point-default.py" "$OC_JSON" "$CHOICE" "$CHOICE" "$NEM_WINDOW" \
@@ -745,7 +768,7 @@ if [ "$CHOICE" = "flash-local" ]; then
     done
     # The loop variable ends in UNIT_NAME on purpose: CI checks every
     # `sudo systemctl <verb> "$..UNIT_NAME"` against the cockpit's sudoers allowlist.
-    for TEXT_UNIT_NAME in qwen38-sglang.service qwen38-flash.service qwen38-image.service qwen38-video.service qwen38-kolibri.service qwen38-nemotron.service qwen38-nemotron-super.service qwen38-ornith-122b.service qwen38-flash-unsloth.service qwen38-image-h3.service qwen38-transcribe.service qwen38-lfm25.service qwen38-lfm3.service qwen38-inkling.service qwen38-muse-glimmer.service qwen38-qwen4-35b.service qwen38-qwen4-35b-fp8.service qwen38-cyber-frost-35b.service qwen38-deepseek-v41.service; do
+    for TEXT_UNIT_NAME in qwen38-sglang.service qwen38-flash.service qwen38-image.service qwen38-video.service qwen38-kolibri.service qwen38-nemotron.service qwen38-nemotron-super.service qwen38-ornith-122b.service qwen38-flash-unsloth.service qwen38-image-h3.service qwen38-transcribe.service qwen38-lfm25.service qwen38-lfm3.service qwen38-inkling.service qwen38-qwen4-35b.service qwen38-qwen4-35b-fp8.service qwen38-cyber-frost-35b.service qwen38-deepseek-v41.service qwen38-mistral-5-nano.service qwen38-muse-glimmer.service; do
       if systemctl is-enabled --quiet "$TEXT_UNIT_NAME" 2>/dev/null; then
         echo "disabling $TEXT_UNIT_NAME at boot (unit file kept for switching back)"
         sudo systemctl disable "$TEXT_UNIT_NAME"
@@ -754,7 +777,7 @@ if [ "$CHOICE" = "flash-local" ]; then
     sudo systemctl enable "$FLASH_LOCAL_UNIT_NAME" >/dev/null 2>&1 || sudo systemctl enable "$FLASH_LOCAL_UNIT_NAME"
     sudo systemctl daemon-reload
     RUNNING=""
-    for u in qwen38-sglang.service qwen38-flash.service qwen38-image.service qwen38-video.service qwen38-kolibri.service qwen38-nemotron.service qwen38-nemotron-super.service qwen38-ornith-122b.service qwen38-flash-unsloth.service qwen38-image-h3.service qwen38-transcribe.service qwen38-lfm25.service qwen38-lfm3.service qwen38-inkling.service qwen38-muse-glimmer.service qwen38-qwen4-35b.service qwen38-qwen4-35b-fp8.service qwen38-cyber-frost-35b.service qwen38-deepseek-v41.service; do
+    for u in qwen38-sglang.service qwen38-flash.service qwen38-image.service qwen38-video.service qwen38-kolibri.service qwen38-nemotron.service qwen38-nemotron-super.service qwen38-ornith-122b.service qwen38-flash-unsloth.service qwen38-image-h3.service qwen38-transcribe.service qwen38-lfm25.service qwen38-lfm3.service qwen38-inkling.service qwen38-qwen4-35b.service qwen38-qwen4-35b-fp8.service qwen38-cyber-frost-35b.service qwen38-deepseek-v41.service qwen38-mistral-5-nano.service qwen38-muse-glimmer.service; do
       systemctl is-active --quiet "$u" 2>/dev/null && RUNNING="$u"
     done
     printf '\n'"${C_DONE-}"'Switch queued: %s (%s)'"${C_OFF-}"'\n' "$FLASH_LOCAL_REPO" "$FLASH_LOCAL_UNIT_NAME"
@@ -789,7 +812,7 @@ if [ "$CHOICE" = "flash-local" ]; then
       # The compaction block is global: sized from this lane's window as every text switch sizes
       # it from its own. pi's keepRecentTokens follows (pi-gen).
       FLL_KEEP="$("$REPO_DIR/clients/oc-limits.sh" --preserve "$FLL_CTX")" || FLL_KEEP=""
-      for OC_JSON in "$CONFIG_DIR/opencode.json" "$HOME/.config/opencode/opencode.json"; do
+      for OC_JSON in "$CONFIG_DIR/opencode.json" "$OC_USER_CFG"; do
         [ -f "$OC_JSON" ] || continue
         python3 "$REPO_DIR/clients/oc-merge-limits.py" "$OC_JSON" --add-providers "$FLL_SRC" >/dev/null || true
         # and an entry already there takes the pair of the unit's window: --add-providers adds a missing provider only,
@@ -892,7 +915,7 @@ if [ "$CHOICE" = "ornith-122b" ]; then
   done
   # The loop variable ends in UNIT_NAME on purpose: CI checks every
   # `sudo systemctl <verb> "$..UNIT_NAME"` against the cockpit's sudoers allowlist.
-  for TEXT_UNIT_NAME in qwen38-sglang.service qwen38-flash.service qwen38-image.service qwen38-video.service qwen38-kolibri.service qwen38-nemotron.service qwen38-nemotron-super.service qwen38-flash-local.service qwen38-flash-unsloth.service qwen38-image-h3.service qwen38-transcribe.service qwen38-lfm25.service qwen38-lfm3.service qwen38-inkling.service qwen38-muse-glimmer.service qwen38-qwen4-35b.service qwen38-qwen4-35b-fp8.service qwen38-cyber-frost-35b.service qwen38-deepseek-v41.service; do
+  for TEXT_UNIT_NAME in qwen38-sglang.service qwen38-flash.service qwen38-image.service qwen38-video.service qwen38-kolibri.service qwen38-nemotron.service qwen38-nemotron-super.service qwen38-flash-local.service qwen38-flash-unsloth.service qwen38-image-h3.service qwen38-transcribe.service qwen38-lfm25.service qwen38-lfm3.service qwen38-inkling.service qwen38-qwen4-35b.service qwen38-qwen4-35b-fp8.service qwen38-cyber-frost-35b.service qwen38-deepseek-v41.service qwen38-mistral-5-nano.service qwen38-muse-glimmer.service; do
     if systemctl is-enabled --quiet "$TEXT_UNIT_NAME" 2>/dev/null; then
       echo "disabling $TEXT_UNIT_NAME at boot (unit file kept for switching back)"
       sudo systemctl disable "$TEXT_UNIT_NAME"
@@ -901,7 +924,7 @@ if [ "$CHOICE" = "ornith-122b" ]; then
   sudo systemctl enable "$ORNITH_122B_UNIT_NAME" >/dev/null 2>&1 || sudo systemctl enable "$ORNITH_122B_UNIT_NAME"
   sudo systemctl daemon-reload
   RUNNING=""
-  for u in qwen38-sglang.service qwen38-flash.service qwen38-image.service qwen38-video.service qwen38-kolibri.service qwen38-nemotron.service qwen38-nemotron-super.service qwen38-flash-local.service qwen38-flash-unsloth.service qwen38-image-h3.service qwen38-transcribe.service qwen38-lfm25.service qwen38-lfm3.service qwen38-inkling.service qwen38-muse-glimmer.service qwen38-qwen4-35b.service qwen38-qwen4-35b-fp8.service qwen38-cyber-frost-35b.service qwen38-deepseek-v41.service; do
+  for u in qwen38-sglang.service qwen38-flash.service qwen38-image.service qwen38-video.service qwen38-kolibri.service qwen38-nemotron.service qwen38-nemotron-super.service qwen38-flash-local.service qwen38-flash-unsloth.service qwen38-image-h3.service qwen38-transcribe.service qwen38-lfm25.service qwen38-lfm3.service qwen38-inkling.service qwen38-qwen4-35b.service qwen38-qwen4-35b-fp8.service qwen38-cyber-frost-35b.service qwen38-deepseek-v41.service qwen38-mistral-5-nano.service qwen38-muse-glimmer.service; do
     systemctl is-active --quiet "$u" 2>/dev/null && RUNNING="$u"
   done
   printf '\n'"${C_DONE-}"'Switch queued: %s (%s)'"${C_OFF-}"'\n' "$ORNITH_122B_REPO" "$ORNITH_122B_UNIT_NAME"
@@ -932,7 +955,7 @@ if [ "$CHOICE" = "ornith-122b" ]; then
       # The compaction block is global: sized from this lane's window as every text switch sizes
       # it from its own. pi's keepRecentTokens follows (pi-gen).
       ORN_KEEP="$("$REPO_DIR/clients/oc-limits.sh" --preserve "${ORN_PAIR%% *}")" || ORN_KEEP=""
-      for OC_JSON in "$CONFIG_DIR/opencode.json" "$HOME/.config/opencode/opencode.json"; do
+      for OC_JSON in "$CONFIG_DIR/opencode.json" "$OC_USER_CFG"; do
         [ -f "$OC_JSON" ] || continue
         python3 "$REPO_DIR/clients/oc-merge-limits.py" "$OC_JSON" --add-providers "$ORN_SRC" >/dev/null || true
         python3 "$REPO_DIR/clients/oc-point-default.py" "$OC_JSON" ornith-122b ornith-122b 1048576 \
@@ -1013,7 +1036,7 @@ if [ "$CHOICE" = "flash-unsloth" ] || [ "$CHOICE" = "flash-unsloth-iq3" ]; then
     done
     # The loop variable ends in UNIT_NAME on purpose: CI checks every
     # `sudo systemctl <verb> "$..UNIT_NAME"` against the cockpit's sudoers allowlist.
-    for TEXT_UNIT_NAME in qwen38-sglang.service qwen38-flash.service qwen38-image.service qwen38-video.service qwen38-kolibri.service qwen38-nemotron.service qwen38-nemotron-super.service qwen38-flash-local.service qwen38-ornith-122b.service qwen38-image-h3.service qwen38-transcribe.service qwen38-lfm25.service qwen38-lfm3.service qwen38-inkling.service qwen38-muse-glimmer.service qwen38-qwen4-35b.service qwen38-qwen4-35b-fp8.service qwen38-cyber-frost-35b.service qwen38-deepseek-v41.service; do
+    for TEXT_UNIT_NAME in qwen38-sglang.service qwen38-flash.service qwen38-image.service qwen38-video.service qwen38-kolibri.service qwen38-nemotron.service qwen38-nemotron-super.service qwen38-flash-local.service qwen38-ornith-122b.service qwen38-image-h3.service qwen38-transcribe.service qwen38-lfm25.service qwen38-lfm3.service qwen38-inkling.service qwen38-qwen4-35b.service qwen38-qwen4-35b-fp8.service qwen38-cyber-frost-35b.service qwen38-deepseek-v41.service qwen38-mistral-5-nano.service qwen38-muse-glimmer.service; do
       if systemctl is-enabled --quiet "$TEXT_UNIT_NAME" 2>/dev/null; then
         echo "disabling $TEXT_UNIT_NAME at boot (unit file kept for switching back)"
         sudo systemctl disable "$TEXT_UNIT_NAME"
@@ -1022,7 +1045,7 @@ if [ "$CHOICE" = "flash-unsloth" ] || [ "$CHOICE" = "flash-unsloth-iq3" ]; then
     sudo systemctl enable "$FLASH_UNSLOTH_UNIT_NAME" >/dev/null 2>&1 || sudo systemctl enable "$FLASH_UNSLOTH_UNIT_NAME"
     sudo systemctl daemon-reload
     RUNNING=""
-    for u in qwen38-sglang.service qwen38-flash.service qwen38-image.service qwen38-video.service qwen38-kolibri.service qwen38-nemotron.service qwen38-nemotron-super.service qwen38-flash-local.service qwen38-ornith-122b.service qwen38-image-h3.service qwen38-transcribe.service qwen38-lfm25.service qwen38-lfm3.service qwen38-inkling.service qwen38-muse-glimmer.service qwen38-qwen4-35b.service qwen38-qwen4-35b-fp8.service qwen38-cyber-frost-35b.service qwen38-deepseek-v41.service; do
+    for u in qwen38-sglang.service qwen38-flash.service qwen38-image.service qwen38-video.service qwen38-kolibri.service qwen38-nemotron.service qwen38-nemotron-super.service qwen38-flash-local.service qwen38-ornith-122b.service qwen38-image-h3.service qwen38-transcribe.service qwen38-lfm25.service qwen38-lfm3.service qwen38-inkling.service qwen38-qwen4-35b.service qwen38-qwen4-35b-fp8.service qwen38-cyber-frost-35b.service qwen38-deepseek-v41.service qwen38-mistral-5-nano.service qwen38-muse-glimmer.service; do
       systemctl is-active --quiet "$u" 2>/dev/null && RUNNING="$u"
     done
     printf '\n'"${C_DONE-}"'Switch queued: %s, %s (%s)'"${C_OFF-}"'\n' "$FLASH_UNSLOTH_REPO" "$CHOICE" "$FLASH_UNSLOTH_UNIT_NAME"
@@ -1065,7 +1088,7 @@ if [ "$CHOICE" = "flash-unsloth" ] || [ "$CHOICE" = "flash-unsloth-iq3" ]; then
       # The compaction block is global: sized from this lane's window as every text switch sizes
       # it from its own. pi's keepRecentTokens follows (pi-gen).
       FLU_KEEP="$("$REPO_DIR/clients/oc-limits.sh" --preserve "$FLU_CTX")" || FLU_KEEP=""
-      for OC_JSON in "$CONFIG_DIR/opencode.json" "$HOME/.config/opencode/opencode.json"; do
+      for OC_JSON in "$CONFIG_DIR/opencode.json" "$OC_USER_CFG"; do
         [ -f "$OC_JSON" ] || continue
         python3 "$REPO_DIR/clients/oc-merge-limits.py" "$OC_JSON" --add-providers "$FLU_SRC" >/dev/null || true
         # and an entry already there takes the pair of the unit's window: --add-providers adds a missing provider only
@@ -1287,7 +1310,7 @@ if [ "$CHOICE" = "image" ] || [ "$CHOICE" = "image-turbo" ]; then
   # The loop variable ends in UNIT_NAME on purpose: CI checks every
   # `sudo systemctl <verb> "$..UNIT_NAME"` against the cockpit's sudoers allowlist,
   # and a variable called $u would have walked straight past it.
-  for TEXT_UNIT_NAME in qwen38-sglang.service qwen38-flash.service qwen38-video.service qwen38-kolibri.service qwen38-nemotron.service qwen38-nemotron-super.service qwen38-flash-local.service qwen38-ornith-122b.service qwen38-flash-unsloth.service qwen38-image-h3.service qwen38-transcribe.service qwen38-lfm25.service qwen38-lfm3.service qwen38-inkling.service qwen38-muse-glimmer.service qwen38-qwen4-35b.service qwen38-qwen4-35b-fp8.service qwen38-cyber-frost-35b.service qwen38-deepseek-v41.service; do
+  for TEXT_UNIT_NAME in qwen38-sglang.service qwen38-flash.service qwen38-video.service qwen38-kolibri.service qwen38-nemotron.service qwen38-nemotron-super.service qwen38-flash-local.service qwen38-ornith-122b.service qwen38-flash-unsloth.service qwen38-image-h3.service qwen38-transcribe.service qwen38-lfm25.service qwen38-lfm3.service qwen38-inkling.service qwen38-qwen4-35b.service qwen38-qwen4-35b-fp8.service qwen38-cyber-frost-35b.service qwen38-deepseek-v41.service qwen38-mistral-5-nano.service qwen38-muse-glimmer.service; do
     if systemctl is-enabled --quiet "$TEXT_UNIT_NAME" 2>/dev/null; then
       echo "disabling $TEXT_UNIT_NAME at boot (unit file kept for switching back)"
       sudo systemctl disable "$TEXT_UNIT_NAME"
@@ -1296,7 +1319,7 @@ if [ "$CHOICE" = "image" ] || [ "$CHOICE" = "image-turbo" ]; then
   sudo systemctl enable "$IMAGE_UNIT_NAME" >/dev/null 2>&1 || sudo systemctl enable "$IMAGE_UNIT_NAME"
   sudo systemctl daemon-reload
   RUNNING=""
-  for u in qwen38-sglang.service qwen38-flash.service qwen38-video.service qwen38-kolibri.service qwen38-nemotron.service qwen38-nemotron-super.service qwen38-flash-local.service qwen38-ornith-122b.service qwen38-flash-unsloth.service qwen38-image-h3.service qwen38-transcribe.service qwen38-lfm25.service qwen38-lfm3.service qwen38-inkling.service qwen38-muse-glimmer.service qwen38-qwen4-35b.service qwen38-qwen4-35b-fp8.service qwen38-cyber-frost-35b.service qwen38-deepseek-v41.service; do
+  for u in qwen38-sglang.service qwen38-flash.service qwen38-video.service qwen38-kolibri.service qwen38-nemotron.service qwen38-nemotron-super.service qwen38-flash-local.service qwen38-ornith-122b.service qwen38-flash-unsloth.service qwen38-image-h3.service qwen38-transcribe.service qwen38-lfm25.service qwen38-lfm3.service qwen38-inkling.service qwen38-qwen4-35b.service qwen38-qwen4-35b-fp8.service qwen38-cyber-frost-35b.service qwen38-deepseek-v41.service qwen38-mistral-5-nano.service qwen38-muse-glimmer.service; do
     systemctl is-active --quiet "$u" 2>/dev/null && RUNNING="$u"
   done
   printf '\n'"${C_DONE-}"'Switch queued: %s (%s)'"${C_OFF-}"'\n' "$IMG_MODEL" "$IMAGE_UNIT_NAME"
@@ -1466,7 +1489,7 @@ if [ "$CHOICE" = "video" ]; then
   # The loop variable ends in UNIT_NAME on purpose: CI checks every
   # `sudo systemctl <verb> "$..UNIT_NAME"` against the cockpit's sudoers allowlist,
   # and a variable called $u would have walked straight past it.
-  for OTHER_UNIT_NAME in qwen38-sglang.service qwen38-flash.service qwen38-image.service qwen38-kolibri.service qwen38-nemotron.service qwen38-nemotron-super.service qwen38-flash-local.service qwen38-ornith-122b.service qwen38-flash-unsloth.service qwen38-image-h3.service qwen38-transcribe.service qwen38-lfm25.service qwen38-lfm3.service qwen38-inkling.service qwen38-muse-glimmer.service qwen38-qwen4-35b.service qwen38-qwen4-35b-fp8.service qwen38-cyber-frost-35b.service qwen38-deepseek-v41.service; do
+  for OTHER_UNIT_NAME in qwen38-sglang.service qwen38-flash.service qwen38-image.service qwen38-kolibri.service qwen38-nemotron.service qwen38-nemotron-super.service qwen38-flash-local.service qwen38-ornith-122b.service qwen38-flash-unsloth.service qwen38-image-h3.service qwen38-transcribe.service qwen38-lfm25.service qwen38-lfm3.service qwen38-inkling.service qwen38-qwen4-35b.service qwen38-qwen4-35b-fp8.service qwen38-cyber-frost-35b.service qwen38-deepseek-v41.service qwen38-mistral-5-nano.service qwen38-muse-glimmer.service; do
     if systemctl is-enabled --quiet "$OTHER_UNIT_NAME" 2>/dev/null; then
       echo "disabling $OTHER_UNIT_NAME at boot (unit file kept for switching back)"
       sudo systemctl disable "$OTHER_UNIT_NAME"
@@ -1475,7 +1498,7 @@ if [ "$CHOICE" = "video" ]; then
   sudo systemctl enable "$VIDEO_UNIT_NAME" >/dev/null 2>&1 || sudo systemctl enable "$VIDEO_UNIT_NAME"
   sudo systemctl daemon-reload
   RUNNING=""
-  for u in qwen38-sglang.service qwen38-flash.service qwen38-image.service qwen38-kolibri.service qwen38-nemotron.service qwen38-nemotron-super.service qwen38-flash-local.service qwen38-ornith-122b.service qwen38-flash-unsloth.service qwen38-image-h3.service qwen38-transcribe.service qwen38-lfm25.service qwen38-lfm3.service qwen38-inkling.service qwen38-muse-glimmer.service qwen38-qwen4-35b.service qwen38-qwen4-35b-fp8.service qwen38-cyber-frost-35b.service qwen38-deepseek-v41.service; do
+  for u in qwen38-sglang.service qwen38-flash.service qwen38-image.service qwen38-kolibri.service qwen38-nemotron.service qwen38-nemotron-super.service qwen38-flash-local.service qwen38-ornith-122b.service qwen38-flash-unsloth.service qwen38-image-h3.service qwen38-transcribe.service qwen38-lfm25.service qwen38-lfm3.service qwen38-inkling.service qwen38-qwen4-35b.service qwen38-qwen4-35b-fp8.service qwen38-cyber-frost-35b.service qwen38-deepseek-v41.service qwen38-mistral-5-nano.service qwen38-muse-glimmer.service; do
     systemctl is-active --quiet "$u" 2>/dev/null && RUNNING="$u"
   done
   printf '\n'"${C_DONE-}"'Switch queued: %s (%s)'"${C_OFF-}"'\n' "$VID_MODEL" "$VIDEO_UNIT_NAME"
@@ -1586,7 +1609,7 @@ if [ "$CHOICE" = "image-h3" ]; then
   done
   # The loop variable ends in UNIT_NAME on purpose: CI checks every
   # `sudo systemctl <verb> "$..UNIT_NAME"` against the cockpit's sudoers allowlist.
-  for OTHER_UNIT_NAME in qwen38-sglang.service qwen38-flash.service qwen38-image.service qwen38-video.service qwen38-kolibri.service qwen38-nemotron.service qwen38-nemotron-super.service qwen38-flash-local.service qwen38-ornith-122b.service qwen38-flash-unsloth.service qwen38-transcribe.service qwen38-lfm25.service qwen38-lfm3.service qwen38-inkling.service qwen38-muse-glimmer.service qwen38-qwen4-35b.service qwen38-qwen4-35b-fp8.service qwen38-cyber-frost-35b.service qwen38-deepseek-v41.service; do
+  for OTHER_UNIT_NAME in qwen38-sglang.service qwen38-flash.service qwen38-image.service qwen38-video.service qwen38-kolibri.service qwen38-nemotron.service qwen38-nemotron-super.service qwen38-flash-local.service qwen38-ornith-122b.service qwen38-flash-unsloth.service qwen38-transcribe.service qwen38-lfm25.service qwen38-lfm3.service qwen38-inkling.service qwen38-qwen4-35b.service qwen38-qwen4-35b-fp8.service qwen38-cyber-frost-35b.service qwen38-deepseek-v41.service qwen38-mistral-5-nano.service qwen38-muse-glimmer.service; do
     if systemctl is-enabled --quiet "$OTHER_UNIT_NAME" 2>/dev/null; then
       echo "disabling $OTHER_UNIT_NAME at boot (unit file kept for switching back)"
       sudo systemctl disable "$OTHER_UNIT_NAME"
@@ -1595,7 +1618,7 @@ if [ "$CHOICE" = "image-h3" ]; then
   sudo systemctl enable "$IMAGE_H3_UNIT_NAME" >/dev/null 2>&1 || sudo systemctl enable "$IMAGE_H3_UNIT_NAME"
   sudo systemctl daemon-reload
   RUNNING=""
-  for u in qwen38-sglang.service qwen38-flash.service qwen38-image.service qwen38-video.service qwen38-kolibri.service qwen38-nemotron.service qwen38-nemotron-super.service qwen38-flash-local.service qwen38-ornith-122b.service qwen38-flash-unsloth.service qwen38-transcribe.service qwen38-lfm25.service qwen38-lfm3.service qwen38-inkling.service qwen38-muse-glimmer.service qwen38-qwen4-35b.service qwen38-qwen4-35b-fp8.service qwen38-cyber-frost-35b.service qwen38-deepseek-v41.service; do
+  for u in qwen38-sglang.service qwen38-flash.service qwen38-image.service qwen38-video.service qwen38-kolibri.service qwen38-nemotron.service qwen38-nemotron-super.service qwen38-flash-local.service qwen38-ornith-122b.service qwen38-flash-unsloth.service qwen38-transcribe.service qwen38-lfm25.service qwen38-lfm3.service qwen38-inkling.service qwen38-qwen4-35b.service qwen38-qwen4-35b-fp8.service qwen38-cyber-frost-35b.service qwen38-deepseek-v41.service qwen38-mistral-5-nano.service qwen38-muse-glimmer.service; do
     systemctl is-active --quiet "$u" 2>/dev/null && RUNNING="$u"
   done
   printf '\n'"${C_DONE-}"'Switch queued: %s (%s)'"${C_OFF-}"'\n' "$H3_MODEL" "$IMAGE_H3_UNIT_NAME"
@@ -1653,7 +1676,7 @@ if [ "$CHOICE" = "transcribe" ]; then
   done
   # The loop variable ends in UNIT_NAME on purpose: CI checks every
   # `sudo systemctl <verb> "$..UNIT_NAME"` against the cockpit's sudoers allowlist.
-  for OTHER_UNIT_NAME in qwen38-sglang.service qwen38-flash.service qwen38-image.service qwen38-video.service qwen38-kolibri.service qwen38-nemotron.service qwen38-nemotron-super.service qwen38-flash-local.service qwen38-ornith-122b.service qwen38-flash-unsloth.service qwen38-image-h3.service qwen38-lfm25.service qwen38-lfm3.service qwen38-inkling.service qwen38-muse-glimmer.service qwen38-qwen4-35b.service qwen38-qwen4-35b-fp8.service qwen38-cyber-frost-35b.service qwen38-deepseek-v41.service; do
+  for OTHER_UNIT_NAME in qwen38-sglang.service qwen38-flash.service qwen38-image.service qwen38-video.service qwen38-kolibri.service qwen38-nemotron.service qwen38-nemotron-super.service qwen38-flash-local.service qwen38-ornith-122b.service qwen38-flash-unsloth.service qwen38-image-h3.service qwen38-lfm25.service qwen38-lfm3.service qwen38-inkling.service qwen38-qwen4-35b.service qwen38-qwen4-35b-fp8.service qwen38-cyber-frost-35b.service qwen38-deepseek-v41.service qwen38-mistral-5-nano.service qwen38-muse-glimmer.service; do
     if systemctl is-enabled --quiet "$OTHER_UNIT_NAME" 2>/dev/null; then
       echo "disabling $OTHER_UNIT_NAME at boot (unit file kept for switching back)"
       sudo systemctl disable "$OTHER_UNIT_NAME"
@@ -1662,7 +1685,7 @@ if [ "$CHOICE" = "transcribe" ]; then
   sudo systemctl enable "$TRANSCRIBE_UNIT_NAME" >/dev/null 2>&1 || sudo systemctl enable "$TRANSCRIBE_UNIT_NAME"
   sudo systemctl daemon-reload
   RUNNING=""
-  for u in qwen38-sglang.service qwen38-flash.service qwen38-image.service qwen38-video.service qwen38-kolibri.service qwen38-nemotron.service qwen38-nemotron-super.service qwen38-flash-local.service qwen38-ornith-122b.service qwen38-flash-unsloth.service qwen38-image-h3.service qwen38-lfm25.service qwen38-lfm3.service qwen38-inkling.service qwen38-muse-glimmer.service qwen38-qwen4-35b.service qwen38-qwen4-35b-fp8.service qwen38-cyber-frost-35b.service qwen38-deepseek-v41.service; do
+  for u in qwen38-sglang.service qwen38-flash.service qwen38-image.service qwen38-video.service qwen38-kolibri.service qwen38-nemotron.service qwen38-nemotron-super.service qwen38-flash-local.service qwen38-ornith-122b.service qwen38-flash-unsloth.service qwen38-image-h3.service qwen38-lfm25.service qwen38-lfm3.service qwen38-inkling.service qwen38-qwen4-35b.service qwen38-qwen4-35b-fp8.service qwen38-cyber-frost-35b.service qwen38-deepseek-v41.service qwen38-mistral-5-nano.service qwen38-muse-glimmer.service; do
     systemctl is-active --quiet "$u" 2>/dev/null && RUNNING="$u"
   done
   printf '\n'"${C_DONE-}"'Switch queued: %s (%s)'"${C_OFF-}"'\n' "$TRANSCRIBE_REPO" "$TRANSCRIBE_UNIT_NAME"
@@ -1756,7 +1779,7 @@ if [ "$CHOICE" = "lfm25" ]; then
   done
   # The loop variable ends in UNIT_NAME on purpose: CI checks every
   # `sudo systemctl <verb> "$..UNIT_NAME"` against the cockpit's sudoers allowlist.
-  for TEXT_UNIT_NAME in qwen38-sglang.service qwen38-flash.service qwen38-image.service qwen38-video.service qwen38-kolibri.service qwen38-nemotron.service qwen38-nemotron-super.service qwen38-flash-local.service qwen38-ornith-122b.service qwen38-flash-unsloth.service qwen38-image-h3.service qwen38-transcribe.service qwen38-lfm3.service qwen38-inkling.service qwen38-muse-glimmer.service qwen38-qwen4-35b.service qwen38-qwen4-35b-fp8.service qwen38-cyber-frost-35b.service qwen38-deepseek-v41.service; do
+  for TEXT_UNIT_NAME in qwen38-sglang.service qwen38-flash.service qwen38-image.service qwen38-video.service qwen38-kolibri.service qwen38-nemotron.service qwen38-nemotron-super.service qwen38-flash-local.service qwen38-ornith-122b.service qwen38-flash-unsloth.service qwen38-image-h3.service qwen38-transcribe.service qwen38-lfm3.service qwen38-inkling.service qwen38-qwen4-35b.service qwen38-qwen4-35b-fp8.service qwen38-cyber-frost-35b.service qwen38-deepseek-v41.service qwen38-mistral-5-nano.service qwen38-muse-glimmer.service; do
     if systemctl is-enabled --quiet "$TEXT_UNIT_NAME" 2>/dev/null; then
       echo "disabling $TEXT_UNIT_NAME at boot (unit file kept for switching back)"
       sudo systemctl disable "$TEXT_UNIT_NAME"
@@ -1765,7 +1788,7 @@ if [ "$CHOICE" = "lfm25" ]; then
   sudo systemctl enable "$LFM25_UNIT_NAME" >/dev/null 2>&1 || sudo systemctl enable "$LFM25_UNIT_NAME"
   sudo systemctl daemon-reload
   RUNNING=""
-  for u in qwen38-sglang.service qwen38-flash.service qwen38-image.service qwen38-video.service qwen38-kolibri.service qwen38-nemotron.service qwen38-nemotron-super.service qwen38-flash-local.service qwen38-ornith-122b.service qwen38-flash-unsloth.service qwen38-image-h3.service qwen38-transcribe.service qwen38-lfm3.service qwen38-inkling.service qwen38-muse-glimmer.service qwen38-qwen4-35b.service qwen38-qwen4-35b-fp8.service qwen38-cyber-frost-35b.service qwen38-deepseek-v41.service; do
+  for u in qwen38-sglang.service qwen38-flash.service qwen38-image.service qwen38-video.service qwen38-kolibri.service qwen38-nemotron.service qwen38-nemotron-super.service qwen38-flash-local.service qwen38-ornith-122b.service qwen38-flash-unsloth.service qwen38-image-h3.service qwen38-transcribe.service qwen38-lfm3.service qwen38-inkling.service qwen38-qwen4-35b.service qwen38-qwen4-35b-fp8.service qwen38-cyber-frost-35b.service qwen38-deepseek-v41.service qwen38-mistral-5-nano.service qwen38-muse-glimmer.service; do
     systemctl is-active --quiet "$u" 2>/dev/null && RUNNING="$u"
   done
   printf '\n'"${C_DONE-}"'Switch queued: %s (%s)'"${C_OFF-}"'\n' "$LFM25_REPO" "$LFM25_UNIT_NAME"
@@ -1796,7 +1819,7 @@ if [ "$CHOICE" = "lfm25" ]; then
       # The compaction block is global: sized from this lane's window as every text switch sizes
       # it from its own. pi's keepRecentTokens follows (pi-gen).
       LFM25_KEEP="$("$REPO_DIR/clients/oc-limits.sh" --preserve "${LFM25_LIMITS%% *}")" || LFM25_KEEP=""
-      for OC_JSON in "$CONFIG_DIR/opencode.json" "$HOME/.config/opencode/opencode.json"; do
+      for OC_JSON in "$CONFIG_DIR/opencode.json" "$OC_USER_CFG"; do
         [ -f "$OC_JSON" ] || continue
         python3 "$REPO_DIR/clients/oc-merge-limits.py" "$OC_JSON" --add-providers "$LFM25_SRC" >/dev/null || true
         python3 "$REPO_DIR/clients/oc-point-default.py" "$OC_JSON" lfm25 lfm25 131072 \
@@ -1889,7 +1912,7 @@ if [ "$CHOICE" = "lfm3" ]; then
   done
   # The loop variable ends in UNIT_NAME on purpose: CI checks every
   # `sudo systemctl <verb> "$..UNIT_NAME"` against the cockpit's sudoers allowlist.
-  for TEXT_UNIT_NAME in qwen38-sglang.service qwen38-flash.service qwen38-image.service qwen38-video.service qwen38-kolibri.service qwen38-nemotron.service qwen38-nemotron-super.service qwen38-flash-local.service qwen38-ornith-122b.service qwen38-flash-unsloth.service qwen38-image-h3.service qwen38-transcribe.service qwen38-lfm25.service qwen38-inkling.service qwen38-muse-glimmer.service qwen38-qwen4-35b.service qwen38-qwen4-35b-fp8.service qwen38-cyber-frost-35b.service qwen38-deepseek-v41.service; do
+  for TEXT_UNIT_NAME in qwen38-sglang.service qwen38-flash.service qwen38-image.service qwen38-video.service qwen38-kolibri.service qwen38-nemotron.service qwen38-nemotron-super.service qwen38-flash-local.service qwen38-ornith-122b.service qwen38-flash-unsloth.service qwen38-image-h3.service qwen38-transcribe.service qwen38-lfm25.service qwen38-inkling.service qwen38-qwen4-35b.service qwen38-qwen4-35b-fp8.service qwen38-cyber-frost-35b.service qwen38-deepseek-v41.service qwen38-mistral-5-nano.service qwen38-muse-glimmer.service; do
     if systemctl is-enabled --quiet "$TEXT_UNIT_NAME" 2>/dev/null; then
       echo "disabling $TEXT_UNIT_NAME at boot (unit file kept for switching back)"
       sudo systemctl disable "$TEXT_UNIT_NAME"
@@ -1898,7 +1921,7 @@ if [ "$CHOICE" = "lfm3" ]; then
   sudo systemctl enable "$LFM3_UNIT_NAME" >/dev/null 2>&1 || sudo systemctl enable "$LFM3_UNIT_NAME"
   sudo systemctl daemon-reload
   RUNNING=""
-  for u in qwen38-sglang.service qwen38-flash.service qwen38-image.service qwen38-video.service qwen38-kolibri.service qwen38-nemotron.service qwen38-nemotron-super.service qwen38-flash-local.service qwen38-ornith-122b.service qwen38-flash-unsloth.service qwen38-image-h3.service qwen38-transcribe.service qwen38-lfm25.service qwen38-inkling.service qwen38-muse-glimmer.service qwen38-qwen4-35b.service qwen38-qwen4-35b-fp8.service qwen38-cyber-frost-35b.service qwen38-deepseek-v41.service; do
+  for u in qwen38-sglang.service qwen38-flash.service qwen38-image.service qwen38-video.service qwen38-kolibri.service qwen38-nemotron.service qwen38-nemotron-super.service qwen38-flash-local.service qwen38-ornith-122b.service qwen38-flash-unsloth.service qwen38-image-h3.service qwen38-transcribe.service qwen38-lfm25.service qwen38-inkling.service qwen38-qwen4-35b.service qwen38-qwen4-35b-fp8.service qwen38-cyber-frost-35b.service qwen38-deepseek-v41.service qwen38-mistral-5-nano.service qwen38-muse-glimmer.service; do
     systemctl is-active --quiet "$u" 2>/dev/null && RUNNING="$u"
   done
   printf '\n'"${C_DONE-}"'Switch queued: %s (%s)'"${C_OFF-}"'\n' "$LFM3_REPO" "$LFM3_UNIT_NAME"
@@ -1929,7 +1952,7 @@ if [ "$CHOICE" = "lfm3" ]; then
       # The compaction block is global: sized from this lane's window as every text switch sizes
       # it from its own. pi's keepRecentTokens follows (pi-gen).
       LFM3_KEEP="$("$REPO_DIR/clients/oc-limits.sh" --preserve "${LFM3_LIMITS%% *}")" || LFM3_KEEP=""
-      for OC_JSON in "$CONFIG_DIR/opencode.json" "$HOME/.config/opencode/opencode.json"; do
+      for OC_JSON in "$CONFIG_DIR/opencode.json" "$OC_USER_CFG"; do
         [ -f "$OC_JSON" ] || continue
         python3 "$REPO_DIR/clients/oc-merge-limits.py" "$OC_JSON" --add-providers "$LFM3_SRC" >/dev/null || true
         python3 "$REPO_DIR/clients/oc-point-default.py" "$OC_JSON" lfm3 lfm3 262144 \
@@ -2023,7 +2046,7 @@ if [ "$CHOICE" = "inkling" ]; then
   done
   # The loop variable ends in UNIT_NAME on purpose: CI checks every
   # `sudo systemctl <verb> "$..UNIT_NAME"` against the cockpit's sudoers allowlist.
-  for TEXT_UNIT_NAME in qwen38-sglang.service qwen38-flash.service qwen38-image.service qwen38-video.service qwen38-kolibri.service qwen38-nemotron.service qwen38-nemotron-super.service qwen38-flash-local.service qwen38-ornith-122b.service qwen38-flash-unsloth.service qwen38-image-h3.service qwen38-transcribe.service qwen38-lfm25.service qwen38-lfm3.service qwen38-muse-glimmer.service qwen38-qwen4-35b.service qwen38-qwen4-35b-fp8.service qwen38-cyber-frost-35b.service qwen38-deepseek-v41.service; do
+  for TEXT_UNIT_NAME in qwen38-sglang.service qwen38-flash.service qwen38-image.service qwen38-video.service qwen38-kolibri.service qwen38-nemotron.service qwen38-nemotron-super.service qwen38-flash-local.service qwen38-ornith-122b.service qwen38-flash-unsloth.service qwen38-image-h3.service qwen38-transcribe.service qwen38-lfm25.service qwen38-lfm3.service qwen38-qwen4-35b.service qwen38-qwen4-35b-fp8.service qwen38-cyber-frost-35b.service qwen38-deepseek-v41.service qwen38-mistral-5-nano.service qwen38-muse-glimmer.service; do
     if systemctl is-enabled --quiet "$TEXT_UNIT_NAME" 2>/dev/null; then
       echo "disabling $TEXT_UNIT_NAME at boot (unit file kept for switching back)"
       sudo systemctl disable "$TEXT_UNIT_NAME"
@@ -2032,7 +2055,7 @@ if [ "$CHOICE" = "inkling" ]; then
   sudo systemctl enable "$INKLING_UNIT_NAME" >/dev/null 2>&1 || sudo systemctl enable "$INKLING_UNIT_NAME"
   sudo systemctl daemon-reload
   RUNNING=""
-  for u in qwen38-sglang.service qwen38-flash.service qwen38-image.service qwen38-video.service qwen38-kolibri.service qwen38-nemotron.service qwen38-nemotron-super.service qwen38-flash-local.service qwen38-ornith-122b.service qwen38-flash-unsloth.service qwen38-image-h3.service qwen38-transcribe.service qwen38-lfm25.service qwen38-lfm3.service qwen38-muse-glimmer.service qwen38-qwen4-35b.service qwen38-qwen4-35b-fp8.service qwen38-cyber-frost-35b.service qwen38-deepseek-v41.service; do
+  for u in qwen38-sglang.service qwen38-flash.service qwen38-image.service qwen38-video.service qwen38-kolibri.service qwen38-nemotron.service qwen38-nemotron-super.service qwen38-flash-local.service qwen38-ornith-122b.service qwen38-flash-unsloth.service qwen38-image-h3.service qwen38-transcribe.service qwen38-lfm25.service qwen38-lfm3.service qwen38-qwen4-35b.service qwen38-qwen4-35b-fp8.service qwen38-cyber-frost-35b.service qwen38-deepseek-v41.service qwen38-mistral-5-nano.service qwen38-muse-glimmer.service; do
     systemctl is-active --quiet "$u" 2>/dev/null && RUNNING="$u"
   done
   printf '\n'"${C_DONE-}"'Switch queued: %s (%s)'"${C_OFF-}"'\n' "$INKLING_REPO" "$INKLING_UNIT_NAME"
@@ -2063,7 +2086,7 @@ if [ "$CHOICE" = "inkling" ]; then
       # The compaction block is global: sized from this lane's window as every text switch sizes
       # it from its own. pi's keepRecentTokens follows (pi-gen).
       INKLING_KEEP="$("$REPO_DIR/clients/oc-limits.sh" --preserve "${INKLING_LIMITS%% *}")" || INKLING_KEEP=""
-      for OC_JSON in "$CONFIG_DIR/opencode.json" "$HOME/.config/opencode/opencode.json"; do
+      for OC_JSON in "$CONFIG_DIR/opencode.json" "$OC_USER_CFG"; do
         [ -f "$OC_JSON" ] || continue
         python3 "$REPO_DIR/clients/oc-merge-limits.py" "$OC_JSON" --add-providers "$INKLING_SRC" >/dev/null || true
         python3 "$REPO_DIR/clients/oc-point-default.py" "$OC_JSON" inkling inkling 1048576 \
@@ -2158,7 +2181,7 @@ if [ "$CHOICE" = "muse-glimmer" ]; then
       text_lane_note "$TEXT_UNIT_NAME"; break
     fi
   done
-  for TEXT_UNIT_NAME in qwen38-sglang.service qwen38-flash.service qwen38-image.service qwen38-video.service qwen38-kolibri.service qwen38-nemotron.service qwen38-nemotron-super.service qwen38-flash-local.service qwen38-ornith-122b.service qwen38-flash-unsloth.service qwen38-image-h3.service qwen38-transcribe.service qwen38-lfm25.service qwen38-lfm3.service qwen38-inkling.service qwen38-muse-glimmer.service qwen38-qwen4-35b.service qwen38-qwen4-35b-fp8.service qwen38-cyber-frost-35b.service qwen38-deepseek-v41.service; do
+  for TEXT_UNIT_NAME in qwen38-sglang.service qwen38-flash.service qwen38-image.service qwen38-video.service qwen38-kolibri.service qwen38-nemotron.service qwen38-nemotron-super.service qwen38-flash-local.service qwen38-ornith-122b.service qwen38-flash-unsloth.service qwen38-image-h3.service qwen38-transcribe.service qwen38-lfm25.service qwen38-lfm3.service qwen38-inkling.service qwen38-qwen4-35b.service qwen38-qwen4-35b-fp8.service qwen38-cyber-frost-35b.service qwen38-deepseek-v41.service qwen38-mistral-5-nano.service; do
     if systemctl is-enabled --quiet "$TEXT_UNIT_NAME" 2>/dev/null; then
       echo "disabling $TEXT_UNIT_NAME at boot (unit file kept for switching back)"
       sudo systemctl disable "$TEXT_UNIT_NAME"
@@ -2167,7 +2190,7 @@ if [ "$CHOICE" = "muse-glimmer" ]; then
   sudo systemctl enable "$MUSE_GLIMMER_UNIT_NAME" >/dev/null 2>&1 || sudo systemctl enable "$MUSE_GLIMMER_UNIT_NAME"
   sudo systemctl daemon-reload
   RUNNING=""
-  for u in qwen38-sglang.service qwen38-flash.service qwen38-image.service qwen38-video.service qwen38-kolibri.service qwen38-nemotron.service qwen38-nemotron-super.service qwen38-flash-local.service qwen38-ornith-122b.service qwen38-flash-unsloth.service qwen38-image-h3.service qwen38-transcribe.service qwen38-lfm25.service qwen38-lfm3.service qwen38-inkling.service qwen38-muse-glimmer.service qwen38-qwen4-35b.service qwen38-qwen4-35b-fp8.service qwen38-cyber-frost-35b.service qwen38-deepseek-v41.service; do
+  for u in qwen38-sglang.service qwen38-flash.service qwen38-image.service qwen38-video.service qwen38-kolibri.service qwen38-nemotron.service qwen38-nemotron-super.service qwen38-flash-local.service qwen38-ornith-122b.service qwen38-flash-unsloth.service qwen38-image-h3.service qwen38-transcribe.service qwen38-lfm25.service qwen38-lfm3.service qwen38-inkling.service qwen38-qwen4-35b.service qwen38-qwen4-35b-fp8.service qwen38-cyber-frost-35b.service qwen38-deepseek-v41.service qwen38-mistral-5-nano.service; do
     systemctl is-active --quiet "$u" 2>/dev/null && RUNNING="$u"
   done
   printf '\n'"${C_DONE-}"'Switch queued: %s (%s)'"${C_OFF-}"'\n' "$MUSE_REPO" "$MUSE_GLIMMER_UNIT_NAME"
@@ -2176,7 +2199,7 @@ if [ "$CHOICE" = "muse-glimmer" ]; then
   elif systemctl is-active --quiet "$MUSE_GLIMMER_UNIT_NAME" 2>/dev/null; then
     echo "Effective after:  sudo systemctl restart $MUSE_GLIMMER_UNIT_NAME"
   else
-    echo "Effective after:  sudo systemctl start $MUSE_GLIMMER_UNIT_NAME   (or next reboot; Spark startup remains unmeasured)"
+    echo "Effective after:  sudo systemctl start $MUSE_GLIMMER_UNIT_NAME   (or next reboot; startup time varies)"
   fi
   if [ -f "$CONFIG_DIR/opencode.off" ]; then
     echo "opencode integration is off on this box: default model left alone"
@@ -2190,16 +2213,26 @@ if [ "$CHOICE" = "muse-glimmer" ]; then
     if [ -n "$MUSE_LIMITS" ] && python3 "$REPO_DIR/clients/oc-muse-glimmer.py" "http://127.0.0.1:${MUSE_PORT:-30001}/v1" "$CONFIG_DIR/api-key" \
          "${MUSE_LIMITS%% *}" "$(echo "$MUSE_LIMITS" | cut -d' ' -f2)" "${MUSE_NAME:-Muse Glimmer 1.5 30B NVFP4}" > "$MUSE_SRC"; then
       MUSE_KEEP="$("$REPO_DIR/clients/oc-limits.sh" --preserve "${MUSE_LIMITS%% *}")" || MUSE_KEEP=""
-      for OC_JSON in "$CONFIG_DIR/opencode.json" "$HOME/.config/opencode/opencode.json"; do
+      for OC_JSON in "$CONFIG_DIR/opencode.json" "$OC_USER_CFG"; do
         [ -f "$OC_JSON" ] || continue
-        python3 "$REPO_DIR/clients/oc-merge-limits.py" "$OC_JSON" --add-providers "$MUSE_SRC" >/dev/null || true
+        python3 "$REPO_DIR/clients/oc-merge-limits.py" "$OC_JSON" --add-providers "$MUSE_SRC" >/dev/null \
+          || { [ $? -eq 3 ] || echo "NOTE: could not add the Muse provider to $OC_JSON"; }
+        python3 "$REPO_DIR/clients/oc-merge-limits.py" "$OC_JSON" muse-glimmer muse-glimmer-1.5-30b \
+          "${MUSE_LIMITS%% *}" "$(echo "$MUSE_LIMITS" | cut -d' ' -f2)" --input "${MUSE_LIMITS%% *}" >/dev/null \
+          || { [ $? -eq 3 ] || echo "NOTE: could not update the Muse limits in $OC_JSON"; }
         python3 "$REPO_DIR/clients/oc-point-default.py" "$OC_JSON" muse-glimmer muse-glimmer "$MUSE_WINDOW" \
           || echo "NOTE: could not update $OC_JSON; set its model field yourself"
-        [ -n "$MUSE_KEEP" ] && { python3 "$REPO_DIR/clients/oc-merge-limits.py" "$OC_JSON" --compaction "$MUSE_KEEP" \
+        [ -n "$MUSE_KEEP" ] && { python3 "$REPO_DIR/clients/oc-merge-limits.py" "$OC_JSON" --compaction "$MUSE_KEEP" --if-default muse-glimmer/muse-glimmer-1.5-30b \
           || echo "NOTE: could not update the compaction block in $OC_JSON"; }
       done
+    else
+      echo "NOTE: could not generate the Muse OpenCode provider; check its limits and configuration by hand"
     fi
     rm -f "$MUSE_SRC"
+    if [ -d "$CONFIG_DIR/pi" ] || [ -d "$CONFIG_DIR/omp" ]; then
+      python3 "$REPO_DIR/clients/pi-gen.py" --config "$CONFIG_DIR/opencode.json" --out "$CONFIG_DIR" \
+        || echo "NOTE: could not regenerate the pi/omp artifacts; run ./clients/pi-gen.py by hand"
+    fi
     if [ "$MUSE_OC_SUM" != "$({ cat "$CONFIG_DIR/opencode.json" "$HOME/.config/opencode/opencode.json" "$HOME/.config/opencode/opencode.jsonc" 2>/dev/null || true; } | sha256sum)" ] \
        && systemctl list-unit-files opencode-web.service >/dev/null 2>&1 && systemctl is-active --quiet opencode-web.service; then
       sudo systemctl restart opencode-web.service \
@@ -2243,7 +2276,7 @@ if [ "$CHOICE" = "qwen4-35b" ] || [ "$CHOICE" = "qwen4-35b-uncensored" ]; then
       echo "opencode integration is off on this box (./install.sh --no-opencode): nothing to name"; exit 0
     fi
     QWEN4_35B_OC_SUM="$({ cat "$CONFIG_DIR/opencode.json" "$HOME/.config/opencode/opencode.json" "$HOME/.config/opencode/opencode.jsonc" 2>/dev/null || true; } | sha256sum)"
-    for OC_JSON in "$CONFIG_DIR/opencode.json" "$HOME/.config/opencode/opencode.json"; do
+    for OC_JSON in "$CONFIG_DIR/opencode.json" "$OC_USER_CFG"; do
       [ -f "$OC_JSON" ] || continue
       python3 "$REPO_DIR/clients/oc-point-default.py" --name-only "$OC_JSON" qwen4-35b "$CHOICE" 1048576 \
         || echo "NOTE: could not name the Qwen4 35B-A3B entry in $OC_JSON (hand-edited?)"
@@ -2326,7 +2359,7 @@ if [ "$CHOICE" = "qwen4-35b" ] || [ "$CHOICE" = "qwen4-35b-uncensored" ]; then
   done
   # The loop variable ends in UNIT_NAME on purpose: CI checks every
   # `sudo systemctl <verb> "$..UNIT_NAME"` against the cockpit's sudoers allowlist.
-  for TEXT_UNIT_NAME in qwen38-sglang.service qwen38-flash.service qwen38-image.service qwen38-video.service qwen38-kolibri.service qwen38-nemotron.service qwen38-nemotron-super.service qwen38-flash-local.service qwen38-ornith-122b.service qwen38-flash-unsloth.service qwen38-image-h3.service qwen38-transcribe.service qwen38-lfm25.service qwen38-lfm3.service qwen38-inkling.service qwen38-muse-glimmer.service qwen38-qwen4-35b-fp8.service qwen38-cyber-frost-35b.service qwen38-deepseek-v41.service; do
+  for TEXT_UNIT_NAME in qwen38-sglang.service qwen38-flash.service qwen38-image.service qwen38-video.service qwen38-kolibri.service qwen38-nemotron.service qwen38-nemotron-super.service qwen38-flash-local.service qwen38-ornith-122b.service qwen38-flash-unsloth.service qwen38-image-h3.service qwen38-transcribe.service qwen38-lfm25.service qwen38-lfm3.service qwen38-inkling.service qwen38-qwen4-35b-fp8.service qwen38-cyber-frost-35b.service qwen38-deepseek-v41.service qwen38-mistral-5-nano.service qwen38-muse-glimmer.service; do
     if systemctl is-enabled --quiet "$TEXT_UNIT_NAME" 2>/dev/null; then
       echo "disabling $TEXT_UNIT_NAME at boot (unit file kept for switching back)"
       sudo systemctl disable "$TEXT_UNIT_NAME"
@@ -2335,7 +2368,7 @@ if [ "$CHOICE" = "qwen4-35b" ] || [ "$CHOICE" = "qwen4-35b-uncensored" ]; then
   sudo systemctl enable "$QWEN4_35B_UNIT_NAME" >/dev/null 2>&1 || sudo systemctl enable "$QWEN4_35B_UNIT_NAME"
   sudo systemctl daemon-reload
   RUNNING=""
-  for u in qwen38-sglang.service qwen38-flash.service qwen38-image.service qwen38-video.service qwen38-kolibri.service qwen38-nemotron.service qwen38-nemotron-super.service qwen38-flash-local.service qwen38-ornith-122b.service qwen38-flash-unsloth.service qwen38-image-h3.service qwen38-transcribe.service qwen38-lfm25.service qwen38-lfm3.service qwen38-inkling.service qwen38-muse-glimmer.service qwen38-qwen4-35b-fp8.service qwen38-cyber-frost-35b.service qwen38-deepseek-v41.service; do
+  for u in qwen38-sglang.service qwen38-flash.service qwen38-image.service qwen38-video.service qwen38-kolibri.service qwen38-nemotron.service qwen38-nemotron-super.service qwen38-flash-local.service qwen38-ornith-122b.service qwen38-flash-unsloth.service qwen38-image-h3.service qwen38-transcribe.service qwen38-lfm25.service qwen38-lfm3.service qwen38-inkling.service qwen38-qwen4-35b-fp8.service qwen38-cyber-frost-35b.service qwen38-deepseek-v41.service qwen38-mistral-5-nano.service qwen38-muse-glimmer.service; do
     systemctl is-active --quiet "$u" 2>/dev/null && RUNNING="$u"
   done
   printf '\n'"${C_DONE-}"'Switch queued: %s (%s)'"${C_OFF-}"'\n' "$QWEN4_35B_REPO" "$QWEN4_35B_UNIT_NAME"
@@ -2366,7 +2399,7 @@ if [ "$CHOICE" = "qwen4-35b" ] || [ "$CHOICE" = "qwen4-35b-uncensored" ]; then
       # The compaction block is global: sized from this lane's window as every text switch sizes
       # it from its own. pi's keepRecentTokens follows (pi-gen).
       QWEN4_35B_KEEP="$("$REPO_DIR/clients/oc-limits.sh" --preserve "${QWEN4_35B_LIMITS%% *}")" || QWEN4_35B_KEEP=""
-      for OC_JSON in "$CONFIG_DIR/opencode.json" "$HOME/.config/opencode/opencode.json"; do
+      for OC_JSON in "$CONFIG_DIR/opencode.json" "$OC_USER_CFG"; do
         [ -f "$OC_JSON" ] || continue
         python3 "$REPO_DIR/clients/oc-merge-limits.py" "$OC_JSON" --add-providers "$QWEN4_35B_SRC" >/dev/null || true
         # and an entry already there takes the limits of the OpenCode this box serves (2026-12-06: on
@@ -2465,7 +2498,7 @@ if [ "$CHOICE" = "qwen4-35b-fp8" ] || [ "$CHOICE" = "cyber-frost-35b" ]; then
   done
   # The loop variable ends in UNIT_NAME on purpose: CI checks every
   # `sudo systemctl <verb> "$..UNIT_NAME"` against the cockpit's sudoers allowlist.
-  for TEXT_UNIT_NAME in qwen38-sglang.service qwen38-flash.service qwen38-image.service qwen38-video.service qwen38-kolibri.service qwen38-nemotron.service qwen38-nemotron-super.service qwen38-flash-local.service qwen38-ornith-122b.service qwen38-flash-unsloth.service qwen38-image-h3.service qwen38-transcribe.service qwen38-lfm25.service qwen38-lfm3.service qwen38-inkling.service qwen38-muse-glimmer.service qwen38-qwen4-35b.service qwen38-qwen4-35b-fp8.service qwen38-cyber-frost-35b.service qwen38-deepseek-v41.service; do
+  for TEXT_UNIT_NAME in qwen38-sglang.service qwen38-flash.service qwen38-image.service qwen38-video.service qwen38-kolibri.service qwen38-nemotron.service qwen38-nemotron-super.service qwen38-flash-local.service qwen38-ornith-122b.service qwen38-flash-unsloth.service qwen38-image-h3.service qwen38-transcribe.service qwen38-lfm25.service qwen38-lfm3.service qwen38-inkling.service qwen38-qwen4-35b.service qwen38-qwen4-35b-fp8.service qwen38-cyber-frost-35b.service qwen38-deepseek-v41.service qwen38-mistral-5-nano.service qwen38-muse-glimmer.service; do
     [ "$TEXT_UNIT_NAME" = "$TF_UNIT_NAME" ] && continue
     if systemctl is-enabled --quiet "$TEXT_UNIT_NAME" 2>/dev/null; then
       echo "disabling $TEXT_UNIT_NAME at boot (unit file kept for switching back)"
@@ -2479,7 +2512,7 @@ if [ "$CHOICE" = "qwen4-35b-fp8" ] || [ "$CHOICE" = "cyber-frost-35b" ]; then
   fi
   sudo systemctl daemon-reload
   RUNNING=""
-  for u in qwen38-sglang.service qwen38-flash.service qwen38-image.service qwen38-video.service qwen38-kolibri.service qwen38-nemotron.service qwen38-nemotron-super.service qwen38-flash-local.service qwen38-ornith-122b.service qwen38-flash-unsloth.service qwen38-image-h3.service qwen38-transcribe.service qwen38-lfm25.service qwen38-lfm3.service qwen38-inkling.service qwen38-muse-glimmer.service qwen38-qwen4-35b.service qwen38-qwen4-35b-fp8.service qwen38-cyber-frost-35b.service qwen38-deepseek-v41.service; do
+  for u in qwen38-sglang.service qwen38-flash.service qwen38-image.service qwen38-video.service qwen38-kolibri.service qwen38-nemotron.service qwen38-nemotron-super.service qwen38-flash-local.service qwen38-ornith-122b.service qwen38-flash-unsloth.service qwen38-image-h3.service qwen38-transcribe.service qwen38-lfm25.service qwen38-lfm3.service qwen38-inkling.service qwen38-qwen4-35b.service qwen38-qwen4-35b-fp8.service qwen38-cyber-frost-35b.service qwen38-deepseek-v41.service qwen38-mistral-5-nano.service qwen38-muse-glimmer.service; do
     [ "$u" = "$TF_UNIT_NAME" ] && continue
     systemctl is-active --quiet "$u" 2>/dev/null && RUNNING="$u"
   done
@@ -2512,7 +2545,7 @@ if [ "$CHOICE" = "qwen4-35b-fp8" ] || [ "$CHOICE" = "cyber-frost-35b" ]; then
       # The compaction block is global: sized from this lane's window as every text switch sizes
       # it from its own. pi's keepRecentTokens follows (pi-gen).
       TF_KEEP="$("$REPO_DIR/clients/oc-limits.sh" --preserve "$TF_CTX")" || TF_KEEP=""
-      for OC_JSON in "$CONFIG_DIR/opencode.json" "$HOME/.config/opencode/opencode.json"; do
+      for OC_JSON in "$CONFIG_DIR/opencode.json" "$OC_USER_CFG"; do
         [ -f "$OC_JSON" ] || continue
         python3 "$REPO_DIR/clients/oc-merge-limits.py" "$OC_JSON" --add-providers "$TF_SRC" >/dev/null || true
         # and an entry already there takes the lane's pair: --add-providers adds a missing provider only
@@ -2596,7 +2629,7 @@ if [ "$CHOICE" = "deepseek-v41" ]; then
     done
     # The loop variable ends in UNIT_NAME on purpose: CI checks every
     # `sudo systemctl <verb> "$..UNIT_NAME"` against the cockpit's sudoers allowlist.
-    for TEXT_UNIT_NAME in qwen38-sglang.service qwen38-flash.service qwen38-image.service qwen38-video.service qwen38-kolibri.service qwen38-nemotron.service qwen38-nemotron-super.service qwen38-flash-local.service qwen38-ornith-122b.service qwen38-flash-unsloth.service qwen38-image-h3.service qwen38-transcribe.service qwen38-lfm25.service qwen38-lfm3.service qwen38-inkling.service qwen38-muse-glimmer.service qwen38-qwen4-35b.service qwen38-qwen4-35b-fp8.service qwen38-cyber-frost-35b.service; do
+    for TEXT_UNIT_NAME in qwen38-sglang.service qwen38-flash.service qwen38-image.service qwen38-video.service qwen38-kolibri.service qwen38-nemotron.service qwen38-nemotron-super.service qwen38-flash-local.service qwen38-ornith-122b.service qwen38-flash-unsloth.service qwen38-image-h3.service qwen38-transcribe.service qwen38-lfm25.service qwen38-lfm3.service qwen38-inkling.service qwen38-qwen4-35b.service qwen38-qwen4-35b-fp8.service qwen38-cyber-frost-35b.service qwen38-mistral-5-nano.service qwen38-muse-glimmer.service; do
       if systemctl is-enabled --quiet "$TEXT_UNIT_NAME" 2>/dev/null; then
         echo "disabling $TEXT_UNIT_NAME at boot (unit file kept for switching back)"
         sudo systemctl disable "$TEXT_UNIT_NAME"
@@ -2605,7 +2638,7 @@ if [ "$CHOICE" = "deepseek-v41" ]; then
     sudo systemctl enable "$DEEPSEEK_V41_UNIT_NAME" >/dev/null 2>&1 || sudo systemctl enable "$DEEPSEEK_V41_UNIT_NAME"
     sudo systemctl daemon-reload
     RUNNING=""
-    for u in qwen38-sglang.service qwen38-flash.service qwen38-image.service qwen38-video.service qwen38-kolibri.service qwen38-nemotron.service qwen38-nemotron-super.service qwen38-flash-local.service qwen38-ornith-122b.service qwen38-flash-unsloth.service qwen38-image-h3.service qwen38-transcribe.service qwen38-lfm25.service qwen38-lfm3.service qwen38-inkling.service qwen38-muse-glimmer.service qwen38-qwen4-35b.service qwen38-qwen4-35b-fp8.service qwen38-cyber-frost-35b.service; do
+    for u in qwen38-sglang.service qwen38-flash.service qwen38-image.service qwen38-video.service qwen38-kolibri.service qwen38-nemotron.service qwen38-nemotron-super.service qwen38-flash-local.service qwen38-ornith-122b.service qwen38-flash-unsloth.service qwen38-image-h3.service qwen38-transcribe.service qwen38-lfm25.service qwen38-lfm3.service qwen38-inkling.service qwen38-qwen4-35b.service qwen38-qwen4-35b-fp8.service qwen38-cyber-frost-35b.service qwen38-mistral-5-nano.service qwen38-muse-glimmer.service; do
       systemctl is-active --quiet "$u" 2>/dev/null && RUNNING="$u"
     done
     printf '\n'"${C_DONE-}"'Switch queued: %s (%s, beta)'"${C_OFF-}"'\n' "$DEEPSEEK_V41_REPO" "$DEEPSEEK_V41_UNIT_NAME"
@@ -2648,7 +2681,7 @@ if [ "$CHOICE" = "deepseek-v41" ]; then
       # The compaction block is global: sized from this lane's window as every text switch sizes
       # it from its own. pi's keepRecentTokens follows (pi-gen).
       DSV_KEEP="$("$REPO_DIR/clients/oc-limits.sh" --preserve "$DSV_CTX")" || DSV_KEEP=""
-      for OC_JSON in "$CONFIG_DIR/opencode.json" "$HOME/.config/opencode/opencode.json"; do
+      for OC_JSON in "$CONFIG_DIR/opencode.json" "$OC_USER_CFG"; do
         [ -f "$OC_JSON" ] || continue
         python3 "$REPO_DIR/clients/oc-merge-limits.py" "$OC_JSON" --add-providers "$DSV_SRC" >/dev/null || true
         # and an entry already there takes the limits of its window for the OpenCode this box serves (on OpenCode 2 the
@@ -2684,6 +2717,204 @@ if [ "$CHOICE" = "deepseek-v41" ]; then
   echo "Clients reach it through the proxy on :30001 with the box's key, as model deepseek-v4.1-flash (beta)."
   [ "$CLIENTS_ONLY" -eq 0 ] || { echo "--clients: the clients of $DEEPSEEK_V41_UNIT_NAME, for its window of $DSV_WINDOW tokens; nothing else was changed"; exit 0; }
   echo "Switch back:      ./switch-model.sh stock   (or any other target)"
+  exit 0
+fi
+
+MISTRAL_5_NANO_UNIT_NAME="qwen38-mistral-5-nano.service"
+MISTRAL_5_NANO_UNIT="/etc/systemd/system/qwen38-mistral-5-nano.service"
+NANO_STAGE="$CONFIG_DIR/qwen38-mistral-5-nano.service.switch-stage"
+if [ "$CHOICE" = "mistral-5-nano" ]; then
+  [ -f "$MISTRAL_5_NANO_UNIT" ] || die "Mistral 5 Nano is not installed. Run ./install.sh --with-mistral-5-nano on a 128 GB Spark."
+  if [ "$CLIENTS_ONLY" -eq 0 ]; then
+    NANO_INSTALLER="$REPO_DIR/lanes/install-mistral-5-nano.sh"
+    # The installer owns the pins, image identity, mount and cache selection.
+    bash "$NANO_INSTALLER" --fetch || die "Nano checkpoint verification failed. Prepare with ./lanes/prepare-lane.sh mistral-5-nano and retry."
+    fetched "Mistral 5 Nano"
+    # Keep the last working unit until every systemd operation succeeds.
+    # Record intent before each command, which may change state then fail.
+    NANO_MARK=""
+    NANO_PREVIOUS=""
+    NANO_REMOVED=()
+    NANO_ADDED=0
+    NANO_CHANGED=0
+    NANO_BACK=""
+    nano_rollback(){
+      local rc=$? NANO_BACK_UNIT failed=0
+      trap - EXIT INT TERM HUP
+      set +e
+      if [ "$NANO_CHANGED" = 1 ]; then
+        mv -f -- "$NANO_PREVIOUS" "$NANO_STAGE" \
+          && sudo install -m 644 "$NANO_STAGE" "$MISTRAL_5_NANO_UNIT" || failed=1
+      fi
+      for NANO_BACK_UNIT in "${NANO_REMOVED[@]}"; do
+        sudo systemctl enable "$NANO_BACK_UNIT" || failed=1
+      done
+      if [ "$NANO_ADDED" = 1 ] && systemctl is-enabled --quiet "$MISTRAL_5_NANO_UNIT_NAME" 2>/dev/null; then
+        sudo systemctl disable "$MISTRAL_5_NANO_UNIT_NAME" || failed=1
+      fi
+      if (( NANO_CHANGED || NANO_ADDED || ${#NANO_REMOVED[@]} )); then
+        sudo systemctl daemon-reload || failed=1
+      fi
+      if [ -n "$NANO_MARK" ]; then rm -f -- "$NANO_MARK"; fi
+      if (( failed )); then
+        echo "Nano rollback incomplete. Check the systemd units and previous boot selection before restarting." >&2
+      else
+        rm -f -- "$NANO_STAGE" ${NANO_PREVIOUS:+"$NANO_PREVIOUS"}
+      fi
+      exit "$rc"
+    }
+    trap nano_rollback EXIT
+    trap 'exit 130' INT
+    trap 'exit 143' TERM
+    trap 'exit 129' HUP
+    bash "$NANO_INSTALLER" --switch-stage "${NANO_SETTINGS[@]}" || die "could not prepare the Nano service"
+    if ! cmp -s "$NANO_STAGE" "$MISTRAL_5_NANO_UNIT"; then
+      NANO_PREVIOUS="$(mktemp "$CONFIG_DIR/.nano-service.XXXXXXXX")"
+      cp -- "$MISTRAL_5_NANO_UNIT" "$NANO_PREVIOUS"
+      diff "$NANO_STAGE" "$MISTRAL_5_NANO_UNIT" || true
+      NANO_CHANGED=1
+      sudo install -m 644 "$NANO_STAGE" "$MISTRAL_5_NANO_UNIT"
+    fi
+    # Reconcile the managed clients on a subsequent engine start. The
+    # startup-only action must leave a live Agent and its files untouched.
+    if [ ! -f "$CONFIG_DIR/opencode.off" ]; then
+      NANO_MARK="$(mktemp "$CONFIG_DIR/.nano-start.XXXXXXXX")"
+      # 1 whenever Nano is the boot lane once this is done (oc-on-start.py points the clients at it again at its start):
+      # a 0 for a Load that also gave it the boot, or for a Load on a box that boots it already, let the start of another
+      # lane take the clients for good (code review of v1.70.0)
+      nano_at_boot="$NANO_BOOT_ONLY"
+      if [ "$NANO_KEEP_BOOT" -eq 0 ] || systemctl is-enabled --quiet "$MISTRAL_5_NANO_UNIT_NAME" 2>/dev/null; then
+        nano_at_boot=1
+      fi
+      printf '%s\n' "$REPO_DIR" "$nano_at_boot" > "$NANO_MARK"
+    fi
+    if [ "$NANO_KEEP_BOOT" -eq 0 ]; then
+      for TEXT_UNIT_NAME in $TEXT_LANE_UNITS; do
+        if systemctl is-enabled --quiet "$TEXT_UNIT_NAME" 2>/dev/null; then
+          NANO_BACK="$TEXT_UNIT_NAME"; break
+        fi
+      done
+      # Enable Nano before disabling the previous lane. No unit starts here.
+      if ! systemctl is-enabled --quiet "$MISTRAL_5_NANO_UNIT_NAME" 2>/dev/null; then
+        NANO_ADDED=1
+        sudo systemctl enable "$MISTRAL_5_NANO_UNIT_NAME"
+      fi
+      for TEXT_UNIT_NAME in qwen38-sglang.service qwen38-flash.service qwen38-image.service qwen38-video.service qwen38-kolibri.service qwen38-nemotron.service qwen38-nemotron-super.service qwen38-flash-local.service qwen38-ornith-122b.service qwen38-flash-unsloth.service qwen38-image-h3.service qwen38-transcribe.service qwen38-lfm25.service qwen38-lfm3.service qwen38-inkling.service qwen38-qwen4-35b.service qwen38-qwen4-35b-fp8.service qwen38-cyber-frost-35b.service qwen38-deepseek-v41.service qwen38-muse-glimmer.service; do
+        if systemctl is-enabled --quiet "$TEXT_UNIT_NAME" 2>/dev/null; then
+          NANO_REMOVED+=("$TEXT_UNIT_NAME")
+          sudo systemctl disable "$TEXT_UNIT_NAME"
+        fi
+      done
+      # OvisOCR3 and Clipstral never run beside Nano (their units refuse while it is up or starting): left at boot, they
+      # failed after it at every boot. They leave the boot with the text lane, and come back with it on a rollback
+      # (code review of v1.70.0).
+      for NANO_SIDE_UNIT in qwen38-ocr.service qwen38-clipstral.service; do
+        if systemctl is-enabled --quiet "$NANO_SIDE_UNIT" 2>/dev/null; then
+          NANO_REMOVED+=("$NANO_SIDE_UNIT")
+          sudo systemctl disable "$NANO_SIDE_UNIT"
+          echo "$NANO_SIDE_UNIT no longer starts at boot: it never runs beside Nano. Once another lane has the boot, Load it from the cockpit to start it at boot again."
+        fi
+      done
+    fi
+    sudo systemctl daemon-reload
+    if [ -n "$NANO_MARK" ]; then mv -f -- "$NANO_MARK" "$CONFIG_DIR/nano-client-on-start"; fi
+    trap - EXIT INT TERM HUP
+    rm -f -- "$NANO_STAGE" ${NANO_PREVIOUS:+"$NANO_PREVIOUS"}
+    if [ -n "$NANO_BACK" ]; then text_lane_note "$NANO_BACK"; fi
+    unit_pending_clear "$MISTRAL_5_NANO_UNIT"
+    RUNNING=""
+    for u in qwen38-sglang.service qwen38-flash.service qwen38-image.service qwen38-video.service qwen38-kolibri.service qwen38-nemotron.service qwen38-nemotron-super.service qwen38-flash-local.service qwen38-ornith-122b.service qwen38-flash-unsloth.service qwen38-image-h3.service qwen38-transcribe.service qwen38-lfm25.service qwen38-lfm3.service qwen38-inkling.service qwen38-qwen4-35b.service qwen38-qwen4-35b-fp8.service qwen38-cyber-frost-35b.service qwen38-deepseek-v41.service qwen38-muse-glimmer.service; do
+      systemctl is-active --quiet "$u" 2>/dev/null && RUNNING="$u"
+    done
+    if [ "$NANO_KEEP_BOOT" -eq 1 ]; then
+      echo "Saved Nano settings. The boot lane is unchanged."
+    else
+      echo "Switch queued for Mistral 5 Nano at boot."
+    fi
+    if systemctl is-active --quiet qwen38-ocr.service 2>/dev/null; then
+      echo "Stop OCR before starting Nano. Run sudo systemctl stop qwen38-ocr.service"
+    fi
+    if systemctl is-active --quiet qwen38-clipstral.service 2>/dev/null; then
+      echo "Stop Clipstral before starting Nano. Run sudo systemctl stop qwen38-clipstral.service"
+    fi
+    for u in qwen38-embed.service qwen38-speech.service; do
+      if systemctl is-active --quiet "$u" 2>/dev/null; then
+        echo "$u runs on the CPU and uses shared memory. To free that memory for Nano, run sudo systemctl stop $u"
+      fi
+    done
+    if [ -n "$RUNNING" ]; then
+      echo "Switch now with sudo systemctl stop $RUNNING && sudo systemctl start $MISTRAL_5_NANO_UNIT_NAME"
+    elif systemctl is-active --quiet "$MISTRAL_5_NANO_UNIT_NAME" 2>/dev/null; then
+      echo "Nano is serving. A changed unit takes effect on restart."
+    else
+      echo "Start now with sudo systemctl start $MISTRAL_5_NANO_UNIT_NAME"
+    fi
+  fi
+  systemctl show qwen38-keepalive.service -p Environment 2>/dev/null \
+    | python3 -IB "$REPO_DIR/clients/oc-mistral-5-nano.py" --check-ceiling "$MISTRAL_5_NANO_UNIT" \
+    || echo "Could not check the global proxy prompt ceiling. Check PROMPT_CEILING_TOKENS before using long sessions." >&2
+  if [ "$NANO_BOOT_ONLY" -eq 1 ]; then exit 0; fi
+  if [ -f "$CONFIG_DIR/opencode.off" ]; then
+    echo "OpenCode integration is off on this box. The default stays unchanged."
+  else
+    nano_clients_sum(){ { cat "$CONFIG_DIR/opencode.json" "$HOME/.config/opencode/opencode.json" "$HOME/.config/opencode/opencode.jsonc" 2>/dev/null || true; } | sha256sum; }
+    NANO_RETRY="$CONFIG_DIR/.nano-web-restart"
+    NANO_PENDING=0
+    [ ! -f "$NANO_RETRY" ] || NANO_PENDING=1
+    # Keep a retry visible even if a partial write leaves no byte changes
+    # for the next invocation to detect.
+    (umask 077; touch "$NANO_RETRY")
+    NANO_SUM="$(nano_clients_sum)"
+    NANO_GEN="$REPO_DIR/clients/oc-mistral-5-nano.py"
+    NANO_EDIT="$REPO_DIR/clients/oc-merge-limits.py"
+    NANO_VALUES="$(python3 -IB "$NANO_GEN" --installed "$MISTRAL_5_NANO_UNIT")" || die "cannot determine the installed Nano window"
+    NANO_WINDOW="${NANO_VALUES%% *}"
+    NANO_PAIR="$("$REPO_DIR/clients/oc-limits.sh" mistral-5-nano "$NANO_WINDOW")"
+    read -r NANO_CTX NANO_OUT _ <<< "$NANO_PAIR"
+    NANO_NAME="$(python3 "$REPO_DIR/clients/oc-point-default.py" --label mistral-5-nano "$NANO_WINDOW")"
+    NANO_PORT="$({ grep -m1 -oE 'PROXY_PORT=[0-9]+|keepalive-proxy.py [0-9]+' /etc/systemd/system/qwen38-keepalive.service 2>/dev/null || true; } | grep -oE '[0-9]+$' || true)"
+    NANO_SRC="$(mktemp)"
+    trap 'rm -f -- "$NANO_SRC"' EXIT
+    python3 "$NANO_GEN" "http://127.0.0.1:${NANO_PORT:-30001}/v1" "$CONFIG_DIR/api-key" "$NANO_CTX" "$NANO_OUT" "$NANO_NAME" > "$NANO_SRC"
+    read -r NANO_CONTEXT NANO_INPUT NANO_OUTPUT < <(python3 "$NANO_GEN" --limits "$NANO_CTX" "$NANO_OUT")
+    NANO_KEEP="$("$REPO_DIR/clients/oc-limits.sh" --preserve "$NANO_CTX")"
+    NANO_NAME_ONLY=()
+    if [ "$CLIENTS_ONLY" -eq 1 ] && [ "$NANO_SELECT" -eq 0 ]; then NANO_NAME_ONLY=(--name-only); fi
+    # The merge helpers already process a managed .jsonc beside a .json.
+    # When .jsonc stands alone, pass it directly and preserve its comments.
+    for OC_JSON in "$CONFIG_DIR/opencode.json" "$OC_USER_CFG"; do
+      [ -f "$OC_JSON" ] || continue
+      python3 "$NANO_EDIT" "$OC_JSON" --add-providers "$NANO_SRC" >/dev/null || { [ $? -eq 3 ] || die "Could not update the Nano provider in $OC_JSON"; continue; }
+      python3 "$NANO_EDIT" "$OC_JSON" mistral-5-nano mistral-5-nano "$NANO_CONTEXT" "$NANO_OUTPUT" --input "$NANO_INPUT" >/dev/null \
+        || { [ $? -eq 3 ] || die "Could not update the Nano limits in $OC_JSON"; }
+      python3 "$REPO_DIR/clients/oc-point-default.py" "${NANO_NAME_ONLY[@]}" "$OC_JSON" mistral-5-nano mistral-5-nano "$NANO_WINDOW" \
+        || die "Could not set the Nano model and label in $OC_JSON"
+      # Refresh history retention on a window change even with --clients.
+      # A 1M history allowance does not fit after switching back to 128K.
+      if [ -n "$NANO_KEEP" ]; then
+        python3 "$NANO_EDIT" "$OC_JSON" --compaction "$NANO_KEEP" --if-default mistral-5-nano/mistral-5-nano \
+          || die "Could not set Nano compaction in $OC_JSON"
+      fi
+    done
+    rm -f -- "$NANO_SRC"
+    trap - EXIT
+    if [ -d "$CONFIG_DIR/pi" ] || [ -d "$CONFIG_DIR/omp" ]; then
+      python3 "$REPO_DIR/clients/pi-gen.py" --config "$CONFIG_DIR/opencode.json" --out "$CONFIG_DIR" \
+        || die "Could not regenerate the pi/omp settings. Check clients/pi-gen.py."
+    fi
+    if [[ $NANO_PENDING == 1 || $NANO_SUM != "$(nano_clients_sum)" ]]; then
+      if systemctl is-active --quiet opencode-web.service 2>/dev/null \
+          || { [ "$NANO_PENDING" = 1 ] && systemctl is-failed --quiet opencode-web.service 2>/dev/null; }; then
+        sudo systemctl restart opencode-web.service || die "Agent restart failed. Retry the Nano selection to apply its limits."
+      fi
+    fi
+    rm -f -- "$NANO_RETRY"
+  fi
+  if [ "$NANO_SELECT" -eq 1 ]; then
+    echo "Checked managed client defaults for Nano. The boot lane and running model are unchanged."
+  elif [ "$CLIENTS_ONLY" -eq 1 ]; then
+    echo "Checked the Nano client settings. The boot lane and selected model are unchanged."
+  fi
   exit 0
 fi
 
@@ -3093,6 +3324,9 @@ if [ -f "$DEEPSEEK_V41_UNIT" ] && systemctl is-enabled --quiet "$DEEPSEEK_V41_UN
   echo "disabling $DEEPSEEK_V41_UNIT_NAME at boot (unit file kept for switching back)"
   sudo systemctl disable "$DEEPSEEK_V41_UNIT_NAME"
 fi
+if [ -f "$MISTRAL_5_NANO_UNIT" ] && systemctl is-enabled --quiet "$MISTRAL_5_NANO_UNIT_NAME" 2>/dev/null; then
+  sudo systemctl disable "$MISTRAL_5_NANO_UNIT_NAME"
+fi
 sudo systemctl enable "$TARGET_UNIT_NAME" >/dev/null 2>&1 || sudo systemctl enable "$TARGET_UNIT_NAME"
 text_lane_note "$TARGET_UNIT_NAME"
 sudo systemctl daemon-reload
@@ -3154,7 +3388,7 @@ if read -r SW_CTX SW_OUT _SW_LABEL \
   # preserve_recent_tokens behind would compact the new lane against the old
   # lane's window. Same table, same call as install.sh.
   SW_KEEP="$("$REPO_DIR/clients/oc-limits.sh" --preserve "$SW_CTX")" || SW_KEEP=""
-  for OC_JSON in "$CONFIG_DIR/opencode.json" "$HOME/.config/opencode/opencode.json"; do
+  for OC_JSON in "$CONFIG_DIR/opencode.json" "$OC_USER_CFG"; do
     [ -f "$OC_JSON" ] || continue
     python3 "$REPO_DIR/clients/oc-merge-limits.py" "$OC_JSON" "$SW_PROV" "$SW_MODEL" "$SW_CTX" "$SW_OUT" \
       || echo "NOTE: could not update the limits in $OC_JSON; check them by hand ($SW_CTX/$SW_OUT)"
@@ -3164,7 +3398,7 @@ if read -r SW_CTX SW_OUT _SW_LABEL \
 else
   echo "NOTE: oc-limits.sh gave no limits for $CHOICE; the opencode limits were left as they were"
 fi
-for OC_JSON in "$CONFIG_DIR/opencode.json" "$HOME/.config/opencode/opencode.json"; do
+for OC_JSON in "$CONFIG_DIR/opencode.json" "$OC_USER_CFG"; do
   [ -f "$OC_JSON" ] || continue
   # The window is read from the INVOCATION, not from the unit: on the flash lane
   # the unit is a thin pointer at the launcher and carries no --context-length,
@@ -3237,6 +3471,7 @@ systemctl is-active --quiet "$QWEN4_35B_UNIT_NAME" 2>/dev/null && RUNNING="$QWEN
 systemctl is-active --quiet "$QWEN4_35B_FP8_UNIT_NAME" 2>/dev/null && RUNNING="$QWEN4_35B_FP8_UNIT_NAME"
 systemctl is-active --quiet "$CYBER_FROST_35B_UNIT_NAME" 2>/dev/null && RUNNING="$CYBER_FROST_35B_UNIT_NAME"
 systemctl is-active --quiet "$DEEPSEEK_V41_UNIT_NAME" 2>/dev/null && RUNNING="$DEEPSEEK_V41_UNIT_NAME"
+systemctl is-active --quiet "$MISTRAL_5_NANO_UNIT_NAME" 2>/dev/null && RUNNING="$MISTRAL_5_NANO_UNIT_NAME"
 printf '\n'"${C_DONE-}"'Switch queued: %s (%s)'"${C_OFF-}"'\n' "$TARGET_REPO" "$TARGET_UNIT_NAME"
 # The target is the operator's choice from here (2026-10-17): an installed.json that a run of
 # v1.36.0 or later wrote records it, and a switch back to the recommended target erases the

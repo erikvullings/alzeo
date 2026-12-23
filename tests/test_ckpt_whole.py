@@ -104,6 +104,11 @@ def unit_text(repo, rev, hf, variant):
     """The unit a lane serves this checkpoint with, as far as unit_needs reads it: the side lanes' from their templates."""
     side = {"Qwen/Qwen-Image-2.1": "image", "Qwen/Qwen-Image-2.1-Turbo": "image", "MiniMaxAI/MiniMax-H3": "video",
             "MiniMaxAI/MiniMax-H3-Image": "image-h3"}.get(repo)
+    if repo == "mistralai/NemoChonk-Nano-95B-A7B-Preview":
+        return (f"Environment=HF_HOME={hf}\n"
+                f"ExecStart=/usr/bin/docker run --mount type=bind,source={hf}/hub/models--mistralai--NemoChonk-Nano-95B-A7B-Preview,"
+                f"target=/checkpoint,readonly qwen38-mistral-5-nano:1234567890abcdef12345678 "
+                f"/checkpoint/snapshots/{rev} --revision {rev} --served-model-name mistral-5-nano\n")
     if side is None:
         return (f"ExecStart=/usr/bin/docker run -v {hf}:/root/.cache/huggingface \\\n"
                 f"  python3 -m sglang.launch_server --model-path {repo} --revision {rev} --port 30000\n")
@@ -141,6 +146,17 @@ class Lane:
                 p.write_text("{}" if name.endswith(".json") else "w")
             if name.endswith(".safetensors"):
                 self.weights.append(name)
+        if repo == "mistralai/NemoChonk-Nano-95B-A7B-Preview":
+            installer = (REPO / "lanes/install-mistral-5-nano.sh").read_text()
+            sizes = re.search(r"^sizes=\(([0-9 ]+)\)$", installer, re.M)[1].split()
+            manifest = (REPO / "lanes/mistral-5-nano.sha256").read_text().splitlines()
+            for row, size in zip(manifest, sizes, strict=True):
+                blob = self.snap / row.split()[1]
+                if blob.name.endswith(INDEX):
+                    blob.write_text(blob.read_text().ljust(int(size)))
+                else:
+                    with blob.open("r+b") as f:
+                        f.truncate(int(size))
         self.unit = pathlib.Path(d) / "unit.service"
         self.unit.write_text(unit_text(repo, lay["rev"], self.hf, variant))
         self.bin = pathlib.Path(d) / "bin"
@@ -273,6 +289,39 @@ class AWholeCheckpointIsReadWholeEverywhere(unittest.TestCase):
         for f in ("lanes.sh", "ckpt-fetch.py", "dashboard/registry.py"):
             self.assertEqual(json.loads(table.search((REPO / where(f)).read_text()).group(1)), want, f)
 
+    def test_nano_rejects_short_shards(self):
+        lane = Lane(self.box(), "mistralai/NemoChonk-Nano-95B-A7B-Preview")
+        part = lane.snap / lane.weights[0]
+        with part.open("r+b") as f:
+            f.truncate(part.stat().st_size - 1)
+        for who, said in lane.readings([]).items():
+            self.assertEqual(said, [False], who)
+
+    def test_nano_needs_each_pinned_file_and_its_own_mount(self):
+        lane = Lane(self.box(), "mistralai/NemoChonk-Nano-95B-A7B-Preview")
+        names = [name.split()[1] for name in (REPO / "lanes/mistral-5-nano.sha256").read_text().splitlines()]
+        self.assertEqual(len(names), 8)
+        self.assertEqual(sorted(names), sorted(p.name for p in lane.snap.iterdir()))
+        for who, said in lane.readings(names).items():
+            self.assertEqual(said, [True] + [False] * 8, who)
+        cmd = ['bash', '-c', '. "$1/lanes/lanes.sh"\nunit_needs "$2"', 'x', str(REPO), str(lane.unit)]
+        good = lane.unit.read_text()
+        rev = lane.snap.name
+        mount = f"--mount type=bind,source={lane.snap.parent.parent},target=/checkpoint,readonly"
+        new = good.replace(mount, f'/nano-preflight.sh --mounts {lane.hf} {rev} /checkpoint)" "$${{mounts[@]}}"')
+        self.assertNotEqual(good, new)
+        for valid in (new, good.replace("/hf", "//hf"), new.replace("/hf", "//hf")):
+            lane.unit.write_text(valid)
+            result = subprocess.run(cmd, capture_output=True, text=True, timeout=30, check=True,
+                                    env={"PATH": f"{lane.bin}:/usr/bin:/bin", "HOME": str(lane.hf), "CONFIG_DIR": str(lane.hf)})
+            self.assertEqual(result.stdout.strip(), "", valid)
+        for bad in (good.replace("source=", "source=/other"), good.replace("--revision ", "--revision 1"),
+                    new.replace("--mounts ", "--mounts /other"), new.replace("mounts[@]", "other[@]")):
+            lane.unit.write_text(bad)
+            result = subprocess.run(cmd, capture_output=True, text=True, timeout=30, check=True,
+                                    env={"PATH": f"{lane.bin}:/usr/bin:/bin", "HOME": str(lane.hf), "CONFIG_DIR": str(lane.hf)})
+            self.assertIn("unknown checkpoint mount", result.stdout)
+
     def test_the_layouts_are_the_pinned_revisions(self):
         pinned = pins()
         for repo, lay in layouts().items():
@@ -319,6 +368,8 @@ def refresh():
         rev = pinned[repo]
         files = [s["rfilename"] for s in get(f"https://huggingface.co/api/models/{repo}/revision/{rev}")["siblings"]]
         keep = [f for f in files if f.endswith((".safetensors", INDEX)) or f.rsplit("/", 1)[-1] in ("config.json", "model_index.json")]
+        if repo == "mistralai/NemoChonk-Nano-95B-A7B-Preview":
+            keep = sorted(keep + [f for f in files if f in ("params.json", "tekken.json", "LICENSE.md")])
         indexes = {f: compress(sorted(set(get(f"https://huggingface.co/{repo}/resolve/{rev}/{f}")["weight_map"].values())))
                    for f in keep if f.endswith(INDEX)}
         out[repo] = {"rev": rev, "files": compress(keep), "indexes": indexes}

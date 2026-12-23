@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Muse Glimmer's staged SGLang unit, memory guard, provider definition and client limits."""
 import importlib.util
+import json
 import os
 import pathlib
 import re
@@ -173,6 +174,35 @@ class TheServiceInstaller(unittest.TestCase):
 
 
 class TheClientConfiguration(unittest.TestCase):
+    def test_switch_updates_existing_managed_jsonc_limits(self):
+        switch = (REPO / "switch-model.sh").read_text()
+        start = switch.index('  if [ -f "$CONFIG_DIR/opencode.off" ]; then', switch.index('if [ "$CHOICE" = "muse-glimmer" ]; then'))
+        end = switch.index('\n  echo "Clients reach it', start)
+        block = switch[start:end]
+        with tempfile.TemporaryDirectory(prefix="muse-switch-clients-") as directory:
+            root = pathlib.Path(directory)
+            config = root / ".config/qwen38"
+            user = root / ".config/opencode"
+            config.mkdir(parents=True)
+            user.mkdir(parents=True)
+            model = "muse-glimmer-1.5-30b"
+            provider = oc_muse_glimmer.provider("http://127.0.0.1:30001/v1", str(config / "api-key"), 24000, 4096, "Muse")
+            data = {"model": f"muse-glimmer/{model}", "provider": {"muse-glimmer": provider}}
+            (config / "opencode.json").write_text(json.dumps(data))
+            user_file = user / "opencode.jsonc"
+            user_file.write_text("// keep this comment\n" + json.dumps(data))
+            script = '\n'.join(("set -euo pipefail", "systemctl(){ return 1; }",
+                                "muse_client_window(){ echo 1048576; }", block))
+            env = dict(os.environ, HOME=directory, CONFIG_DIR=str(config), REPO_DIR=str(REPO),
+                       OC_USER_CFG=str(user_file))
+            result = subprocess.run(["bash", "-c", script], capture_output=True, text=True, env=env, timeout=30)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertTrue(user_file.read_text().startswith("// keep this comment"))
+            for path in (config / "opencode.json", user_file):
+                text = path.read_text().removeprefix("// keep this comment\n")
+                limits = json.loads(text)["provider"]["muse-glimmer"]["models"][model]["limit"]
+                self.assertEqual(limits, {"context": 877000, "input": 877000, "output": 4096})
+
     def test_opencode_exposes_the_context_and_only_verified_input_types(self):
         result = oc_muse_glimmer.provider("http://127.0.0.1:30001/v1", "/tmp/key", 877000, 4096, "Muse Glimmer")
         self.assertIn("NVFP4", result["name"])

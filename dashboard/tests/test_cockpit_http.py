@@ -870,7 +870,8 @@ class ReadRoutes(Base):
                                                    "qwen38-flash-unsloth", "qwen38-transcribe", "qwen38-lfm25",
                                                    "qwen38-lfm3", "qwen38-inkling", "qwen38-qwen4-35b", "qwen38-embed",
                                                    "qwen38-clipstral", "qwen38-ocr", "qwen38-qwen4-35b-fp8",
-                                                   "qwen38-cyber-frost-35b", "qwen38-deepseek-v41"})
+                                                   "qwen38-cyber-frost-35b", "qwen38-deepseek-v41",
+                                                   "qwen38-mistral-5-nano"})
         self.assertEqual(set(self.cp.JOURNAL_UNITS), {
             "qwen38-sglang.service", "qwen38-flash.service", "qwen38-image.service",
             "qwen38-video.service", "qwen38-kolibri.service", "qwen38-nemotron.service",
@@ -878,7 +879,8 @@ class ReadRoutes(Base):
             "qwen38-flash-unsloth.service", "qwen38-image-h3.service", "qwen38-transcribe.service", "qwen38-lfm25.service",
             "qwen38-lfm3.service", "qwen38-inkling.service", "qwen38-muse-glimmer.service", "qwen38-qwen4-35b.service", "qwen38-embed.service",
             "qwen38-clipstral.service", "qwen38-qwen4-35b-fp8.service", "qwen38-cyber-frost-35b.service",
-            "qwen38-deepseek-v41.service", "qwen38-ocr.service", "qwen38-keepalive.service", "opencode-web.service",
+            "qwen38-deepseek-v41.service", "qwen38-mistral-5-nano.service", "qwen38-ocr.service",
+            "qwen38-keepalive.service", "opencode-web.service",
             # the speech lane, on the CPU beside any lane (v1.58.0): its journal is read like the others
             "qwen38-speech.service",
             # and this cockpit's own, where Settings sends for why a file of its was not read (2026-11-30)

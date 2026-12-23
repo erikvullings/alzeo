@@ -68,7 +68,15 @@ vlane_uninstall_unit(){
 # were, opencode offered and defaulted to a model nothing served, and its small-model calls sent
 # Kolibri's level "none" to the Qwen template, which refused it (found in review, 2026-10-14).
 vlane_uninstall_clients(){
+  # Removing a single lane keeps the API key. A user who opted out may
+  # manage a provider with the same name in their own OpenCode files.
+  if [ -f "$CONFIG_DIR/opencode.off" ]; then
+    echo "OpenCode integration is off. Check any personal $VLANE provider if it used this lane."
+    return 0
+  fi
   local oc_lane oc_json was_default oc_sum_before oc_def_ctx oc_def_keep back
+  # Restore each file's own default before considering its sibling.
+  local -x OC_ONE_FILE=1
   # the lane given the boot, or, with none that can start, the one the box comes back to all the same
   back="$(text_lane_back "$VLANE")"; [ -n "$back" ] || back="$(text_lane_home "$VLANE")"
   case "$back" in
@@ -81,12 +89,19 @@ vlane_uninstall_clients(){
     *) oc_lane=27b ;;
   esac
   oc_sum_before="$({ cat "$CONFIG_DIR/opencode.json" "$HOME/.config/opencode/opencode.json" "$HOME/.config/opencode/opencode.jsonc" 2>/dev/null || true; } | sha256sum)"
-  for oc_json in "$CONFIG_DIR/opencode.json" "$HOME/.config/opencode/opencode.json"; do
+  for oc_json in "$CONFIG_DIR/opencode.json" "$HOME/.config/opencode/opencode.json" "$HOME/.config/opencode/opencode.jsonc"; do
     [ -f "$oc_json" ] || continue
-    was_default=0
-    grep -qsE '"model"[[:space:]]*:[[:space:]]*"'"$VLANE"'/' "$oc_json" && was_default=1
-    python3 "$HERE/clients/oc-merge-limits.py" "$oc_json" --remove-provider "$VLANE" \
-      || echo "NOTE: could not take the $VLANE provider out of $oc_json; remove it by hand"
+    # the root "model" as opencode reads it, and only with this file's own provider of the lane: a grep took an
+    # agent's model or a commented line for it, and the removal of nothing for a removal (review of the Nano lane, R16)
+    was_default=0; oc_def_rc=0
+    python3 "$HERE/clients/oc-merge-limits.py" "$oc_json" --names-default "$VLANE" >/dev/null || oc_def_rc=$?
+    [ "$oc_def_rc" -eq 0 ] && was_default=1
+    [ "$oc_def_rc" -eq 4 ] && echo "NOTE: $oc_json names $VLANE as its default model, a choice of yours left as it is: point its \"model\" at a model this box serves"
+    python3 "$HERE/clients/oc-merge-limits.py" "$oc_json" --remove-provider "$VLANE" || {
+      # A personal provider with the same ID still owns its model and compaction.
+      [ "$?" -eq 3 ] || echo "NOTE: could not remove $VLANE from $oc_json. Keeping the current default."
+      continue
+    }
     [ "$was_default" -eq 1 ] || continue
     python3 "$HERE/clients/oc-point-default.py" "$oc_json" "$oc_lane" "" "" \
       || echo "NOTE: could not point $oc_json at the $oc_lane lane; set its \"model\" field yourself"
@@ -152,7 +167,7 @@ vlane_uninstall_runtime(){  # $1 the image's repository, $2 the base image, $3..
   rm -rf "$CONFIG_DIR/$VLANE-cache" 2>/dev/null || sudo rm -rf --one-file-system "$CONFIG_DIR/$VLANE-cache"
   # The key's middleware is every vLLM lane's (the unit mounts it, read-only, at every start): it
   # stays while another one is installed. Removed by either, it left the other's engine without it.
-  for u in qwen38-kolibri.service qwen38-nemotron.service qwen38-nemotron-super.service qwen38-flash-local.service qwen38-ornith-122b.service qwen38-lfm3.service; do
+  for u in qwen38-kolibri.service qwen38-nemotron.service qwen38-nemotron-super.service qwen38-flash-local.service qwen38-ornith-122b.service qwen38-lfm3.service qwen38-mistral-5-nano.service; do
     [ "$u" != "$UNIT" ] && [ -f "$LANES_UNIT_DIR/$u" ] && keep=1
   done
   if [ -n "$keep" ]; then
@@ -293,37 +308,56 @@ vlane_preflight(){  # $1... the files of the repository this needs beside it
 # (~/.cache/huggingface on an SSD) is on that disk; the link's own device is the home directory's,
 # which skipped Docker's check. Reads WEIGHTS_GB, IMAGE_GB, LOCAL_IMAGE and MODE; sets WEIGHTS_NEED,
 # IMAGE_NEED and DOCKER_ROOT, and refuses when a disk is short, before anything is downloaded.
-vlane_room(){  # $1 the base image, $2... the checkpoints' repos
-  local base="$1" r b have=0 what free_w free_d hf_dev docker_dev dl_gb
+vlane_room(){  # $1 the base image, then checkpoint repos or --snapshot DIR name=bytes ...
+  local base="$1" r b have=0 what free_w free_d hf_dev docker_dev dl_gb need dir entry name size
   shift
-  for r in "$@"; do
-    b="$({ du -s --apparent-size -B1 -L "$HF_CACHE/hub/models--${r//\//--}/blobs" 2>/dev/null || true; } | cut -f1)"
-    have=$(( have + ${b:-0} ))
-  done
-  # In GiB, rounded up, as df -BG counts the free space and IMAGE_GB the image: the download is
-  # given in GB of 10^9 bytes, and its GB held against GiB asked a Kolibri-1 install for five
-  # GiB too many (found in review, 2026-10-16).
-  WEIGHTS_NEED=$(( (WEIGHTS_GB * 1000000000 - have + 1073741823) / 1073741824 )); [ "$WEIGHTS_NEED" -ge 0 ] || WEIGHTS_NEED=0
-  # and what is left to download, in GB as the lane's docs give it, for the line that says so
-  dl_gb=$(( (WEIGHTS_GB * 1000000000 - have + 999999999) / 1000000000 )); [ "$dl_gb" -ge 0 ] || dl_gb=0
+  what="checkpoint"
+  if [ "${1:-}" = --snapshot ]; then
+    # Count the selected revision only. Sizes estimate room. Fetch still verifies every digest.
+    dir="$2"; shift 2
+    [ "$#" -gt 0 ] || die "empty file list for $VLANE"
+    need=0
+    for entry in "$@"; do
+      name=${entry%=*}; size=${entry##*=}
+      [[ $entry == *=* && $name =~ ^[a-zA-Z0-9_][a-zA-Z0-9_.-]*$ && $size =~ ^[1-9][0-9]*$ ]] \
+        || die "invalid file size for $VLANE"
+      if [ ! -f "$dir/$name" ] || [ "$(stat -Lc %s -- "$dir/$name" 2>/dev/null || true)" != "$size" ]; then
+        need=$((need + size))
+      fi
+    done
+  else
+    [ "$#" -eq 1 ] || what="checkpoints"
+    for r in "$@"; do
+      b="$({ du -s --apparent-size -B1 -L "$HF_CACHE/hub/models--${r//\//--}/blobs" 2>/dev/null || true; } | cut -f1)"
+      have=$(( have + ${b:-0} ))
+    done
+    need=$((WEIGHTS_GB * 1000000000 - have))
+    [ "$need" -ge 0 ] || need=0
+  fi
+  # df -BG and the Docker estimate count GiB. Download estimates are in decimal GB.
+  WEIGHTS_NEED=$(( (need + 1073741823) / 1073741824 ))
+  dl_gb=$(( (need + 999999999) / 1000000000 ))
   # --prepare: the checkpoints are the Load's switch's to fetch, and to measure
   [ "$MODE" = prepare ] && WEIGHTS_NEED=0
   DOCKER_ROOT="$(docker info --format '{{.DockerRootDir}}' 2>/dev/null || echo /var/lib/docker)"
   IMAGE_NEED="$IMAGE_GB"
   docker image inspect "$LOCAL_IMAGE" >/dev/null 2>&1 && IMAGE_NEED=0
-  docker image inspect "$base" >/dev/null 2>&1 && IMAGE_NEED=0
+  if [[ $VLANE != mistral-5-nano ]] && docker image inspect "$base" >/dev/null 2>&1; then IMAGE_NEED=0; fi
   [ "$MODE" = units ] && return 0
-  what="checkpoints"; [ "$#" -eq 1 ] && what="checkpoint"
-  free_w="$(free_gb_at "$HF_CACHE")"; free_d="$(free_gb_at "$DOCKER_ROOT")"
   hf_dev="$(existing "$HF_CACHE")"; docker_dev="$(existing "$DOCKER_ROOT")"
-  if [ "$(stat -L -c %d "$hf_dev")" = "$(stat -L -c %d "$docker_dev")" ]; then
-    [ "${free_w:-0}" -ge "$((WEIGHTS_NEED + IMAGE_NEED))" ] \
-      || die "${free_w:-?} GiB free on the disk of $HF_CACHE and $DOCKER_ROOT, this needs about $((WEIGHTS_NEED + IMAGE_NEED)) GiB ($WEIGHTS_NEED for the $what, $IMAGE_NEED for the image). Free some space, or ./install.sh --no-$VLANE to leave this lane out."
+  if [[ $VLANE == mistral-5-nano ]]; then
+    nano_disk_room "$need" "$((IMAGE_NEED * 1073741824))" "$hf_dev" "$docker_dev"
   else
-    [ "${free_w:-0}" -ge "$WEIGHTS_NEED" ] \
-      || die "${free_w:-?} GiB free under HF_CACHE=$HF_CACHE, the $what need$([ "$#" -eq 1 ] && echo s) about $WEIGHTS_NEED GiB more. Free some space, or ./install.sh --no-$VLANE."
-    [ "${free_d:-0}" -ge "$IMAGE_NEED" ] \
-      || die "${free_d:-?} GiB free under $DOCKER_ROOT, the image needs about $IMAGE_NEED GiB. Free some space, or ./install.sh --no-$VLANE."
+    free_w="$(free_gb_at "$HF_CACHE")"; free_d="$(free_gb_at "$DOCKER_ROOT")"
+    if [ "$(stat -L -c %d "$hf_dev")" = "$(stat -L -c %d "$docker_dev")" ]; then
+      [ "${free_w:-0}" -ge "$((WEIGHTS_NEED + IMAGE_NEED))" ] \
+        || die "${free_w:-?} GiB free on the disk of $HF_CACHE and $DOCKER_ROOT, this needs about $((WEIGHTS_NEED + IMAGE_NEED)) GiB ($WEIGHTS_NEED for the $what, $IMAGE_NEED for the image). Free some space, or ./install.sh --no-$VLANE to leave this lane out."
+    else
+      [ "${free_w:-0}" -ge "$WEIGHTS_NEED" ] \
+        || die "${free_w:-?} GiB free under HF_CACHE=$HF_CACHE, the $what need$([ "$what" = checkpoint ] && echo s) about $WEIGHTS_NEED GiB more. Free some space, or ./install.sh --no-$VLANE."
+      [ "${free_d:-0}" -ge "$IMAGE_NEED" ] \
+        || die "${free_d:-?} GiB free under $DOCKER_ROOT, the image needs about $IMAGE_NEED GiB. Free some space, or ./install.sh --no-$VLANE."
+    fi
   fi
   echo "OK: $(uname -m), key present, $what $([ "$MODE" = prepare ] && echo "left to the Load's switch" || { [ "$WEIGHTS_NEED" -eq 0 ] && echo 'already cached'; } || echo "about $dl_gb GB to download") into $HF_CACHE, engine on $ENGINE_BIND:$PORT"
 }
@@ -343,18 +377,30 @@ vlane_fetch(){  # $1 the repo, $2 the revision, $3 optional: pin or fill, passed
   [ $# -gt 3 ] && extra=("${@:4}")
   mkdir -p "$HF_CACHE"
   [ -f "$HERE/lanes/hf-progress.py" ] && progress_args=(-v "$HERE/lanes/hf-progress.py:/opt/qwen38/hf-progress.py:ro")
-  if [ -n "${HF_TOKEN:-}" ]; then export HF_TOKEN; token_args=(-e HF_TOKEN); fi
-  docker run --rm --network host --user "$(ckpt_fetch_user)" --entrypoint python3 \
+  local net=host binds=(-v "$HF_CACHE":/hf) files pull=()
+  if [[ ${VLANE:-} == mistral-5-nano ]]; then pull=(--init --pull=never); fi
+  if [[ ${VLANE:-} == mistral-5-nano && ${WEIGHTS_NEED:-1} == 0 ]]; then
+    files="$(bash "$HERE/servers/nano-preflight.sh" --mounts "$HF_CACHE" "$2" "/hf/hub/models--${1//\//--}")" \
+      || die "Nano checkpoint links unavailable"
+    read -r -a binds <<< "$files"
+    [ "${#binds[@]}" -eq 8 ] || die "incomplete Nano checkpoint"
+    net=none
+    extra+=(--cached-only)
+  elif [ -n "${HF_TOKEN:-}" ]; then
+    export HF_TOKEN
+    token_args=(-e HF_TOKEN)
+  fi
+  docker run --rm "${pull[@]}" --network "$net" --user "$(ckpt_fetch_user)" --entrypoint python3 \
     -e HF_HOME=/hf -e HF_HUB_DOWNLOAD_TIMEOUT=30 -e HF_HUB_DISABLE_XET=1 -e HF_HUB_DISABLE_PROGRESS_BARS "${token_args[@]}" \
     -v "$HERE/lanes/ckpt-fetch.py:/opt/qwen38/ckpt-fetch.py:ro" "${progress_args[@]}" \
-    -v "$HF_CACHE":/hf "$LOCAL_IMAGE" /opt/qwen38/ckpt-fetch.py "$1" "$2" --offline-first "${refs_args[@]}" "${extra[@]}" \
+    "${binds[@]}" "$LOCAL_IMAGE" /opt/qwen38/ckpt-fetch.py "$1" "$2" --offline-first "${refs_args[@]}" "${extra[@]}" \
     || die "download of $1 failed. Causes: no internet, HuggingFace throttling an unauthenticated download (set HF_TOKEN=<your token>), a pinned revision removed upstream, or a permission error in $HF_CACHE. Re-running resumes."
 }
 
 # ── The proof ────────────────────────────────────────────────────────────────────────────────
 # A reply and a tool call, then the box goes back to the lane it was serving; the key in none of the
 # lane's journal lines. Reads VLANE_SERVED (the model name it serves), VLANE_KWARGS (the
-# chat_template_kwargs that turn its reasoning off), VLANE_PARSERS (what to suspect when no tool call
+# chat_template_kwargs for this model, empty to omit the field), VLANE_PARSERS (what to suspect when no tool call
 # comes back: "the qwen3_coder parser is"), VLANE_BOOT (its boot on the reference box, said while it
 # loads), VLANE_WAIT_MIN (how long it is given, in minutes), and VLANE_REPLY_TOKENS when the first reply needs more
 # than 64 tokens (a lane whose template reasons before every answer and has no switch to turn it off: the Liquid AI
@@ -367,14 +413,17 @@ vlane_fetch(){  # $1 the repo, $2 the revision, $3 optional: pin or fill, passed
 # ds4-dfm-rs's server (the DeepSeek lane's) has none, and opens its port only once its model is loaded, so its
 # /v1/models answering says it serves.
 vlane_prove(){
-  local u r0 ready=0 i code journal_copy
+  local u r0 ready=0 i code journal_copy template_field=""
+  if [ -n "${VLANE_KWARGS:-}" ]; then
+    template_field=',"chat_template_kwargs":'"$VLANE_KWARGS"
+  fi
   # The proof restarts a lane serving older files than the service step put in place (LANE_FILES):
   # run before that step, it would find none and prove the engine that ran (found in review,
   # 2026-10-16: "${LANE_FILES[@]}" of an array never set expands to nothing, even under set -u).
   { [ -n "${LANE_FILES+x}" ] && [ "${#LANE_FILES[@]}" -gt 0 ]; } \
     || die "the proof runs before the service step (repo bug: please open an issue)"
   VLANE_WAS=""
-  for u in qwen38-sglang.service qwen38-flash.service qwen38-image.service qwen38-video.service qwen38-kolibri.service qwen38-nemotron.service qwen38-nemotron-super.service qwen38-flash-local.service qwen38-ornith-122b.service qwen38-flash-unsloth.service qwen38-image-h3.service qwen38-transcribe.service qwen38-lfm25.service qwen38-lfm3.service qwen38-inkling.service qwen38-muse-glimmer.service qwen38-qwen4-35b.service qwen38-qwen4-35b-fp8.service qwen38-cyber-frost-35b.service qwen38-deepseek-v41.service; do
+  for u in qwen38-sglang.service qwen38-flash.service qwen38-image.service qwen38-video.service qwen38-kolibri.service qwen38-nemotron.service qwen38-nemotron-super.service qwen38-flash-local.service qwen38-ornith-122b.service qwen38-flash-unsloth.service qwen38-image-h3.service qwen38-transcribe.service qwen38-lfm25.service qwen38-lfm3.service qwen38-inkling.service qwen38-muse-glimmer.service qwen38-qwen4-35b.service qwen38-qwen4-35b-fp8.service qwen38-cyber-frost-35b.service qwen38-deepseek-v41.service qwen38-mistral-5-nano.service; do
     [ "$u" = "$UNIT" ] && continue
     systemctl is-active --quiet "$u" 2>/dev/null && VLANE_WAS="$u"
   done
@@ -411,26 +460,37 @@ vlane_prove(){
   # under pipefail it did, with only sudo's own line printed (found in review, 2026-10-14)
   [ "$ready" -eq 1 ] || { { sudo journalctl -u "$UNIT" --since "$SINCE" --no-pager || true; } | tail -40; die "the lane did not answer ${VLANE_READY_PATH:-/health} within $VLANE_WAIT_MIN min. The journal above says why."; }
   echo "up after ~$(( (i - 1) * 8 )) s"
+  if [[ $VLANE_SERVED == mistral-5-nano ]]; then
+    systemctl is-active --quiet "$UNIT" || die "Nano is not active. Check which service owns its port."
+  fi
   OUT="$(mktemp)"
-  code="$(vlane_ask '{"model":"'"$VLANE_SERVED"'","messages":[{"role":"user","content":"Reply with exactly: READY"}],"max_tokens":'"${VLANE_REPLY_TOKENS:-64}"',"chat_template_kwargs":'"$VLANE_KWARGS""${VLANE_TOP:-}"'}')"
+  code="$(vlane_ask '{"model":"'"$VLANE_SERVED"'","messages":[{"role":"user","content":"Reply with exactly: READY"}],"max_tokens":'"${VLANE_REPLY_TOKENS:-64}""$template_field""${VLANE_TOP:-}"'}')"
   [ "$code" = 200 ] || { echo "HTTP ${code:-000}: $(head -c 300 "$OUT")"; die "the lane came up and its first generation failed (HTTP ${code:-000})."; }
-  python3 - "$OUT" <<'PY' || die "the lane answered 200 without the expected reply."
+  python3 - "$OUT" "$VLANE_SERVED" <<'PY' || die "the lane answered 200 without the expected reply."
 import json, sys
-m = json.load(open(sys.argv[1]))["choices"][0]["message"]
+choice = json.load(open(sys.argv[1]))["choices"][0]
+m = choice["message"]
 text = (m.get("content") or "").strip()
+if sys.argv[2] == "mistral-5-nano" and (text != "READY" or choice.get("finish_reason") != "stop" or m.get("tool_calls")):
+    raise SystemExit("Nano did not complete the exact reply")
 if "READY" not in text:
     raise SystemExit(f"reply: {text[:200]!r}")
 print(f"   reply: {text[:40]!r}")
 PY
-  code="$(vlane_ask '{"model":"'"$VLANE_SERVED"'","messages":[{"role":"user","content":"What is the weather in Berlin? Use celsius."}],"max_tokens":'"${VLANE_TOOL_TOKENS:-2048}"',"chat_template_kwargs":'"$VLANE_KWARGS""${VLANE_TOP:-}"',"tools":[{"type":"function","function":{"name":"get_weather","description":"Get the current weather for a city.","parameters":{"type":"object","properties":{"city":{"type":"string"},"unit":{"type":"string","enum":["celsius","fahrenheit"]}},"required":["city"]}}}]}')"
+  code="$(vlane_ask '{"model":"'"$VLANE_SERVED"'","messages":[{"role":"user","content":"What is the weather in Berlin? Use celsius."}],"max_tokens":'"${VLANE_TOOL_TOKENS:-2048}""$template_field""${VLANE_TOP:-}"',"tools":[{"type":"function","function":{"name":"get_weather","description":"Get the current weather for a city.","parameters":{"type":"object","properties":{"city":{"type":"string"},"unit":{"type":"string","enum":["celsius","fahrenheit"]}},"required":["city"]}}}]}')"
   [ "$code" = 200 ] || { echo "HTTP ${code:-000}: $(head -c 300 "$OUT")"; die "the tool-call request failed (HTTP ${code:-000})."; }
-  python3 - "$OUT" <<'PY' || die "the lane did not return a parsed tool call ($VLANE_PARSERS not in effect?)."
+  python3 - "$OUT" "$VLANE_SERVED" <<'PY' || die "the lane did not return a parsed tool call ($VLANE_PARSERS not in effect?)."
 import json, sys
-m = json.load(open(sys.argv[1]))["choices"][0]["message"]
+choice = json.load(open(sys.argv[1]))["choices"][0]
+m = choice["message"]
 calls = m.get("tool_calls") or []
 if not calls or calls[0]["function"]["name"] != "get_weather":
     raise SystemExit(f"no get_weather call: {json.dumps(m)[:300]}")
 args = json.loads(calls[0]["function"]["arguments"])
+if sys.argv[2] == "mistral-5-nano":
+    if (choice.get("finish_reason") != "tool_calls" or len(calls) != 1
+            or calls[0].get("type") != "function" or args != {"city": "Berlin", "unit": "celsius"}):
+        raise SystemExit("Nano did not complete the requested Berlin weather call in celsius")
 print(f"   tool call: get_weather({args})")
 PY
   # The key must not be in the lane's journal (vLLM masks api_key in its argument log line).
@@ -457,6 +517,28 @@ vlane_restore_lane(){
   rm -f "${RENDER:-}" "${OUT:-}"
 }
 vlane_ask(){  # $1: the request's body; the reply lands in $OUT, the HTTP code is printed
+  if [[ $VLANE_SERVED == mistral-5-nano ]]; then
+    # A successful /health on a busy port cannot authenticate the service.
+    # Local verifies both the model and each socket before sending a key.
+    if python3 -IB - "$CONFIG_DIR" "$PORT" "$VLANE_ASK_S" "$1" > "$OUT" <<'PY'
+import json, runpy, sys
+from pathlib import Path
+root = Path(sys.argv[1])
+client = runpy.run_path(str(root / "nano-warmup.py"))["Local"](
+    int(sys.argv[2]), (root / "api-key").read_text().splitlines()[0])
+if not client.ready():
+    raise SystemExit("Could not verify the local Nano server and model")
+body = json.loads(sys.argv[4])
+if body.get("tools"):
+    body["tools"][0]["function"]["parameters"]["required"] = ["city", "unit"]
+reply = client.request("/v1/chat/completions", body, timeout=int(sys.argv[3]))
+json.dump(reply, sys.stdout)
+PY
+    then printf 200
+    else printf 000
+    fi
+    return
+  fi
   curl -sS -o "$OUT" -w '%{http_code}' -m "${VLANE_ASK_S:-300}" "http://127.0.0.1:$PORT/v1/chat/completions" \
     -H @<(printf 'Authorization: Bearer %s\n' "$KEY") -H 'Content-Type: application/json' -d "$1" || true
 }

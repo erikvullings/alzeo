@@ -91,7 +91,13 @@ HF_UNITS = {("qwen38-flash.service" if t.name == "qwen38-flash-launch.sh.templat
 # installer keeps its pack in, not the HF cache; with HF_UNITS, the lanes that run in a container (the cockpit's
 # UNIT2CONT, the containers uninstall.sh removes)
 DS4 = {t.name[:-len(".template")] for t in glob("qwen38-*.template") if re.search(r"/ds4-server\b", t.read_text())}
-CONTAINED = HF_UNITS | DS4
+HF_SNAPSHOT_UNITS = {t.name.removesuffix(".template") for t in glob("qwen38-*.template")
+                     if "source=__HF_CACHE__/hub/" in t.read_text() and "target=/checkpoint,readonly" in t.read_text()}
+# the Nano lane binds the files of its snapshot one by one, as its preflight resolves them in the HF cache (0574041e):
+# a lane in a container on that cache all the same
+HF_FILE_UNITS = {t.name.removesuffix(".template") for t in glob("qwen38-*.template")
+                 if re.search(r"-preflight\.sh --mounts __HF_CACHE__ ", t.read_text())}
+CONTAINED = HF_UNITS | HF_SNAPSHOT_UNITS | HF_FILE_UNITS | DS4
 # switch-model.sh's targets, by the lane each block switches to
 CHOICE_LANE = {"kolibri": "qwen38-kolibri.service", "kolibri-nvfp4": "qwen38-kolibri.service",
                "nemotron": "qwen38-nemotron.service", "nemotron-super": "qwen38-nemotron-super.service",
@@ -104,7 +110,7 @@ CHOICE_LANE = {"kolibri": "qwen38-kolibri.service", "kolibri-nvfp4": "qwen38-kol
                "muse-glimmer": "qwen38-muse-glimmer.service",
                "qwen4-35b": "qwen38-qwen4-35b.service", "qwen4-35b-uncensored": "qwen38-qwen4-35b.service",
                "qwen4-35b-fp8": "qwen38-qwen4-35b-fp8.service", "cyber-frost-35b": "qwen38-cyber-frost-35b.service",
-               "deepseek-v41": "qwen38-deepseek-v41.service"}
+               "deepseek-v41": "qwen38-deepseek-v41.service", "mistral-5-nano": "qwen38-mistral-5-nano.service"}
 
 
 # The two families one lane apart (the vLLM lanes less Kolibri are the b12x lanes) are told by the
@@ -351,8 +357,9 @@ class TheLanesAreWhatTheTemplatesSay(unittest.TestCase):
         self.assertTrue(DIFFUSION <= ENGINE)
         self.assertEqual(VLLM, {"qwen38-kolibri.service", "qwen38-nemotron.service",
                                 "qwen38-nemotron-super.service", "qwen38-flash-local.service",
-                                "qwen38-ornith-122b.service", "qwen38-lfm3.service"})
-        # the Liquid AI LFM3 lane runs vLLM's own nightly, without b12x, as the Kolibri lane runs none
+                                "qwen38-ornith-122b.service", "qwen38-lfm3.service",
+                                "qwen38-mistral-5-nano.service"})
+        # Nano selects b12x for linear layers in its GB10 engine.
         self.assertEqual(B12X, VLLM - {"qwen38-kolibri.service", "qwen38-lfm3.service"})
         # and the llama.cpp lanes, none of them a vLLM lane
         self.assertEqual(LLAMACPP, {"qwen38-flash-unsloth.service", "qwen38-transcribe.service", "qwen38-deepseek-v41.service"})
@@ -420,9 +427,8 @@ class EveryListNamesThemAll(unittest.TestCase):
                             self.assertEqual(consts.setdefault(t.id, node.value.value), node.value.value, t.id)
         self.assertLessEqual({"IMAGE_UNIT", "VIDEO_UNIT", "KOLIBRI_UNIT", "NEMOTRON_UNIT", "NEMOTRON_SUPER_UNIT",
                               "FLASH_LOCAL_UNIT", "ORNITH_UNIT", "FLASH_UNSLOTH_UNIT", "IMAGE_H3_UNIT", "TRANSCRIBE_UNIT",
-                              "LFM25_UNIT", "LFM3_UNIT", "INKLING_UNIT", "MUSE_GLIMMER_UNIT",
-                              "QWEN4_35B_UNIT", "QWEN4_35B_FP8_UNIT",
-                              "CYBER_FROST_35B_UNIT", "DEEPSEEK_V41_UNIT", "EMBED_UNIT", "CLIPSTRAL_UNIT", "OCR_UNIT"},
+                              "LFM25_UNIT", "LFM3_UNIT", "INKLING_UNIT", "MUSE_GLIMMER_UNIT", "QWEN4_35B_UNIT", "QWEN4_35B_FP8_UNIT",
+                              "CYBER_FROST_35B_UNIT", "DEEPSEEK_V41_UNIT", "MISTRAL_5_NANO_UNIT", "EMBED_UNIT", "CLIPSTRAL_UNIT", "OCR_UNIT"},
                              set(consts), consts)
 
         def unit_of(e):
