@@ -71,6 +71,9 @@ CALLS = {
     "switch-model.sh, the Ornith lane":
         ("switch-model.sh", '"$FLASH_LOCAL_IMAGE" /opt/qwen38/ckpt-fetch.py "$ORNITH_122B_REPO" "$ORNITH_122B_REV" --offline-first \\\n'
                             '    --need-gb "$ORNITH_122B_GB" --free-gb "$(dl_free_gb "$ORN_HF")"'),
+    "switch-model.sh, the Muse Glimmer checkpoint and assistant":
+        ("switch-model.sh", '"$MUSE_IMAGE" /opt/qwen38/ckpt-fetch.py "$_muse_repo" "$_muse_rev" --offline-first --refs-main pin \\\n'
+                            '      --need-gb "$MUSE_GB" --free-gb "$(dl_free_gb "$MUSE_GLIMMER_HF")"'),
 }
 SCRIPTS = ("install.sh", "switch-model.sh", "install-image.sh", "install-video.sh", "install-kolibri.sh",
            "install-nemotron.sh", "install-nemotron-super.sh", "install-flash-local.sh", "install-ornith-122b.sh",
@@ -87,11 +90,11 @@ class EveryLaneFetchesThroughIt(unittest.TestCase):
             with self.subTest(what):
                 self.assertEqual(text(script).count(call), 1, f"{script} no longer runs it this way")
         self.assertEqual(text("switch-model.sh").count("ckpt-fetch.py\" \"$") + text("switch-model.sh").count(
-            "/opt/qwen38/ckpt-fetch.py \"$"), 13,
-            "switch-model.sh fetches for twelve lanes, each through it (the MiniMax-H3-Image lane twice: its checkpoint "
+            "/opt/qwen38/ckpt-fetch.py \"$"), 14,
+            "switch-model.sh fetches for thirteen lanes, each through it (the MiniMax-H3-Image lane twice: its checkpoint "
             "and its text encoder; the Liquid AI LFM2.5 24B-A2B lane's checkpoint and draft in one loop; the Inkling 2 "
             "Mini lane's checkpoint, its DSpark draft inside it; the Qwen4 35B-A3B lane's checkpoint and its DFlash2 draft "
-            "in one loop, Qwen's tokenizer inside the checkpoint)")
+            "in one loop, Qwen's tokenizer inside the checkpoint; Muse Glimmer's checkpoint and assistant in one loop)")
 
     def test_no_script_keeps_a_fetch_of_its_own(self):
         for script in SCRIPTS:

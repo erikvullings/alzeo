@@ -444,6 +444,32 @@
   "indexes": {},
   "rev": "bd7a934213c47a9e7ef69eef36bb3325f47fd1f1"
  },
+ "meta-models/Muse-Glimmer-1.5-30B-NVFP4": {
+  "files": [
+   "config.json",
+   "model-{00001..00005}-of-00005.safetensors",
+   "model.safetensors.index.json"
+  ],
+  "indexes": {
+   "model.safetensors.index.json": [
+    "model-{00001..00005}-of-00005.safetensors"
+   ]
+  },
+  "rev": "10be8b0abc62ea899ac715f7d9ad29517b203604"
+ },
+ "meta-models/Muse-Glimmer-1.5-30B-NVFP4-assistant": {
+  "files": [
+   "config.json",
+   "model.safetensors",
+   "model.safetensors.index.json"
+  ],
+  "indexes": {
+   "model.safetensors.index.json": [
+    "model.safetensors"
+   ]
+  },
+  "rev": "29586efd3008f8df8f0c6fd573ec283e3cd85e43"
+ },
  "mistralai/NemoChonk-Nano-95B-A7B-Preview": {
   "files": [
    "LICENSE.md",

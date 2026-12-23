@@ -174,6 +174,16 @@ class TheServiceInstaller(unittest.TestCase):
 
 
 class TheClientConfiguration(unittest.TestCase):
+    def test_managed_selection_recognizes_muse_but_not_a_custom_model(self):
+        merge_spec = importlib.util.spec_from_file_location("oc_merge_limits", REPO / "clients/oc-merge-limits.py")
+        merge = importlib.util.module_from_spec(merge_spec)
+        merge_spec.loader.exec_module(merge)
+        provider = oc_muse_glimmer.provider("http://127.0.0.1:30001/v1", "/tmp/key", 877000, 4096, "Muse")
+        doc = {"model": "muse-glimmer/muse-glimmer-1.5-30b", "provider": {"muse-glimmer": provider}}
+        self.assertTrue(merge.manages_selection("/tmp/muse-opencode.json", doc))
+        doc["model"] = "muse-glimmer/custom"
+        self.assertFalse(merge.manages_selection("/tmp/muse-opencode.json", doc))
+
     def test_switch_updates_existing_managed_jsonc_limits(self):
         switch = (REPO / "switch-model.sh").read_text()
         start = switch.index('  if [ -f "$CONFIG_DIR/opencode.off" ]; then', switch.index('if [ "$CHOICE" = "muse-glimmer" ]; then'))

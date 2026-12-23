@@ -40,6 +40,7 @@ const UNITS = {units: {'qwen38-sglang.service': {active: 'active', enabled: 'ena
                        'qwen38-lfm25.service': {active: 'inactive', enabled: 'disabled'},
                        'qwen38-lfm3.service': {active: 'inactive', enabled: 'disabled'},
                        'qwen38-inkling.service': {active: 'inactive', enabled: 'disabled'},
+                       'qwen38-muse-glimmer.service': {active: 'inactive', enabled: 'disabled'},
                        'qwen38-qwen4-35b.service': {active: 'inactive', enabled: 'disabled'},
                        'qwen38-qwen4-35b-fp8.service': {active: 'inactive', enabled: 'disabled'},
                        'qwen38-cyber-frost-35b.service': {active: 'inactive', enabled: 'disabled'},
@@ -1946,7 +1947,7 @@ class AnEmptyStateIsSaidNotPending(unittest.TestCase):
                 embed: installed('qwen38-embed.service')});
         """)
         self.assertNotIn("…", r["cps"], r)
-        self.assertEqual(sorted(r["cps"]), ["not installed"] * 21 + ["unknown"] * 2, r)
+        self.assertEqual(sorted(r["cps"]), ["not installed"] * 22 + ["unknown"] * 2, r)
         self.assertEqual((r["image"], r["video"], r["kolibri"], r["nemotron"], r["nsuper"], r["flocal"], r["ornith"], r["u27"],
                           r["flash"], r["embed"]), (False, False, False, False, False, False, False, True, True, False), r)
 
@@ -1989,6 +1990,7 @@ class TheBootLaneIsSaidOnlyWhenOneIs(unittest.TestCase):
                      'qwen38-nemotron.service', 'qwen38-nemotron-super.service', 'qwen38-flash-local.service',
                      'qwen38-ornith-122b.service', 'qwen38-flash-unsloth.service', 'qwen38-image-h3.service',
                      'qwen38-transcribe.service', 'qwen38-lfm25.service', 'qwen38-lfm3.service', 'qwen38-inkling.service',
+                     'qwen38-muse-glimmer.service',
                      'qwen38-qwen4-35b.service', 'qwen38-qwen4-35b-fp8.service', 'qwen38-cyber-frost-35b.service',
                      'qwen38-mistral-5-nano.service',
                      'qwen38-deepseek-v41.service', 'qwen38-embed.service', 'qwen38-clipstral.service', 'qwen38-ocr.service'])
@@ -2012,7 +2014,7 @@ class TheBootLaneIsSaidOnlyWhenOneIs(unittest.TestCase):
         r = self.page("'disabled'")
         self.assertEqual(r["sub"], "no lane starts at boot; load one from Lanes", r)
         self.assertTrue(r["atBoot"] and all(a == "manual start" for a in r["atBoot"]), r["atBoot"])
-        self.assertEqual(r["notes"], ["manual start"] * 23, r["notes"])   # each of the twenty-three lanes
+        self.assertEqual(r["notes"], ["manual start"] * 24, r["notes"])
         self.assertIn("Boot lanenone", r["facts"])
         self.assertEqual(len(r["steps"]), 2, r["steps"])
         self.assertIn("switch-model.sh uncensored", r["steps"][0])
@@ -3161,10 +3163,10 @@ class TheLanesGoFromTheMostCapableDown(unittest.TestCase):
         text = [u.removeprefix("qwen38-").removesuffix(".service") for u in r["units"]]
         # Nano, the two Qwen4 versions, then the DeepSeek V4.1 Flash 1214 lane,
         # in beta, and Cyber-Frost 35B FP8, a variant whose refusals were reduced (v1.65.0), before the Flash-Next builds
-        self.assertEqual(text[:16], ["mistral-5-nano", "qwen4-35b", "qwen4-35b-fp8", "deepseek-v41", "cyber-frost-35b", "flash-local", "flash",
-                                     "flash-unsloth", "inkling", "sglang", "ornith-122b", "nemotron-super", "kolibri", "nemotron",
+        self.assertEqual(text[:17], ["mistral-5-nano", "qwen4-35b", "qwen4-35b-fp8", "deepseek-v41", "cyber-frost-35b", "flash-local", "flash",
+                                     "flash-unsloth", "inkling", "muse-glimmer", "sglang", "ornith-122b", "nemotron-super", "kolibri", "nemotron",
                                      "lfm25", "lfm3"])
-        self.assertEqual(text[16:], ["image", "image-h3", "video", "transcribe", "embed", "clipstral", "ocr"])
+        self.assertEqual(text[17:], ["image", "image-h3", "video", "transcribe", "embed", "clipstral", "ocr"])
 
 
 class ALaneToComeFollowsTheNewLane(unittest.TestCase):
@@ -3193,7 +3195,7 @@ class ALaneToComeFollowsTheNewLane(unittest.TestCase):
         self.assertTrue(r["next"].startswith("Qwen4 35B-A3B"), r["next"])
         self.assertNotIn("FP8", r["next"])
         self.assertTrue(r["lane"].startswith("Qwen4 35B-A3B FP8"), r["lane"])
-        self.assertEqual(r["bays"], 24)   # twenty-three lanes and a preview
+        self.assertEqual(r["bays"], 25)   # twenty-four lanes and a preview
         self.assertEqual((r["title"], r["cap"], r["lamp"]), ("Qwen4 27B", "coming soon", 0))
         self.assertIn("not released yet", r["text"])
         self.assertIn("no date yet", r["text"])
@@ -3694,7 +3696,7 @@ class EachLaneWearsItsMakersMark(unittest.TestCase):
                 none, flash, video});
         """)
         lanes = ["mistral.svg", "qwen.svg", "qwen.svg", "deepseek.svg", "blackfrost.svg", "nvidia.svg", "qwen.svg", "unsloth.svg", "thinkingmachines.svg",
-                 "qwen.svg", "ornith.svg", "nvidia.svg", "alephalpha.svg", "nvidia.svg", "liquid.svg", "liquid.svg", "qwen.svg", "minimax.svg",
+                 "meta-models.svg", "qwen.svg", "ornith.svg", "nvidia.svg", "alephalpha.svg", "nvidia.svg", "liquid.svg", "liquid.svg", "qwen.svg", "minimax.svg",
                  "minimax.svg", "nvidia.svg", "perplexity.svg", "mistral.svg", "ovis.svg"]   # Nano, Qwen4 35B-A3B, Qwen4 35B-A3B FP8,
         # DeepSeek V4.1 Flash 1214 (beta), Blackfrost AI's Cyber-Frost 35B FP8, Flash FP4-Local, flash, Unsloth GGUF, Inkling 2 Mini,
         # the 27B, Ornith, Super VL, Kolibri, Bolt, Liquid AI's LFM2.5 and LFM3, the two image lanes (Qwen-Image 2.1, MiniMax-H3-Image), video, NVIDIA's
@@ -3711,9 +3713,9 @@ class EachLaneWearsItsMakersMark(unittest.TestCase):
     def test_every_mark_and_hue_the_page_names_exists(self):
         names = set()
         for f in (pagejs.STATIC / "js").glob("*.js"):
-            names |= set(re.findall(r"maker: '([a-z]+)'", f.read_text()))
+            names |= set(re.findall(r"maker: '([a-z-]+)'", f.read_text()))
         self.assertEqual(names, {"qwen", "minimax", "alephalpha", "nvidia", "ornith", "unsloth", "liquid", "thinkingmachines", "perplexity",
-                                 "mistral", "ovis", "blackfrost", "deepseek"})
+                                 "mistral", "ovis", "blackfrost", "deepseek", "meta-models"})
         for n in names:
             self.assertTrue((pagejs.STATIC / "img" / "logos" / f"{n}.svg").is_file(), n)
         css = (pagejs.STATIC / "css" / "cockpit.css").read_text()
@@ -3721,7 +3723,7 @@ class EachLaneWearsItsMakersMark(unittest.TestCase):
         # unchecked (found when the Ornith lane came, 2026-10-21)
         lanes = set(re.findall(r"lane: '([a-z0-9-]+)'", (pagejs.STATIC / "js" / "base.js").read_text()))
         self.assertEqual(lanes, {"27b", "flash", "kolibri", "nemotron", "nemotron-super", "flash-local", "ornith-122b",
-                                 "flash-unsloth", "image", "video", "image-h3", "transcribe", "lfm25", "lfm3", "inkling", "qwen4-35b",
+                                 "flash-unsloth", "image", "video", "image-h3", "transcribe", "lfm25", "lfm3", "inkling", "muse-glimmer", "qwen4-35b",
                                  "qwen4-35b-fp8", "mistral-5-nano", "cyber-frost-35b", "deepseek-v41", "embeddings", "clipstral", "ocr"})
         for lane in lanes:
             self.assertRegex(css, r"--lane-%s:#[0-9a-f]{6};" % lane)

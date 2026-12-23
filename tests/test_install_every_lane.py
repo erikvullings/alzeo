@@ -322,14 +322,14 @@ def vllm_lane_disabled(case, lane, secondary, lane_boot):
     for f in ("sudo", "systemctl"):
         (d / f).chmod(0o755)
     boots = {"kolibri": 0, "nemotron": 0, "nemotron-super": 0, "flash-local": 0, "ornith-122b": 0, "flash-unsloth": 0,
-             "image-h3": 0, "transcribe": 0, "lfm25": 0, "lfm3": 0, "inkling": 0, "qwen4-35b": 0, "qwen4-35b-fp8": 0,
+             "image-h3": 0, "transcribe": 0, "lfm25": 0, "lfm3": 0, "inkling": 0, "muse-glimmer": 0, "qwen4-35b": 0, "qwen4-35b-fp8": 0,
              "cyber-frost-35b": 0, "deepseek-v41": 0, "mistral-5-nano": 0, lane: lane_boot}
     r = subprocess.run(["bash", "-c", f'set -euo pipefail\nRECOMMENDED=0\nSECONDARY="{secondary}"; KOLIBRI_BOOT={boots["kolibri"]}; '
                         f'NEMOTRON_BOOT={boots["nemotron"]}; NEMOTRON_SUPER_BOOT={boots["nemotron-super"]}; '
                         f'FLASH_LOCAL_BOOT={boots["flash-local"]}; ORNITH_122B_BOOT={boots["ornith-122b"]}; '
                         f'FLASH_UNSLOTH_BOOT={boots["flash-unsloth"]}; IMAGE_H3_BOOT={boots["image-h3"]}; '
                         f'TRANSCRIBE_BOOT={boots["transcribe"]}; LFM25_BOOT={boots["lfm25"]}; LFM3_BOOT={boots["lfm3"]}; '
-                        f'INKLING_BOOT={boots["inkling"]}; QWEN4_35B_BOOT={boots["qwen4-35b"]}; '
+                        f'INKLING_BOOT={boots["inkling"]}; MUSE_GLIMMER_BOOT={boots["muse-glimmer"]}; QWEN4_35B_BOOT={boots["qwen4-35b"]}; '
                         f'QWEN4_35B_FP8_BOOT={boots["qwen4-35b-fp8"]}; CYBER_FROST_35B_BOOT={boots["cyber-frost-35b"]}; '
                         f'DEEPSEEK_V41_BOOT={boots["deepseek-v41"]}; MISTRAL_5_NANO_BOOT={boots["mistral-5-nano"]}\n' + block],
                        capture_output=True, text=True, timeout=30,
@@ -705,6 +705,13 @@ class ABoxBootingInkling(unittest.TestCase):
         self.assertEqual(vllm_lane_disabled(self, "inkling", "", 0), ["sudo systemctl disable qwen38-inkling.service"])
         self.assertEqual(vllm_lane_disabled(self, "inkling", "", 1), [], "the run that keeps it at boot")
         self.assertEqual(vllm_lane_disabled(self, "inkling", "flash", 0), [], "the run for the other text lane")
+
+
+class ABoxBootingMuseGlimmer(unittest.TestCase):
+    def test_the_run_that_takes_the_boot_back_disables_it(self):
+        self.assertEqual(vllm_lane_disabled(self, "muse-glimmer", "", 0), ["sudo systemctl disable qwen38-muse-glimmer.service"])
+        self.assertEqual(vllm_lane_disabled(self, "muse-glimmer", "", 1), [])
+        self.assertEqual(vllm_lane_disabled(self, "muse-glimmer", "flash", 0), [])
 
 
 class ABoxBootingALaneOfAnInstallerOfItsOwn(unittest.TestCase):
@@ -1260,6 +1267,7 @@ class TheOtherLanesAndTheirProofs(unittest.TestCase):
                   f'LFM25_UNIT_PATH="{unit_dir}/qwen38-lfm25.service"\n'
                   f'LFM3_UNIT_PATH="{unit_dir}/qwen38-lfm3.service"\n'
                   f'INKLING_UNIT_PATH="{unit_dir}/qwen38-inkling.service"\n'
+                  f'MUSE_GLIMMER_UNIT_PATH="{unit_dir}/qwen38-muse-glimmer.service"\n'
                   f'QWEN4_35B_UNIT_PATH="{unit_dir}/qwen38-qwen4-35b.service"\n'
                   f'QWEN4_35B_FP8_UNIT_PATH="{unit_dir}/qwen38-qwen4-35b-fp8.service"\n'
                   f'CYBER_FROST_35B_UNIT_PATH="{unit_dir}/qwen38-cyber-frost-35b.service"\n'
@@ -1281,6 +1289,7 @@ class TheOtherLanesAndTheirProofs(unittest.TestCase):
                   f"WANT_LFM25={want_lfm25}; WITH_LFM25={with_lfm25}\n"
                   f"WANT_LFM3={want_lfm3}; WITH_LFM3={with_lfm3}\n"
                   f"WANT_INKLING={want_inkling}; WITH_INKLING={with_inkling}\n"
+                  "WANT_MUSE_GLIMMER=0; WITH_MUSE_GLIMMER=0\n"
                   f"WANT_QWEN4_35B={want_qwen4}; WITH_QWEN4_35B={with_qwen4}\n"
                   f"WANT_QWEN4_35B_FP8={want_tf}; WITH_QWEN4_35B_FP8={with_tf}\n"
                   f"WANT_CYBER_FROST_35B={want_cyber}; WITH_CYBER_FROST_35B={with_cyber}\n"

@@ -88,7 +88,7 @@ class Prepare(unittest.TestCase):
         self.assertEqual(self.cp.collect_lanes_ready(), {"image": True, "video": False, "kolibri": None, "nemotron": None,
                                                           "nemotron-super": None, "flash-local": None, "ornith-122b": None,
                                                           "flash-unsloth": None, "image-h3": None, "transcribe": None,
-                                                          "lfm25": None, "lfm3": None, "inkling": None, "qwen4-35b": None,
+                                                          "lfm25": None, "lfm3": None, "inkling": None, "muse-glimmer": None, "qwen4-35b": None,
                                                           "qwen4-35b-fp8": None, "cyber-frost-35b": None, "mistral-5-nano": None,
                                                           "deepseek-v41": None,
                                                           "embeddings": None,

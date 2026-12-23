@@ -12,6 +12,8 @@ Group=__GROUP__
 ExecStartPre=-/usr/bin/docker rm -f qwen38-muse-glimmer
 ExecStartPre=/bin/bash __HOME__/.config/qwen38/engine-preflight.sh qwen38-muse-glimmer.service
 ExecStartPre=/bin/bash __HOME__/.config/qwen38/engine-secrets.sh
+# SGLANG_ENABLE_HEALTH_ENDPOINT_GENERATION=0: GET /health answers from the server's state.
+# SGLANG_DISTRIBUTED_INIT_METHOD_OVERRIDE: the rendezvous of the engine's one process uses a container-local file.
 ExecStart=/bin/bash -c 'exec /usr/bin/docker run --rm --name qwen38-muse-glimmer --gpus all \
   --memory 100g --memory-swap 100g --shm-size 16g --network host --ipc=host \
   -e TORCHINDUCTOR_CACHE_DIR=/cache/inductor \

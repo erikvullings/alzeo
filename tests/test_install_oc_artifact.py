@@ -134,6 +134,7 @@ def _generate(t, lane, mode, unit_ctx=None, flash_unit=False, model="RadixArk/Qw
               f'LFM25_UNIT_PATH="{lfm25}"; LFM25_BOOT={1 if lfm25_boot else 0}\n'
               f'LFM3_UNIT_PATH="{lfm3}"; LFM3_BOOT={1 if lfm3_boot else 0}\n'
               f'INKLING_UNIT_PATH="{inkling}"; INKLING_BOOT={1 if inkling_boot else 0}\n'
+              f'MUSE_GLIMMER_UNIT_PATH="{t}/qwen38-muse-glimmer.service"; MUSE_GLIMMER_BOOT=0\n'
               f'QWEN4_35B_UNIT_PATH="{qwen4}"; QWEN4_35B_BOOT={1 if qwen4_boot else 0}; NEW_BOX_QWEN4={1 if new_box else 0}\n'
               f'QWEN4_35B_FP8_UNIT_PATH="{tf}"; QWEN4_35B_FP8_BOOT={1 if tf_boot else 0}\n'
               f'CYBER_FROST_35B_UNIT_PATH="{cyber}"; CYBER_FROST_35B_BOOT={1 if cyber_boot else 0}\n'
@@ -633,7 +634,7 @@ class ABoxWithMistralNano(unittest.TestCase):
             self.assertEqual(json.loads(generated.read_text()), doc)
             disabled = " ".join(f"{name}_BOOT=0 OC_{name}=0" for name in (
                 "KOLIBRI", "NEMOTRON", "NEMOTRON_SUPER", "FLASH_LOCAL", "ORNITH_122B", "FLASH_UNSLOTH",
-                "LFM25", "LFM3", "INKLING", "QWEN4_35B", "QWEN4_35B_FP8", "CYBER_FROST_35B", "DEEPSEEK_V41"))
+                "LFM25", "LFM3", "INKLING", "MUSE_GLIMMER", "QWEN4_35B", "QWEN4_35B_FP8", "CYBER_FROST_35B", "DEEPSEEK_V41"))
             served = {"128k": 131072, "256k": 262144, "512k": 524288, "1m": 1048576}[window]
             script = "\n".join(["set -euo pipefail", 'die(){ echo "DIE: $*"; exit 1; }',
                                 f'REPO_DIR="{REPO}"; CONFIG_DIR="{cfg}"; OC_USER_CFG="{work}/unused"',
@@ -792,7 +793,7 @@ class ABoxBootingTheDeepSeekLane(unittest.TestCase):
             "qwen38": {"models": {"qwen3.8-27b": {"name": "x"}}},
             "deepseek-v41": {"models": {"deepseek-v4.1-flash": {"name": "y"}}}}}, indent=2) + "\n")
         off = " ".join(f"{lane}_BOOT=0 OC_{lane}=0" for lane in ("KOLIBRI", "NEMOTRON", "NEMOTRON_SUPER", "FLASH_LOCAL", "ORNITH_122B",
-                                                                 "FLASH_UNSLOTH", "LFM25", "LFM3", "INKLING", "QWEN4_35B",
+                                                                 "FLASH_UNSLOTH", "LFM25", "LFM3", "INKLING", "MUSE_GLIMMER", "QWEN4_35B",
                                                                  "QWEN4_35B_FP8", "CYBER_FROST_35B", "MISTRAL_5_NANO"))
         script = "\n".join(["set -euo pipefail", 'die(){ echo "DIE: $*"; exit 1; }', f'REPO_DIR="{REPO}"; CONFIG_DIR="{d}"',
                              "LANE=27b MODEL_CHOICE=stock OC_WINDOW=1010000 " + off,
@@ -917,7 +918,7 @@ class ABoxBootingFlashUnsloth(unittest.TestCase):
             "qwen38": {"models": {"qwen3.8-27b": {"name": "x"}}},
             "flash-unsloth": {"models": {"qwen3.8-flash-next-unsloth": {"name": "y"}}}}}, indent=2) + "\n")
         off = " ".join(f"{lane}_BOOT=0 OC_{lane}=0" for lane in ("KOLIBRI", "NEMOTRON", "NEMOTRON_SUPER", "FLASH_LOCAL", "ORNITH_122B",
-                                                                         "LFM25", "LFM3", "INKLING", "QWEN4_35B",
+                                                                         "LFM25", "LFM3", "INKLING", "MUSE_GLIMMER", "QWEN4_35B",
                                                                          "QWEN4_35B_FP8", "CYBER_FROST_35B", "DEEPSEEK_V41",
                                                                          "MISTRAL_5_NANO"))
         script = "\n".join(["set -euo pipefail", 'die(){ echo "DIE: $*"; exit 1; }', f'REPO_DIR="{REPO}"; CONFIG_DIR="{d}"',

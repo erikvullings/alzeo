@@ -14,7 +14,7 @@ offered by this lane.
 
 ## Engine and Spark configuration
 
-SGLang's Muse Glimmer support is merged in [sglang#59492](https://github.com/sgl-project/sglang/pull/59492).
+SGLang's Muse Glimmer support is merged in [the Muse Glimmer support pull request](https://github.com/sgl-project/sglang/pull/59492).
 The lane pins the ARM64 `lmsysorg/sglang:dev-muse-glimmer-15` image by digest
 `sha256:cb274be032b4430ab38383ef7ae80b16ef3e9db783088dc5e64b0aef79ff6b7c`, built from SGLang
 commit `871b8b40bbc70334b8384e1d7f8f60dcc05a7b00`. This image is the upstream Muse-enabled runtime,
@@ -69,7 +69,7 @@ attributed. Compaction near the calculated threshold has not been tested.
 
 The target weights are NVFP4; the target and draft KV caches remain BF16. SGLang's later
 SM120/SM121 hybrid NVFP4 target-KV support in
-[sglang#59636](https://github.com/sgl-project/sglang/pull/59636) is not present in the pinned image.
+[The later SGLang pull request](https://github.com/sgl-project/sglang/pull/59636) is not present in the pinned image.
 Do not enable target NVFP4 KV with this image.
 
 The installer refuses 64 GB systems and budgets about 21 GB for the checkpoints plus 60 GB for the

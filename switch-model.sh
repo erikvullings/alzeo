@@ -3305,6 +3305,10 @@ if [ -f "$INKLING_UNIT" ] && systemctl is-enabled --quiet "$INKLING_UNIT_NAME" 2
   echo "disabling $INKLING_UNIT_NAME at boot (unit file kept for switching back)"
   sudo systemctl disable "$INKLING_UNIT_NAME"
 fi
+if [ -f "$MUSE_GLIMMER_UNIT" ] && systemctl is-enabled --quiet "$MUSE_GLIMMER_UNIT_NAME" 2>/dev/null; then
+  echo "disabling $MUSE_GLIMMER_UNIT_NAME at boot (unit file kept for switching back)"
+  sudo systemctl disable "$MUSE_GLIMMER_UNIT_NAME"
+fi
 # The Qwen4 35B-A3B lane is the sixteenth: the same reason.
 if [ -f "$QWEN4_35B_UNIT" ] && systemctl is-enabled --quiet "$QWEN4_35B_UNIT_NAME" 2>/dev/null; then
   echo "disabling $QWEN4_35B_UNIT_NAME at boot (unit file kept for switching back)"
@@ -3467,6 +3471,7 @@ systemctl is-active --quiet "$TRANSCRIBE_UNIT_NAME" 2>/dev/null && RUNNING="$TRA
 systemctl is-active --quiet "$LFM25_UNIT_NAME" 2>/dev/null && RUNNING="$LFM25_UNIT_NAME"
 systemctl is-active --quiet "$LFM3_UNIT_NAME" 2>/dev/null && RUNNING="$LFM3_UNIT_NAME"
 systemctl is-active --quiet "$INKLING_UNIT_NAME" 2>/dev/null && RUNNING="$INKLING_UNIT_NAME"
+systemctl is-active --quiet "$MUSE_GLIMMER_UNIT_NAME" 2>/dev/null && RUNNING="$MUSE_GLIMMER_UNIT_NAME"
 systemctl is-active --quiet "$QWEN4_35B_UNIT_NAME" 2>/dev/null && RUNNING="$QWEN4_35B_UNIT_NAME"
 systemctl is-active --quiet "$QWEN4_35B_FP8_UNIT_NAME" 2>/dev/null && RUNNING="$QWEN4_35B_FP8_UNIT_NAME"
 systemctl is-active --quiet "$CYBER_FROST_35B_UNIT_NAME" 2>/dev/null && RUNNING="$CYBER_FROST_35B_UNIT_NAME"

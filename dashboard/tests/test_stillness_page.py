@@ -111,11 +111,11 @@ class ALanesCardIsShort(unittest.TestCase):
         report({labels, all, images, voice, here, jump: txt('lanes-jump-txt'), back: shown().length, focus: document.activeElement === LCARDS.get('qwen38-sglang.service').more});
         """)
         # the two TensorFold lanes among the text lanes (v1.65.0), and the DeepSeek V4.1 Flash 1214 lane (beta)
-        self.assertEqual(r["labels"], ["All 24", "Text 16", "Images 2", "Video 1", "Voice 2", "Embeddings 2", "Documents 1"])
-        self.assertEqual((r["all"], r["images"]), (23, ["image", "image-h3"]))
+        self.assertEqual(r["labels"], ["All 25", "Text 17", "Images 2", "Video 1", "Voice 2", "Embeddings 2", "Documents 1"])
+        self.assertEqual((r["all"], r["images"]), (24, ["image", "image-h3"]))
         self.assertEqual(r["voice"], {"lanes": ["transcribe"], "speech": True})
-        self.assertEqual(r["here"], {"kolibri": False, "n": 22, "lab": "Installed only, 23 of 24"})
-        self.assertEqual((r["jump"], r["back"], r["focus"]), ("To Qwen3.8 27B", 23, True))
+        self.assertEqual(r["here"], {"kolibri": False, "n": 23, "lab": "Installed only, 24 of 25"})
+        self.assertEqual((r["jump"], r["back"], r["focus"]), ("To Qwen3.8 27B", 24, True))
 
 
 class TheWayOutOfAFailureStaysInSight(unittest.TestCase):

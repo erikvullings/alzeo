@@ -287,8 +287,7 @@ JOURNAL_UNITS = UNITS + (AGENT_UNIT, SPEECH_UNIT, COCKPIT_UNIT)   # what the Log
 # 35B-A3B lanes', SGLang each on its own, and the OCR lane's, SGLang 1.0.0 on the GPU beside the lane that serves). The Kolibri and
 # Nemotron lanes' vLLM writes neither, so they are only in CONTAINERS, the list the
 # Logs tab, the diagnostics bundle and the container stats read.
-SGL_CONTAINERS = ("qwen38-sglang", "qwen38-flash", "qwen38-lfm25", "qwen38-inkling", "qwen38-muse-glimmer",
-                  "qwen38-qwen4-35b", "qwen38-ocr")
+SGL_CONTAINERS = ("qwen38-sglang", "qwen38-flash", "qwen38-lfm25", "qwen38-inkling", "qwen38-muse-glimmer", "qwen38-qwen4-35b", "qwen38-ocr")
 # The OCR lane's engine runs BESIDE the lane that serves: its stacks are dumped with the others (pyspy-scheduler.sh), but
 # the serving lane's readouts (decode telemetry, the zombie guard) read only the text lanes' containers. With a vLLM or
 # llama.cpp lane serving and the OCR lane beside it, they took the OCR engine for the serving one and showed its figures

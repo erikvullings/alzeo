@@ -868,7 +868,7 @@ class ReadRoutes(Base):
         self.assertEqual(set(self.cp.CONTAINERS), {"qwen38-sglang", "qwen38-flash", "qwen38-kolibri", "qwen38-nemotron",
                                                    "qwen38-nemotron-super", "qwen38-flash-local", "qwen38-ornith-122b",
                                                    "qwen38-flash-unsloth", "qwen38-transcribe", "qwen38-lfm25",
-                                                   "qwen38-lfm3", "qwen38-inkling", "qwen38-qwen4-35b", "qwen38-embed",
+                                                   "qwen38-lfm3", "qwen38-inkling", "qwen38-muse-glimmer", "qwen38-qwen4-35b", "qwen38-embed",
                                                    "qwen38-clipstral", "qwen38-ocr", "qwen38-qwen4-35b-fp8",
                                                    "qwen38-cyber-frost-35b", "qwen38-deepseek-v41",
                                                    "qwen38-mistral-5-nano"})

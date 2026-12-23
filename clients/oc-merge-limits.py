@@ -1244,7 +1244,8 @@ OURS_MODEL = {"qwen38": "qwen3.8-27b", "flashnext": "qwen3.8-flash-next", "kolib
               "nemotron": "nemotron-3.5-bolt", "nemotron-super": "nemotron-3.5-super-vl",
               "flash-local": "qwen3.8-flash-next-fp4", "ornith-122b": "ornith-1.5-122b",
               "flash-unsloth": "qwen3.8-flash-next-unsloth", "lfm25": "lfm2.5-24b-a2b", "lfm3": "lfm3-1.7b",
-              "inkling": "inkling-2-mini", "qwen4-35b": "qwen4-35b-a3b", "qwen4-35b-fp8": "qwen4-35b-a3b-fp8",
+              "inkling": "inkling-2-mini", "muse-glimmer": "muse-glimmer-1.5-30b",
+              "qwen4-35b": "qwen4-35b-a3b", "qwen4-35b-fp8": "qwen4-35b-a3b-fp8",
               "cyber-frost-35b": "cyber-frost-35b-fp8", "deepseek-v41": "deepseek-v4.1-flash",
               "mistral-5-nano": "mistral-5-nano"}
 # The proxy as install.sh addresses it, http://127.0.0.1:<port>/v1, and the other spellings of this host's loopback.
