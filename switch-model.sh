@@ -2225,7 +2225,7 @@ muse_wait_for_client_reconcile(){
 }
 
 if [ "$CHOICE" = "muse-glimmer" ]; then
-  [ -f "$MUSE_GLIMMER_UNIT" ] || die "the Muse Glimmer 1.5 30B lane is not installed on this box. Install it once: ./install.sh --with-muse-glimmer (about 21 GB of weights and a 60 GB image budget)"
+  [ -f "$MUSE_GLIMMER_UNIT" ] || die "the Muse Glimmer 1.5 30B lane is not installed on this box. Install it once: ./install.sh --with-muse-glimmer (20 GiB of weights and a 60 GiB image budget)"
   if [ "$CLIENTS_ONLY" -eq 1 ]; then
     [ ! -f "$CONFIG_DIR/opencode.off" ] || die "opencode integration is off on this box; there are no Muse client limits to reconcile"
     MUSE_WINDOW="$(muse_client_window ready)" || die "Muse is not ready yet; its client limits were not changed"

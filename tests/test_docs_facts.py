@@ -262,6 +262,22 @@ class AWeightIsOneFigureInItsUnit(unittest.TestCase):
             self.assertEqual(m.group(2), "GiB", f"{at}: {m.group(0)}")
             self.assertIn(int(m.group(1)), (weights - 1, weights), f"{at}: to the nearest GiB, whose ceiling WEIGHTS_GB is")
 
+    def test_muse_disk_estimate_uses_the_preflight_gib_units(self):
+        installer = (REPO / "lanes/install-muse-glimmer.sh").read_text()
+        weight_gb = int(re.search(r"^MUSE_GB=(\d+)$", installer, re.M).group(1))
+        image_gib = int(re.search(r"^IMAGE_GB=(\d+)$", installer, re.M).group(1))
+        weight_gib = math.ceil(weight_gb * 10**9 / 2**30)
+        total_gib = weight_gib + image_gib
+        total_decimal_gb = math.ceil(total_gib * 2**30 / 10**9)
+        self.assertEqual((weight_gib, image_gib, total_decimal_gb), (20, 60, 86))
+
+        page = (REPO / "docs/install.md").read_text()
+        lane_page = (REPO / "docs/muse-glimmer-lane.md").read_text()
+        self.assertIn("20 GiB for the NVFP4 target and DFlash-2 assistant", page)
+        self.assertIn("60 GiB image budget", page)
+        self.assertIn("about 85.9 decimal GB", page)
+        self.assertIn("20 GiB for the checkpoints plus 60 GiB", lane_page)
+        self.assertIn("about 85.9 decimal GB", lane_page)
 
 
     def test_the_whole_box_total_counts_every_lane(self):

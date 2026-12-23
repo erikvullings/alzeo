@@ -72,9 +72,10 @@ SM120/SM121 hybrid NVFP4 target-KV support in
 [The later SGLang pull request](https://github.com/sgl-project/sglang/pull/59636) is not present in the pinned image.
 Do not enable target NVFP4 KV with this image.
 
-The installer refuses 64 GB systems and budgets about 21 GB for the checkpoints plus 60 GB for the
-image. Those are conservative disk-planning estimates, not measured requirements. The runtime
-image and both checkpoints are pinned; the shared Hugging Face cache is retained by lane removal.
+The installer refuses 64 GB systems and budgets 20 GiB for the checkpoints plus 60 GiB for the
+image (80 GiB total, about 85.9 decimal GB). These are conservative disk-planning estimates, not
+measured requirements. The runtime image and both checkpoints are pinned; the shared Hugging Face
+cache is retained by lane removal.
 
 ## Install and switch
 

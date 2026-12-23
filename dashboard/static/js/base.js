@@ -1385,7 +1385,7 @@ const LANE_RUNTIME = {flash: 'its SGLang image (about 16 GB to download), its ch
   lfm25: 'the Qwen3.8 27B lane’s SGLang image (about 17 GB to download), pulled once for the two',
   lfm3: 'vLLM’s own nightly image, about 11.5 GB to download (28 GB on disk), pulled as published',
   inkling: 'SGLang’s own image for it, about 16.4 GB to download (38.6 GB on disk), pulled as its cookbook names it',
-  'muse-glimmer': 'SGLang’s Muse Glimmer image and NVFP4 target plus DFlash-2 assistant; about 81 GB is budgeted for both image and weights, a planning estimate',
+  'muse-glimmer': 'SGLang’s Muse Glimmer image and NVFP4 target plus DFlash-2 assistant; 20 GiB for weights plus 60 GiB for the image (80 GiB total, about 85.9 decimal GB), a planning estimate',
   'qwen4-35b': 'SGLang’s own image for Qwen4, about 16.3 GB to download (37.8 GB on disk), pulled as its cookbook names it',
   'mistral-5-nano': 'Alzeo GB10 Engine, its local runtime and Mistral’s checkpoint. Compilation takes several minutes on first load',
   'qwen4-35b-fp8': 'the TensorFold image this project publishes of MiaAI-Lab’s recipe, pulled by its digest (none before it is published: the Load says so and stops)',

@@ -780,7 +780,7 @@ experts and its draft, on SGLang, in the 27B lane's image: 26 beside it,
 else 80), the Liquid AI LFM3 lane (Liquid AI's LFM3 1.7B, on vLLM's
 own nightly image: 41), the Inkling 2 Mini lane (Thinking Machines' looped
 mixture of experts, on SGLang's own image for it: 75), the Muse Glimmer 1.5 30B lane (Meta Models' NVFP4 target and DFlash-2 assistant
-on SGLang's Muse-enabled image: 81 GB, estimated and unmeasured), the Qwen4 35B-A3B lane (Qwen's
+on SGLang's Muse-enabled image: 86 GB, estimated and unmeasured), the Qwen4 35B-A3B lane (Qwen's
 mixture of experts, on SGLang's own image for Qwen4: 101), the Qwen4 35B-A3B FP8 lane (Qwen's FP8 of the same model, on
 TensorFold as MiaAI-Lab's recipe builds it: 69), the Cyber-Frost 35B FP8 lane (Blackfrost AI's variant of it, its
 refusals reduced, never a box's default, on TensorFold: 62 beside the Qwen4 35B-A3B FP8 lane, else 70), the DeepSeek V4.1 Flash
@@ -871,7 +871,7 @@ without a terminal.
   --no-inkling          leave the Inkling 2 Mini lane (SGLang, 75 GB) out of this run,
                         the same way (./lanes/install-inkling.sh --uninstall)
   --with-inkling        install it whole now and prove it
-  --no-muse-glimmer     leave the Muse Glimmer 1.5 30B lane (SGLang, 81 GB) out
+  --no-muse-glimmer     leave the Muse Glimmer 1.5 30B lane (SGLang, 86 GB) out
                         of this run, the same way (./lanes/install-muse-glimmer.sh --uninstall)
   --with-muse-glimmer   install it whole now; proof may be skipped on an update
   --no-qwen4-35b        leave the Qwen4 35B-A3B lane (SGLang, 101 GB) out of this run,
@@ -6599,7 +6599,7 @@ except Exception as e:
     lane_line "LFM2.5     " "$LFM25_STATE" lfm25 lfm25 "80 GB" "$LFM25_UNIT_PATH"
     lane_line "LFM3       " "$LFM3_STATE" lfm3 lfm3 "41 GB" "$LFM3_UNIT_PATH"
     lane_line "Inkling    " "$INKLING_STATE" inkling inkling "75 GB" "$INKLING_UNIT_PATH"
-    lane_line "Muse Glimmer 1.5 30B" "$MUSE_GLIMMER_STATE" muse-glimmer muse-glimmer "81 GB" "$MUSE_GLIMMER_UNIT_PATH"
+    lane_line "Muse Glimmer 1.5 30B" "$MUSE_GLIMMER_STATE" muse-glimmer muse-glimmer "86 GB" "$MUSE_GLIMMER_UNIT_PATH"
     lane_line "Qwen4 35B  " "$QWEN4_35B_STATE" qwen4-35b "$QWEN4_35B_POINT_CHOICE" "$QWEN4_35B_SIZE" "$QWEN4_35B_UNIT_PATH"
     lane_line "Qwen4 FP8  " "$QWEN4_35B_FP8_STATE" qwen4-35b-fp8 qwen4-35b-fp8 "69 GB" "$QWEN4_35B_FP8_UNIT_PATH"
     lane_line "Cyber-Frost" "$CYBER_FROST_35B_STATE" cyber-frost-35b cyber-frost-35b "70 GB" "$CYBER_FROST_35B_UNIT_PATH"
