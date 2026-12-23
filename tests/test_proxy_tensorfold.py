@@ -13,7 +13,7 @@ below answers as that source says it does:
   - a reasoning_effort outside none, minimal, low, medium, high, xhigh and max is refused (fields.zig, a 400), the
     top-level one read before the copy in chat_template_kwargs, and its template (Qwen's for Qwen4) refuses a level beside
     enable_thinking false: the box's Qwen4 mapping reaches it in its words, on both lanes;
-  - its sampling is its unit's for a request that sets none: the Qwen4 card's set without the reasoning stays SGLang's;
+  - its sampling is its engine's for a request that sets none, as its unit sets it: this proxy writes none there;
   - System One is not measured there, and the Anthropic thinking.display is not read there;
   - the pair reads the lane's unit as it reads the others': TensorFold's --name and --parallel after its serve, never
     docker's --name, and the revision of the folder it serves.
@@ -28,6 +28,7 @@ import sys
 import threading
 import time
 import unittest
+from unittest import mock
 from contextlib import redirect_stderr
 from pathlib import Path
 
@@ -120,7 +121,8 @@ class FakeTensorFold(http.server.BaseHTTPRequestHandler):
             return
         with FakeTensorFold.lock:
             FakeTensorFold.bodies.append(body)
-        prompt = body["messages"][0]["content"]
+        first = body["messages"][0]["content"]
+        prompt = first if isinstance(first, str) else ""     # a list of parts: images, v6.74
         self.send_response(200)
         self.send_header("Content-Type", "text/event-stream")
         self.send_header("Connection", "close")
@@ -294,7 +296,7 @@ class ThePureParts(unittest.TestCase):
            "serve /model/models--Qwen--Qwen4-35B-A3B-FP8/snapshots/aeea6b313e3ce2b4df043194bcb0aa3a5a25ec9c "
            "--name qwen4-35b-a3b-fp8 --host 127.0.0.1 --port 30000 --context 524288 --kv-cache fp8 --parallel 16 "
            "--drafter /drafter/models--RadixArk--Qwen4-35B-A3B-Dflash2/snapshots/cb9d9b21871526620506c9a6fb4d3f5ffff1bdc7 "
-           "--api-key-file /run/alzeo/api-key")
+           "--vision --vision-max-images 20 --api-key-file /run/alzeo/api-key")
 
     def test_the_pair_reads_its_name_slots_and_checkpoint_in_tensorfolds_words(self):
         texts = [self.CMD]
@@ -306,6 +308,136 @@ class ThePureParts(unittest.TestCase):
         self.assertEqual((self.mod.names_in([other]), self.mod.slots_in([other]), self.mod.revision_in([other])),
                          (frozenset(), None, None))
 
+
+    def test_the_pair_and_the_images_read_its_most_images_after_its_serve(self):
+        self.assertEqual(self.mod.tensorfold_max_images([self.CMD]), 20)
+        self.assertIsNone(self.mod.tensorfold_max_images([self.CMD.replace("--vision-max-images 20 ", "")]))
+        self.assertIsNone(self.mod.tensorfold_max_images([self.CMD.replace("--entrypoint tensorfold-native ", "")]))
+        self.assertIsNone(self.mod.tensorfold_max_images([self.CMD, self.CMD.replace("--vision-max-images 20", "--vision-max-images 4")]))
+
+
+def chat_images(n, last=1, text="look"):
+    """An OpenAI chat body of n images: one a user message, the last message holding `last` of them."""
+    msgs = [{"role": "user", "content": [{"type": "text", "text": f"{text} {i}"},
+                                         {"type": "image_url", "image_url": {"url": f"data:image/png;base64,AAA{i}"}}]}
+            for i in range(n - last)]
+    msgs.append({"role": "user", "content": [{"type": "text", "text": "and these"}] + [
+        {"type": "image_url", "image_url": {"url": f"data:image/png;base64,BBB{k}"}} for k in range(last)]})
+    return {"model": QWEN4_FP8, "messages": msgs}
+
+
+def urls(j):
+    return [b["image_url"]["url"] for m in j["messages"] for b in (m["content"] if isinstance(m["content"], list) else [])
+            if isinstance(b, dict) and b.get("type") == "image_url"]
+
+
+class TheImagesPastItsMost(unittest.TestCase):
+    """v6.74: TensorFold takes --vision-max-images images in one request (20 on these lanes), 10 MB each and 20 MB in all,
+    and refuses past them, every turn after it, which a client that keeps its images (Claude Code, opencode 1, an SDK)
+    never leaves. Past them, a conversation keeps its latest images, and its earlier ones are said in words in their
+    place; never an image of the last message."""
+
+    @classmethod
+    def setUpClass(cls):
+        _keep_env(cls)
+        os.environ["UPSTREAM"] = "http://127.0.0.1:9"
+        for k in ("PROXY_HOLD_UNITS", "QWEN38_CLIENT_KEYS_FILE"):
+            os.environ.pop(k, None)
+        cls.mod = load_proxy("kproxy_tensorfold_images")
+
+    def setUp(self):
+        self.mod._SERVED.update(names=(QWEN4_FP8,), engine="tensorfold", ts=time.time())
+
+    def trim(self, body, most=20, path=CHAT):
+        raw = json.dumps(body).encode()
+        out, left = self.mod.tensorfold_images(raw, path, most)
+        return raw, out, left
+
+    def test_within_its_most_the_body_goes_as_it_came(self):
+        for n in (1, 19, 20):
+            raw, out, left = self.trim(chat_images(n))
+            self.assertEqual((out, left), (raw, None), n)
+
+    def test_past_its_most_the_latest_go_and_the_earlier_are_said_in_words(self):
+        raw, out, left = self.trim(chat_images(24))
+        j = json.loads(out)
+        self.assertEqual(left, (4, 20))
+        self.assertEqual(urls(j), [f"data:image/png;base64,AAA{i}" for i in range(4, 23)] + ["data:image/png;base64,BBB0"])
+        said = [b["text"] for m in j["messages"][:4] for b in m["content"] if b.get("type") == "text" and "image" in b["text"]]
+        self.assertEqual(len(said), 4)
+        self.assertTrue(all("at most 20" in t for t in said), said)
+        self.assertEqual([m["content"][0]["text"] for m in j["messages"][:4]], [f"look {i}" for i in range(4)])
+
+    def test_the_latest_twenty_are_kept_as_the_conversation_grows(self):
+        for n in range(21, 34):
+            _, out, left = self.trim(chat_images(n))
+            self.assertEqual((left[0], len(urls(json.loads(out)))), (n - 20, 20), n)
+
+    def test_the_images_of_the_last_message_are_never_left_out(self):
+        # the person's own, sent now: past the most alone, the engine's refusal says so to them
+        raw, out, left = self.trim(chat_images(25, last=22))
+        self.assertEqual((out, left), (raw, None))
+        _, out, left = self.trim(chat_images(25, last=18))
+        self.assertEqual(left[0], 5)
+        self.assertEqual(urls(json.loads(out))[-18:], [f"data:image/png;base64,BBB{k}" for k in range(18)])
+
+    def test_anthropic_tool_results_lose_their_earliest_images_first(self):
+        msgs = []
+        for i in range(24):
+            msgs.append({"role": "assistant", "content": [{"type": "tool_use", "id": f"t{i}", "name": "Read", "input": {}}]})
+            msgs.append({"role": "user", "content": [{"type": "tool_result", "tool_use_id": f"t{i}", "content": [
+                {"type": "image", "source": {"type": "base64", "media_type": "image/png", "data": f"CCC{i}"}}]}]})
+        raw, out, left = self.trim({"model": QWEN4_FP8, "max_tokens": 8, "messages": msgs}, path="/v1/messages")
+        j = json.loads(out)
+        blocks = [b for m in j["messages"] if m["role"] == "user" for r in m["content"] for b in r["content"]]
+        self.assertEqual(left, (4, 20))
+        self.assertEqual([b["type"] for b in blocks], ["text"] * 4 + ["image"] * 20)
+        self.assertEqual([b["source"]["data"] for b in blocks[4:]], [f"CCC{i}" for i in range(4, 24)])
+
+    def test_opencode_2s_shape_tool_messages_then_its_attachments_counts_every_image(self):
+        # opencode 2 sends a tool result's images in a user message after the tool messages (openai-chat.ts)
+        msgs = [{"role": "user", "content": "read them"}]
+        for i in range(22):
+            msgs += [{"role": "assistant", "content": None, "tool_calls": [{"id": f"c{i}", "type": "function",
+                      "function": {"name": "read", "arguments": "{}"}}]},
+                     {"role": "tool", "tool_call_id": f"c{i}", "content": "Image read successfully"},
+                     {"role": "user", "content": [{"type": "image_url", "image_url": {"url": f"data:image/png;base64,DDD{i}"}}]}]
+        raw, out, left = self.trim({"model": QWEN4_FP8, "messages": msgs})
+        self.assertEqual(left, (2, 20))
+        self.assertEqual(urls(json.loads(out)), [f"data:image/png;base64,DDD{i}" for i in range(2, 22)])
+        # an image in a message of the tool role counts as TensorFold counts it (its messages.zig)
+        tool = [{"role": "tool", "tool_call_id": f"c{i}", "content": [
+            {"type": "image_url", "image_url": {"url": f"data:image/png;base64,EEE{i}"}}]} for i in range(21)]
+        _, out, left = self.trim({"model": QWEN4_FP8, "messages": tool + [{"role": "user", "content": "go on"}]})
+        self.assertEqual(left, (1, 20))
+
+    def test_past_its_bytes_the_latest_that_fit_go_and_an_image_too_big_alone_is_said(self):
+        # 20 MB in all and 10 MB each (its images.zig), here small: 300 bytes each, 1,000 in all
+        with mock.patch.object(self.mod, "TF_IMAGES_BYTES", 1000), mock.patch.object(self.mod, "TF_IMAGE_BYTES", 500):
+            msgs = [{"role": "user", "content": [{"type": "image_url", "image_url": {"url": "data:image/png;base64," + chr(65 + i) * 400}}]}
+                    for i in range(6)]
+            raw, out, left = self.trim({"model": QWEN4_FP8, "messages": msgs})
+            self.assertEqual(left, (3, 20))
+            self.assertEqual([u[-1] for u in urls(json.loads(out))], ["D", "E", "F"])
+            big = list(msgs)
+            big[3] = {"role": "user", "content": [{"type": "image_url", "image_url": {"url": "data:image/png;base64," + "Z" * 800}}]}
+            _, out, left = self.trim({"model": QWEN4_FP8, "messages": big[2:]})      # C, Z (600 bytes), E, F
+            self.assertEqual([u[-1] for u in urls(json.loads(out))], ["C", "E", "F"])
+            self.assertEqual(left, (1, 20))
+            # the last message's own past the bytes: as it came
+            raw, out, left = self.trim({"model": QWEN4_FP8, "messages": [{"role": "user", "content": [
+                {"type": "image_url", "image_url": {"url": "data:image/png;base64," + "Y" * 1600}}]}]})
+            self.assertEqual((out, left), (raw, None))
+
+    def test_another_engine_route_or_doubt_goes_as_it_came(self):
+        body = chat_images(24)
+        raw = json.dumps(body).encode()
+        with mock.patch.object(self.mod, "unit_texts", lambda: []):
+            self.assertEqual(self.mod.tensorfold_images(raw, CHAT, None), (raw, None))   # no unit says its most
+        self.assertEqual(self.mod.tensorfold_images(raw, "/v1/completions", 20), (raw, None))
+        self.assertEqual(self.mod.tensorfold_images(b'{not json "image', CHAT, 0), (b'{not json "image', None))
+        self.mod._SERVED.update(engine="sglang")
+        self.assertEqual(self.mod.tensorfold_images(raw, CHAT, 20), (raw, None))
 
 class TheLane(unittest.TestCase):
     """The proxy in front of the fake engine."""
@@ -422,6 +554,16 @@ class TheLane(unittest.TestCase):
         for k in ("temperature", "top_p", "presence_penalty"):
             self.assertNotIn(k, sent)
 
+
+    def test_a_conversation_past_its_most_images_reaches_it_with_its_latest(self):
+        # the unit the proxy reads says 20, as the lanes' units do
+        with mock.patch.object(self.mod, "unit_texts", lambda: [ThePureParts.CMD]):
+            got = self.post(dict(chat_images(24), stream=False))
+        self.assertTrue(got.startswith(b"HTTP/1.1 200"), got[:200])
+        sent = FakeTensorFold.bodies[-1]
+        self.assertEqual(len(urls(sent)), 20)
+        self.assertEqual(urls(sent)[-1], "data:image/png;base64,BBB0")
+        self.assertEqual(sum("left out" in line for line in self.lines), 1)
 
 if __name__ == "__main__":
     unittest.main()

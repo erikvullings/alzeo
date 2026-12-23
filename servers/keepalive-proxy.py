@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Keepalive proxy in front of SGLang, vLLM, llama.cpp, TensorFold or ds4-dfm-rs (v6.73). No content logging, and the only
+"""Keepalive proxy in front of SGLang, vLLM, llama.cpp, TensorFold or ds4-dfm-rs (v6.74). No content logging, and the only
 rewriting is of what an engine would refuse (role 4, and the translations below); two routes, POST /v1/systemone (role 5) and the
 operator's POST /proxy/stop (role 7), are answered here instead of relayed.
 
@@ -62,6 +62,14 @@ Ten roles, nothing else:
    shared: a conversation stays on the box that holds its prefix, a new one goes to the box with the
    fewest requests in flight (v6.52, docs/pair.md).
 
+v6.74: a conversation on a TensorFold lane past the images one request takes (--vision-max-images after its serve, 20
+on both lanes, and 20 MB of them, 10 MB each, its server/images.zig) keeps its latest images, and its earlier ones are
+said in words in their place (tensorfold_images): TensorFold refused the request, every turn after it, and a client
+that keeps its images (Claude Code, opencode 1, an SDK) stayed refused; opencode 2 learns a limit only from a refusal,
+and now meets none. Never an image of the last message, the person's own: past a limit alone, the engine's refusal
+says so to them. TensorFold shares its visual tokens between a request's images, so a request with another image
+computes its prompt again from its first image, with this or without it.
+
 v6.73: the DeepSeek V4.1 Flash 1214 lane (beta), served by ds4-dfm-rs as deepseek-v4.1-flash, which names itself
 "ds4.c" on /v1/models (DS4_ENGINE): one of this box's lanes for a pair (LANE_NAMES), its unit one a request waits for
 while it starts (PROXY_HOLD_UNITS), its window the context_length its /v1/models gives. The engine closes a request whose
@@ -94,9 +102,9 @@ never less than one window, or without it a window for each of its lanes (tensor
 prompt is counted by its /tokenize, vLLM's shape (messages or a prompt, {"count": n}). Both lanes render Qwen's Qwen4 chat
 template, which takes the levels xhigh, high, low and off alone, and TensorFold refuses a reasoning_effort outside none,
 minimal, low, medium, high, xhigh and max (its fields.zig, a 400): the box's mapping of the levels (QWEN4_EFFORTS) reaches
-it as a top-level reasoning_effort TensorFold takes, none for off (qwen4_effort). Their sampling is the unit's, TensorFold's
---temperature, --top-p and --top-k, for every request that sets none: the card's set without the reasoning is SGLang's
-(qwen4_sampling). POST /v1/systemone is refused there, as on llama.cpp. The pair reads their unit's command too: the name
+it as a top-level reasoning_effort TensorFold takes, none for off (qwen4_effort). Their sampling, for a request that sets
+none, is their engine's as their units set it (each mode's own since v6.74's release): this proxy writes none there,
+where the SGLang Qwen4 lane gets the card's set without the reasoning (qwen4_sampling). POST /v1/systemone is refused there, as on llama.cpp. The pair reads their unit's command too: the name
 by TensorFold's --name, the requests at once by its --parallel, the checkpoint by the revision of the folder it serves.
 
 v6.70: the Qwen4 35B-A3B lane, on SGLang under the name qwen4-35b-a3b, is a lane of the pair's routes, and on a lane
@@ -1814,6 +1822,7 @@ _unread_logged = _LoggedOnce()
 _schema_mend_logged = _LoggedOnce()
 _native_escaped_logged = _LoggedOnce()
 _ds4_image_logged = _LoggedOnce()
+_tf_image_logged = _LoggedOnce()
 
 
 def _prune_patterns(node, dropped, depth=0, abandoned=None):
@@ -2405,9 +2414,9 @@ def qwen4_sampling(body, path):
     chat_template_kwargs turn the reasoning off (enable_thinking false, which qwen4_effort writes beside an off level, run
     before it) and which sets none of QWEN4_SAMPLING_FIELDS (a null is none) gets QWEN4_NO_THINK_SAMPLING. A request that
     sets any of them chose its sampling and goes as it came, as any other lane, route, shape or doubt does. On SGLang
-    alone (v6.71): the TensorFold lanes start with the sampling of their recipe (temperature 0.6, top_p 0.95, top_k 20 on
-    their unit's command line), which TensorFold applies to a request that sets none, the reasoning on or off, as it
-    served them on the reference box."""
+    alone (v6.71): TensorFold applies each mode's set itself to a request that sets none, its unit says which (the
+    checkpoint's generation_config.json with the reasoning, and --instruct-sampling without it on the Qwen4 35B-A3B FP8
+    lane), and refuses a presence_penalty, which it does not apply."""
     if not body or path.split("?", 1)[0] != "/v1/chat/completions" or b'"enable_thinking"' not in body:
         return body, False
     if not qwen4_lane(_SERVED["names"]) or _SERVED["engine"] != "sglang":
@@ -5086,6 +5095,90 @@ def ds4_images(body, path, mem_mib=None, alone=True):
         return body, {}, None
 
 
+# v6.74: what a TensorFold lane takes in one request, as its server/images.zig says (max_image_bytes, max_request_bytes:
+# an image's bytes and all of them, decoded from their data URL), and what it is told in the place of an earlier image
+TF_IMAGE_BYTES = 10 << 20
+TF_IMAGES_BYTES = 20 << 20
+TF_IMAGE_SAID = ("[An earlier image of this conversation is left out here: this model reads only the latest images of a "
+                 "conversation, at most {most} and 20 MB of them in one request.]")
+
+
+def _tf_image_bytes(block):
+    """The bytes an image block carries, decoded from its data URL or its base64 source, or 0 when it names none here."""
+    if block.get("type") == "image_url":
+        url = block.get("image_url")
+        url = url.get("url") if isinstance(url, dict) else url
+        data = url.partition(",")[2] if isinstance(url, str) and url.startswith("data:") else ""
+    else:
+        src = block.get("source")
+        data = src.get("data") if isinstance(src, dict) and isinstance(src.get("data"), str) else ""
+    return len(data) * 3 // 4
+
+
+def tensorfold_images(body, path, most=None):
+    """(the body to forward, (the images left out, the most) or None). v6.74, on a TensorFold lane alone: TensorFold takes
+    `most` images in one request (--vision-max-images, read in its unit when not given), 10 MB each and 20 MB in all
+    (TF_IMAGE_BYTES, TF_IMAGES_BYTES), and refuses past either, a refusal that comes back at every turn of a conversation
+    that keeps its images. Past them, a conversation keeps its latest images, from the newest back, as long as they fit
+    both, and the earlier ones (an image block of a message, or of a tool result in it) are said in words in their place,
+    as is an earlier image past 10 MB. Never an image of the last message, the person's own: when those alone pass a
+    limit, the body goes as it came, and the engine's refusal says so to them. The body goes as it came on any other lane,
+    route or shape, within the limits, or on any doubt."""
+    if not body or _SERVED["engine"] != "tensorfold":
+        return body, None
+    if path.split("?", 1)[0] not in ("/v1/chat/completions", "/v1/messages") or b'"image' not in body:
+        return body, None
+    if most is None:
+        texts = unit_texts()
+        most = tensorfold_max_images(texts) if texts else None
+    if not isinstance(most, int) or most < 1:
+        return body, None
+    # every image carries "image at least once, and its bytes are fewer than the body's: within both, nothing to read
+    if body.count(b'"image') <= most and len(body) * 3 // 4 <= TF_IMAGES_BYTES:
+        return body, None
+    try:
+        j = json.loads(body)
+    except Exception:
+        return body, None
+    messages = j.get("messages") if isinstance(j, dict) else None
+    if not isinstance(messages, list) or not messages:
+        return body, None
+    last = len(messages) - 1
+    found = []          # (the list the image is in, its index there, whether it is the last message's, its bytes)
+    for i, m in enumerate(messages):
+        content = m.get("content") if isinstance(m, dict) else None
+        if not isinstance(content, list):
+            continue
+        for at, block in enumerate(content):
+            if not isinstance(block, dict):
+                continue
+            if block.get("type") == "tool_result" and isinstance(block.get("content"), list):
+                found += [(block["content"], k, i == last, _tf_image_bytes(b)) for k, b in enumerate(block["content"])
+                          if isinstance(b, dict) and b.get("type") == "image"]
+            elif block.get("type") in ("image_url", "image"):
+                found.append((content, at, i == last, _tf_image_bytes(block)))
+    own = [e for e in found if e[2]]
+    count, size = len(own), sum(e[3] for e in own)
+    if count > most or size > TF_IMAGES_BYTES or any(e[3] > TF_IMAGE_BYTES for e in own):
+        return body, None
+    out, full = [], False
+    for e in reversed([e for e in found if not e[2]]):     # the newest earlier image first
+        if full or e[3] > TF_IMAGE_BYTES or count + 1 > most or size + e[3] > TF_IMAGES_BYTES:
+            full = full or e[3] <= TF_IMAGE_BYTES          # an image past 10 MB goes alone; past a limit, all older go
+            out.append(e)
+            continue
+        count, size = count + 1, size + e[3]
+    if not out:
+        return body, None
+    said = TF_IMAGE_SAID.format(most=most)
+    for content, at, _, _ in out:
+        content[at] = {"type": "text", "text": said}
+    try:
+        return rewritten(j), (len(out), most)
+    except Exception:
+        return body, None
+
+
 def ds4_alone(handler):
     """True when no request but this handler's is on the engine, or on its way there: none of the generations this proxy
     relays (from their going out to their engine's end, one the other box of a pair sent here included), none of the
@@ -7016,6 +7109,17 @@ def names_in(texts):
     no --served-model-name, v6.55; --name after TensorFold's serve, v6.71)."""
     return frozenset([m.group(1) for x in texts for m in _SERVED_FLAG.finditer(x)]
                      + [m.group(1) for x in texts for tf in [tensorfold_serve(x)] if tf for m in _TF_NAME_FLAG.finditer(tf[1])])
+
+
+# v6.74: TensorFold's --vision-max-images after its serve: the most images it takes in one request
+_TF_IMAGES_FLAG = re.compile(r"(?<![\w-])--vision-max-images(?:=|[ \t]+)(\d+)(?![\w.])")
+
+
+def tensorfold_max_images(texts):
+    """The most images a TensorFold lane takes in one request, as its command says after its serve (v6.74), or None when
+    it says none, or two."""
+    found = {int(m.group(1)) for x in texts for tf in [tensorfold_serve(x)] if tf for m in _TF_IMAGES_FLAG.finditer(tf[1])}
+    return found.pop() if len(found) == 1 else None
 
 
 _LANE_AWAY = {"ts": -1e9, "lane": None}
@@ -10681,7 +10785,7 @@ class H(BaseHTTPRequestHandler):
         """The body as the engine that serves now takes it (route_reasoning_effort, ds4_effort, ds4_reasoning,
         route_model_name, nano_effort, thinking_display, qwen4_effort, qwen4_sampling, qwen_effort_none, nemotron_effort, ornith_effort,
         escape_native_placeholder, ds4_image_token), and the media its model does not read said in words (unread_media,
-        ds4_images), each change said once. Before a hold and again once its engine answers, from the body its client
+        ds4_images, tensorfold_images), each change said once. Before a hold and again once its engine answers, from the body its client
         sent: the engine that came back may be another."""
         # v6.73: these rewrites and the ones below decide by the engine that serves. A fresh proxy, or one whose
         # facts a switch or a restart dropped, reads them first, as escape_native_placeholder and route_model_name do:
@@ -10717,6 +10821,11 @@ class H(BaseHTTPRequestHandler):
                 log(f"{self._peer} the served model does not read the {kind} blocks of a conversation: a text says so to it "
                     f"in their place (an engine that refuses one refuses every turn after it)")
         body, said, self._ds4_going = ds4_images(body, self.path, alone=lambda: ds4_alone(self))
+        body, tf_left = tensorfold_images(body, self.path)
+        if tf_left and _tf_image_logged.first("left"):
+            log(f"{self._peer} images on TensorFold: past the {tf_left[1]} images or the 20 MB a request takes, "
+                f"a conversation's earliest images are left out and said in words in their place "
+                f"({tf_left[0]} here)")
         for why in said:
             if _ds4_image_logged.first(why):
                 log(f"{self._peer} images on ds4-dfm-rs: " + {
@@ -11684,7 +11793,7 @@ if __name__ == "__main__":
     holds = (f"holds requests up to {HOLD_MAX_S:.0f}s while {' or '.join(HOLD_UNITS)} comes back"
              if HOLD_UNITS and HOLD_MAX_S > 0 else "holds nothing")
     # one f-string: the cockpit's tests render this line from the source
-    log(f"v6.73 on {BIND}:{port} -> {UPSTREAM} (keepalive {KEEPALIVE_S:.0f}s, max silence {MAX_SILENCE_S:.0f}s, {holds})")
+    log(f"v6.74 on {BIND}:{port} -> {UPSTREAM} (keepalive {KEEPALIVE_S:.0f}s, max silence {MAX_SILENCE_S:.0f}s, {holds})")
     # v6.47: what the memory floor's refusal reads, read once here, so the journal shows it works where
     # the unit runs this proxy (its sandbox leaves /proc/meminfo readable)
     avail = mem_available_gib()
