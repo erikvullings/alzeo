@@ -4130,7 +4130,7 @@ def _guard_failed(err: str):
 VAR2TARGET = {"STOCK_REV": "stock", "UNC_REV": "uncensored", "FP8_REV": "fp8",
               "UNCFP8_REV": "uncensored-fp8", "ARETE_REV": "arete", "DAISYROSE_REV": "daisyrose", "FLASH_REV": "flash",
               "FLASH_NVDA_REV": "flash-nvda", "FLASH_UNC_REV": "flash-uncensored", "LFM25_REV": "lfm25",
-              "INKLING_REV": "inkling", "MUSE_REV": "muse-glimmer",
+              "INKLING_REV": "inkling", "MUSE_REV": "muse-glimmer", "MUSE_DERISKED_REV": "muse-glimmer-derisked",
               "QWEN4_35B_REV": "qwen4-35b", "QWEN4_35B_UNC_REV": "qwen4-35b-uncensored"}
 UNIT_PATHS = {"qwen38-sglang.service": SYSTEMD_DIR / "qwen38-sglang.service",
               "qwen38-flash.service": CONFIG_DIR / "launch-flash.sh",
@@ -4307,9 +4307,9 @@ def unit_target(unit: str) -> dict:
             target = VAR2TARGET[var]
             break
     if unit == MUSE_GLIMMER_UNIT and model and MUSE_PACKED_RE.fullmatch(model):
-        # Blackfrost's checkpoint as install-muse-glimmer.sh packs it on the box, a folder of its own beside the hub: a
-        # target of the lane's switch, not of the cockpit's (its Library has no repository to fetch it from)
+        # Blackfrost's checkpoint as install-muse-glimmer.sh packs it on the box, a folder of its own beside the hub
         model = MUSE_DERISKED_REPO or model
+        target = "muse-glimmer-derisked"
     out = {"model": model, "target": target}
     UNIT_TARGET_CACHE[unit] = (mtime, out)
     return out
@@ -6087,8 +6087,8 @@ ACTIONS = {
                               "flash", "flash-nvda", "flash-uncensored", "flash-local", "image", "image-turbo",
                               "video", "kolibri", "kolibri-nvfp4", "nemotron", "nemotron-super", "ornith-122b",
                               "flash-unsloth", "flash-unsloth-iq3", "image-h3", "transcribe", "lfm25", "lfm3",
-                              "inkling", "muse-glimmer", "qwen4-35b", "qwen4-35b-uncensored", "qwen4-35b-fp8", "cyber-frost-35b",
-                              "mistral-5-nano", "deepseek-v41"]},
+                              "inkling", "muse-glimmer", "muse-glimmer-derisked", "qwen4-35b", "qwen4-35b-uncensored", "qwen4-35b-fp8",
+                              "cyber-frost-35b", "mistral-5-nano", "deepseek-v41"]},
         "argv": switch_command,
         # A switch can download a whole checkpoint (JOB_IDLE_S). Past its deadline the job's
         # whole process group is stopped (run_job): the download went on after the job said
@@ -6193,7 +6193,7 @@ def target_lane(target: str) -> str:
         return "lfm3"
     if target == "inkling":
         return "inkling"
-    if target == "muse-glimmer":
+    if target in ("muse-glimmer", "muse-glimmer-derisked"):
         return "muse-glimmer"
     if target in ("qwen4-35b", "qwen4-35b-uncensored"):
         return "qwen4-35b"
@@ -6245,6 +6245,8 @@ TARGET_PIN = {"stock": "STOCK_REV", "uncensored": "UNC_REV", "fp8": "FP8_REV", "
               "flash-unsloth-iq3": "FLASH_UNSLOTH_REV",
               "image-h3": "IMAGE_H3_MODEL_PIN_REV", "transcribe": "TRANSCRIBE_REV", "lfm25": "LFM25_REV",
               "lfm3": "LFM3_REV", "inkling": "INKLING_REV", "muse-glimmer": "MUSE_REV", "qwen4-35b": "QWEN4_35B_REV",
+              # Blackfrost's BF16 source, which the box packs (muse_derisked_state): its pin names the packing's input
+              "muse-glimmer-derisked": "MUSE_DERISKED_REV",
               "qwen4-35b-uncensored": "QWEN4_35B_UNC_REV",
               "qwen4-35b-fp8": "QWEN4_35B_FP8_REV", "cyber-frost-35b": "CYBER_FROST_35B_REV",
               "mistral-5-nano": "MISTRAL_5_NANO_REV", "deepseek-v41": "DEEPSEEK_V41_REV"}
@@ -6260,7 +6262,7 @@ TARGET_DRAFT_PIN = {"nemotron": "NEMOTRON_BOLT_DRAFT_REV", "nemotron-super": "NE
                     # the Liquid AI LFM2.5 24B-A2B lane's DSpark draft, which its Download fetches with its checkpoint
                     "lfm25": "LFM25_DRAFT_REV",
                     # Muse Glimmer's DFlash assistant, fetched with its checkpoint
-                    "muse-glimmer": "MUSE_DRAFT_REV",
+                    "muse-glimmer": "MUSE_DRAFT_REV", "muse-glimmer-derisked": "MUSE_DRAFT_REV",
                     # the Qwen4 35B-A3B lane's DFlash2 draft, which its Download fetches with its checkpoint
                     # both checkpoints of the Qwen4 lane take RadixArk's DFlash2 draft
                     "qwen4-35b": "QWEN4_35B_DRAFT_REV", "qwen4-35b-uncensored": "QWEN4_35B_DRAFT_REV",
@@ -6344,6 +6346,25 @@ def deepseek_v41_state() -> str:
     except OSError:
         fetched = True
     return "incomplete" if begun or fetched or (d / (model + ".assembling")).exists() else "absent"
+
+
+def muse_derisked_state(caches: list, rev: str) -> str:
+    """The Library's word on Blackfrost's Muse Glimmer as install-muse-glimmer.sh packs it, in a folder of its own beside
+    the hub of a cache: complete when its packing verified it and wrote its receipt; incomplete while a packing or its BF16
+    source (removed once the output is verified) is there; absent with none. The manifest's sha256 are the installer's to
+    check."""
+    state = "absent"
+    for d in caches:
+        out = Path(d) / "alzeo" / f"muse-glimmer-derisked-nvfp4-{rev[:12]}"
+        src = Path(d) / "hub" / ("models--" + str(MUSE_DERISKED_REPO).replace("/", "--")) / "snapshots" / rev
+        try:
+            if (out / "alzeo-quant-receipt.json").is_file():
+                return "complete"
+            if out.exists() or Path(f"{out}.partial").exists() or src.exists():
+                state = "incomplete"
+        except OSError:
+            state = "incomplete"
+    return state
 
 
 def _read_once() -> dict:
@@ -6440,7 +6461,7 @@ def target_unit(target: str) -> Path:
         return LFM3_UNIT_PATH
     if target == "inkling":
         return INKLING_UNIT_PATH
-    if target == "muse-glimmer":
+    if target in ("muse-glimmer", "muse-glimmer-derisked"):
         return MUSE_GLIMMER_UNIT_PATH
     if target in ("qwen4-35b", "qwen4-35b-uncensored"):
         return QWEN4_35B_UNIT_PATH
@@ -10181,7 +10202,9 @@ def registry_snapshot(max_age: float = 300.0) -> dict:
                                 "installed": target_unit(t).exists()})
                 continue
             # the DeepSeek lane's pack, in a folder of its own (deepseek_v41_state)
-            state = deepseek_v41_state() if t == "deepseek-v41" else ckpt_state(t, repo, rev, files or allow, files)
+            # and Blackfrost's Muse Glimmer, packed on the box into a folder of its own (muse_derisked_state)
+            state = (deepseek_v41_state() if t == "deepseek-v41" else muse_derisked_state(caches, rev)
+                     if t == "muse-glimmer-derisked" else ckpt_state(t, repo, rev, files or allow, files))
             if dvar:
                 # whole with its drafter whole, absent with none of the two, begun otherwise; a target of
                 # TARGET_FILES with none of its files is absent whatever its drafter, which the lane's other target
