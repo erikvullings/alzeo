@@ -2142,14 +2142,14 @@ muse_client_window(){
 }
 
 muse_update_clients(){
-  local window="$1" select_model="${2:-1}" restart_agent="${3:-1}" before limits name port source keep oc_json rc updated
+  local window="$1" select_model="${2:-1}" restart_agent="${3:-1}" before limits name port source keep oc_json rc updated target
   [ ! -f "$CONFIG_DIR/opencode.off" ] || return 0
   [ -f "$CONFIG_DIR/opencode.json" ] || { echo "ERROR: missing $CONFIG_DIR/opencode.json" >&2; return 1; }
   before="$({ cat "$CONFIG_DIR/opencode.json" "$HOME/.config/opencode/opencode.json" "$HOME/.config/opencode/opencode.jsonc" 2>/dev/null || true; } | sha256sum)"
   limits="$("$REPO_DIR/clients/oc-limits.sh" muse-glimmer "$window")" || return 1
   # the entry's name for the checkpoint the unit in place names
-  name="$(python3 "$REPO_DIR/clients/oc-point-default.py" --label \
-    "$(muse_glimmer_target "$MUSE_GLIMMER_UNIT" "$REPO_DIR/lanes/install-muse-glimmer.sh")" "$window" || true)"
+  target="$(muse_glimmer_target "$MUSE_GLIMMER_UNIT" "$REPO_DIR/lanes/install-muse-glimmer.sh")"
+  name="$(python3 "$REPO_DIR/clients/oc-point-default.py" --label "${target:-muse-glimmer}" "$window" || true)"
   port="$({ grep -m1 -oE 'PROXY_PORT=[0-9]+|keepalive-proxy.py [0-9]+' /etc/systemd/system/qwen38-keepalive.service 2>/dev/null || true; } | grep -oE '[0-9]+$' || true)"
   source="$(mktemp)"
   if ! python3 "$REPO_DIR/clients/oc-muse-glimmer.py" "http://127.0.0.1:${port:-30001}/v1" "$CONFIG_DIR/api-key" \
@@ -2180,7 +2180,7 @@ muse_update_clients(){
       updated=1
     fi
     if [ "$select_model" -eq 1 ]; then
-      if ! python3 "$REPO_DIR/clients/oc-point-default.py" "$oc_json" muse-glimmer muse-glimmer "$window"; then
+      if ! python3 "$REPO_DIR/clients/oc-point-default.py" "$oc_json" muse-glimmer "${target:-muse-glimmer}" "$window"; then
         rm -f "$source"; echo "ERROR: could not update $oc_json; set its model field yourself" >&2; return 1
       fi
       if [ -n "$keep" ] && ! python3 "$REPO_DIR/clients/oc-merge-limits.py" "$oc_json" --compaction "$keep" --if-default muse-glimmer/muse-glimmer-1.5-30b; then

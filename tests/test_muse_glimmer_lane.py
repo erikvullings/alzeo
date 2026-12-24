@@ -268,6 +268,36 @@ class TheServiceInstaller(unittest.TestCase):
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
             self.assertNotIn("──", result.stdout + result.stderr)
 
+    def test_uninstall_removes_the_packed_checkpoint_and_a_left_source_only(self):
+        with tempfile.TemporaryDirectory(prefix="muse-glimmer-uninstall-") as directory:
+            root = pathlib.Path(directory)
+            home, units, hf, bin_ = (root / name for name in ("home", "units", "hf", "bin"))
+            for path in (home / ".config/qwen38", units, bin_):
+                path.mkdir(parents=True)
+            packed = hf / "alzeo/muse-glimmer-derisked-nvfp4-6161a64cebc7"
+            source = hf / "hub/models--Blackfrost-Research--Muse-Glimmer-1.5-30B-DERISKED"
+            other = hf / "hub/models--Qwen--Qwen4-35B-A3B-FP8"
+            for path in (packed, source, other):
+                path.mkdir(parents=True)
+                (path / "f").write_text("x")
+            for tool in ("docker", "systemctl", "sudo"):
+                executable = bin_ / tool
+                executable.write_text(
+                    '#!/bin/bash\n[ "$1" = is-enabled ] || [ "$1" = is-active ] && exit 1\n'
+                    + ('exec "$@"\n' if tool == "sudo" else "exit 0\n")
+                )
+                executable.chmod(0o755)
+            result = subprocess.run(
+                ["bash", str(INSTALLER), "--uninstall"], capture_output=True, text=True, timeout=120,
+                env={"PATH": f"{bin_}:{os.environ['PATH']}", "HOME": str(home), "HF_CACHE": str(hf),
+                     "LANES_UNIT_DIR": str(units), "QWEN38_MEMORY_CLASS": "128", "NO_COLOR": "1"},
+            )
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertFalse(packed.exists())
+            self.assertFalse(source.exists())
+            self.assertFalse((hf / "alzeo").exists())
+            self.assertTrue((other / "f").exists())
+
     def test_temporary_unit_is_removed_after_install_success_or_failure(self):
         function = "install_service(){\n" + TEXT.split("install_service(){\n", 1)[1].split("\nfetch_files(){", 1)[0]
         with tempfile.TemporaryDirectory(prefix="muse-glimmer-install-") as directory:
@@ -318,10 +348,15 @@ class TheClientConfiguration(unittest.TestCase):
             (config / "opencode.json").write_text(json.dumps(data))
             user_file = user / "opencode.jsonc"
             user_file.write_text("// keep this comment\n" + json.dumps(data))
+            # the unit in place names the packed DERISKED checkpoint, so the entry is named for it
+            unit = root / "qwen38-muse-glimmer.service"
+            unit.write_text("ExecStart=docker run x sglang serve \\\n"
+                            "    --model-path /root/.cache/huggingface/alzeo/muse-glimmer-derisked-nvfp4-6161a64cebc7 --tp 1\n")
+            function = '. "$REPO_DIR/lanes/lanes.sh"\n' + function
             script = "\n".join(("set -euo pipefail", "systemctl(){ return 1; }", function,
                                 "muse_update_clients 1048576 1"))
             env = dict(os.environ, HOME=directory, CONFIG_DIR=str(config), REPO_DIR=str(REPO),
-                       OC_USER_CFG=str(user_file), TMPDIR=directory)
+                       OC_USER_CFG=str(user_file), TMPDIR=directory, MUSE_GLIMMER_UNIT=str(unit))
             result = subprocess.run(["bash", "-c", script], capture_output=True, text=True, env=env, timeout=30)
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
             self.assertTrue(user_file.read_text().startswith("// keep this comment"))
@@ -329,6 +364,7 @@ class TheClientConfiguration(unittest.TestCase):
                 text = path.read_text().removeprefix("// keep this comment\n")
                 limits = json.loads(text)["provider"]["muse-glimmer"]["models"][model]["limit"]
                 self.assertEqual(limits, {"context": 877000, "input": 877000, "output": 4096})
+                self.assertIn("DERISKED", json.loads(text)["provider"]["muse-glimmer"]["models"][model]["name"])
 
             # The post-start reconciliation updates limits only: it must not reset a
             # user's model choice or global compaction preference.
