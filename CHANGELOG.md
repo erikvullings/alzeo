@@ -15,6 +15,94 @@
   deletes the source. It uses the same draft, flags and served name; Meta's checkpoint stays the
   default. See [the DERISKED target](docs/muse-glimmer-lane.md#the-derisked-target).
 
+## v1.70.1 (2026-12-24): fixes for the Mistral 5 Nano lane, and the TensorFold lanes sample as each model's card says and go on past 20 images
+
+On the Qwen4 35B-A3B FP8 and Cyber-Frost 35B FP8 lanes, a request that sets no sampling now gets the model's own for
+its mode, where the units gave the recipe's temperature 0.6 to every request, and a request holds 20 images at most,
+where it held 50: past 20, some images were refused in words no client reads as a limit, and a conversation that kept
+them stayed refused at every turn. The proxy (v6.74) now keeps a conversation's latest images and says its earliest
+in words, so that a client that sends its conversation is not refused for its earlier images. Both lanes are still in
+beta. An update now also goes through on a box where the Mistral 5 Nano lane serves, and that lane is no longer refused
+a long conversation of images that it serves.
+
+- **Sampling** ([#98](https://github.com/hasso5703/alzeo/issues/98)). With the reasoning: the checkpoint's
+  `generation_config.json`, temperature 1.0, top_p 0.95, top_k 20, the thinking set of Qwen4's card and Cyber-Frost's,
+  which TensorFold applies now that the units give no `--temperature`, `--top-p` or `--top-k` (such a flag sets both
+  modes). Without it, on the Qwen4 35B-A3B FP8 lane: Qwen's card's set, temperature 0.7, top_p 0.8, top_k 20, by
+  `--instruct-sampling`; its presence_penalty 1.5 is left out, since TensorFold does not apply penalties and refuses a
+  non-zero one at startup. Cyber-Frost's card gives one set, served in both modes. The engine says it at its start:
+  `sampling: temperature 1.0, top_k 20, top_p 0.95; thinking off: temperature 0.7, top_k 20, top_p 0.8`.
+  On the public reproduction of a thinking loop (Qwen/Qwen4-35B-A3B discussion 132, the request isbcd published), 400
+  completions of 40 tokens an arm on the reference box: six repeats in a row in 190 at 0.6, 86 at 1.0. The loop stays
+  possible at 1.0, as the report found on two other engines. It costs some speed on one stream: with the reasoning on
+  and the GPU clock capped at 2,000 MHz, the median of five runs
+  went from 56.3 to 52.5 tok/s on prose (6.7 % less), 6.0 % less on code and 11.0 % less on arithmetic; at 16 streams,
+  203.0 and 201.9 tok/s in all. The lanes' greedy figures do not change.
+- **Images** ([#102](https://github.com/hasso5703/alzeo/issues/102)). TensorFold shares 4,096 visual tokens between a
+  request's images (its server/images.zig), and its CUDA path takes no more. Qwen's processor grows a small image to at
+  least 65,536 pixels and makes no side shorter than 32 pixels, so a long strip takes more than a share under 198
+  tokens: worked out over every size the processor takes, 20 is the most images at which every image fits (a share of
+  204 tokens). On v1.70.0's unit, 48 images of 640 x 48 pixels, and 21 images with one of 6,369 x 32, were refused as
+  "the image processor exceeded the per-image visual-token budget", token for token as the arithmetic says. At 20, past
+  the most, TensorFold says "a request may hold at most 20 images", which OpenCode 2 reads as a limit on images; the
+  proxy acts first for every client (v6.74).
+- **The proxy, past a lane's images** (v6.74). TensorFold also takes 20 MiB of images in one request, 10 MiB each,
+  counted as it decodes them (its server/images.zig). On a TensorFold lane, on the chat, messages and responses routes,
+  with or without /v1, a conversation past the images its unit allows, or past those bytes, keeps its latest images,
+  from the newest back, as long as they fit both, and from the first that does not, its earlier images are said in words
+  in their place; an image past 10 MiB, which TensorFold refuses alone, is said in words alone. The current turn's
+  images are no exception: a turn of more than 20 keeps its 20 latest, and the model is told in each place what was left
+  out and why, so that it can say so: a conversation that sends its history is no longer refused for the number or the
+  bytes of its images. A client that keeps every image, as OpenCode 2 does now that it meets no such refusal to trim its
+  own on, sends a body that grows with each of them: the proxy reads it whole at every turn and refuses it past its 256
+  MiB, so a session of hundreds of screenshots is best started anew. A responses conversation chained by
+  `previous_response_id` keeps its earlier turns on the engine, where the proxy does not see them: past 20 images in
+  all, TensorFold refuses it at every turn, until it starts anew or sends its history itself. TensorFold shares its
+  visual tokens between a request's images, so a turn that brings another image computes its prompt again from its first
+  image, with the proxy or without it. Reading 24 images one by one on the reference box with the 20-image units, Claude
+  Code 2.1.352 met eleven refusals and stopped behind v1.70.0's proxy; through this proxy it read all 24 with no refusal
+  and gave the 24 numbers. OpenCode 2.5.1 gave the 24 numbers too, none of its 27 requests refused.
+- **An update while the Mistral 5 Nano lane serves.** The installer tells an engine of the box's own lanes on port
+  30000 from another program by one check for each lane, and the Mistral 5 Nano lane (v1.70.0) had none: on a box where
+  it served, an update stopped at its first step, "Port 30000 is already in use by another program" (found when this
+  release was installed on the reference box). It now goes on, as beside every other lane: on the reference box, the
+  update went to its end with the Nano serving, and the Nano served on from the same container, still the boot lane.
+  `tests/test_install_port_owners.py` reads the lane registry and fails when a lane that serves on the main port has
+  no such check; it failed on v1.70.0's installer.
+- **A long conversation of images on the Mistral 5 Nano lane** (v6.74). The proxy has the engine count a request that
+  may be past the lane's pool, and judges it by its size when the engine cannot count it. The Nano engine's count route
+  refused an assistant turn whose content is null and that calls tools, "tool_calls must be a list" (that route skips
+  the conversion of the calls its chat route makes for a Mistral tokenizer), and OpenCode 2.5.1 writes that null for
+  every turn that only calls tools: past some 10.7 MB on the reference box, an OpenCode conversation was judged by its
+  size, the base64 of its images read as text, and refused as too long. Found in use: a session of some 400,000 tokens
+  was refused at 11.3 MB as "about ~4527464 tokens", and OpenCode, taking it for a full context, compacted it and left
+  its images out. The count now leaves that null out, the None the chat route reads: a 30.6 MB OpenCode conversation of
+  12 images, counted at 8,842 tokens, is the 8,842 prompt tokens the engine gives when it serves it. A count that fails
+  anyway now prices the images of a chat or Anthropic body from their headers, as it did on `/v1/responses`; an image by
+  a link or one whose header is not read, and any other medium, keep their bytes in the size. The tests fail on
+  v1.70.0's proxy, with no count and a refusal.
+- **Credit.** The lanes still run TensorFold as MiaAI-Lab's recipe builds it, the image unchanged, with all of the
+  recipe's engine settings but these two; the cockpit's note, the lanes' page and the README say so.
+
+Proven on the reference box before the release, with this tree installed as an update while the Mistral 5 Nano lane
+served: on the Qwen4 35B-A3B FP8 lane, an image of exactly 10 MiB in an earlier message went as it came and one of
+11 MiB, which TensorFold refuses, was said in words; on the responses route, 24 images in 24 turns, which the engine
+alone refuses, were answered with their latest 20; on the Mistral 5 Nano lane, a 30.6 MB OpenCode conversation of 12
+images, of the shape v1.70.0's proxy refused, was served through the updated proxy in 10.0 s, counted at 8,842 tokens.
+The matrix then loaded six text lanes in turn as the cockpit's Load does, stock (qwen3.8-27b), qwen4-35b
+(qwen4-35b-a3b), qwen4-35b-fp8, cyber-frost-35b, deepseek-v41 and mistral-5-nano, and each served the eight clients
+(Claude Code, opencode, Hermes, pi, the Anthropic SDK for Python, fetch in Node and in Bun, LiteLLM): 47 of 48 at the
+first try. The 48th was Hermes on the Qwen4 35B-A3B lane, which SGLang serves: its file tool gave the file's line as
+"1|7351", the line number and then the content, and the model answered "1". It passed its four replays, it is the
+third miss on that one cell in 22 matrices since 6 December, and this release changes nothing that lane receives.
+
+What an update does: the installer writes both TensorFold units again; a TensorFold lane that serves keeps the
+recipe's 0.6 and 50 images until its next Load, as the cockpit says. A Mistral 5 Nano lane that serves goes on serving,
+not restarted. The proxy restarts on v6.74, as at every update. With two boxes in a pair (`docs/pair.md`), a
+conversation the entry box sends on at once goes with all its images, which the other box's proxy keeps for its own
+engine; one it hands over later, short of memory or of its pool, goes with its images already kept to the entry's 20.
+A box still on v1.70.0 reads what reaches it with its own units until it is updated too.
+
 ## v1.70.0 (2026-12-22): Mistral 5 Nano with Alzeo GB10 Engine on a single 128 GB Spark
 
 Mistral 5 Nano takes text and images, calls tools and serves up to 32 requests at a time.

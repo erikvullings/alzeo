@@ -3076,6 +3076,8 @@ if [ -z "$SECONDARY" ] && ss -tlnH 2>/dev/null | awk '{print $4}' | grep -q ":$P
     echo "Note: the Cyber-Frost 35B FP8 lane is serving on :$PORT; this run updates the lanes beside it."
   elif docker inspect qwen38-deepseek-v41 --format '{{join .Args " "}}' 2>/dev/null | grep -qE -- "--port ${PORT}(\s|$)"; then
     echo "Note: the DeepSeek V4.1 Flash 1214 lane is serving on :$PORT; this run updates the lanes beside it."
+  elif docker inspect qwen38-mistral-5-nano --format '{{join .Args " "}}' 2>/dev/null | grep -qE -- "--port ${PORT}(\s|$)"; then
+    echo "Note: the Mistral 5 Nano lane is serving on :$PORT; this run updates the lanes beside it."
   else
     die "Port $PORT is already in use by another program (see: ss -tlnp | grep :$PORT). Free it, or install with PORT=<other> ./install.sh"
   fi

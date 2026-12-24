@@ -2,7 +2,8 @@
 
 Blackfrost AI's `Cyber-Frost-35B-FP8`, a modification of Qwen4-35B-A3B, with its own DFlash2 draft and Qwen's tokenizer
 and chat template of Qwen4-35B-A3B-FP8, served by TensorFold as the Qwen4 35B-A3B FP8 lane is
-([MiaAI-Lab's recipe](https://github.com/MiaAI-Lab/Qwen4-35B-FP8-DGX-Spark), recipe by MiaAI-Lab).
+([MiaAI-Lab's recipe](https://github.com/MiaAI-Lab/Qwen4-35B-FP8-DGX-Spark), recipe by MiaAI-Lab, two settings changed by
+Alzeo: temperature 1.0, its card's, and 20 images a request at most).
 
 **A variant, never a box's default.** Its card publishes it for authorized cybersecurity research, defensive
 engineering, vulnerability analysis and red and purple team work, with its refusals reduced on purpose, its release
@@ -22,7 +23,7 @@ Spark only.
 
 ## Measured on our box (ASUS Ascent GX10, 128 GB)
 
-Before the lane had a unit, on 2026-12-07, the same image with the same settings at the pinned revision, the GPU clock
+Before the lane had a unit, on 2026-12-07, the same image with the recipe's settings at the pinned revision, the GPU clock
 capped at 2,000 MHz: ready in 85 s, **73.1 tok/s** on one stream of prose, **533.7 tok/s** in all at 16 streams, an
 agent's turns of about 44,500 tokens read back from its prompt cache whole, 60.5 to 68.6 GiB of the box's memory left at
 the lowest.

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Keepalive proxy in front of SGLang, vLLM, llama.cpp, TensorFold or ds4-dfm-rs (v6.73). No content logging, and the only
+"""Keepalive proxy in front of SGLang, vLLM, llama.cpp, TensorFold or ds4-dfm-rs (v6.74). No content logging, and the only
 rewriting is of what an engine would refuse (role 4, and the translations below); two routes, POST /v1/systemone (role 5) and the
 operator's POST /proxy/stop (role 7), are answered here instead of relayed.
 
@@ -62,6 +62,18 @@ Ten roles, nothing else:
    shared: a conversation stays on the box that holds its prefix, a new one goes to the box with the
    fewest requests in flight (v6.52, docs/pair.md).
 
+v6.74: a conversation on a TensorFold lane past the images one request takes (--vision-max-images after its serve, 20
+on both lanes, and 20 MiB of them, 10 MiB each, its server/images.zig), on its chat, messages and responses routes,
+keeps its latest images, and its earlier ones are said in words in their place (tensorfold_images): TensorFold refused
+the request, every turn after it, and a client that keeps its images (Claude Code, opencode 1, an SDK) stayed refused;
+opencode 2 learns a limit only from a refusal, and now meets none. The current turn's images are no exception, and the
+model is told in each place what was left out and why. TensorFold shares its visual tokens between a request's images,
+so a request with another image computes its prompt again from its first image, with this or without it.
+The size guard no longer refuses a conversation of images it could not count: on the Mistral 5 Nano lane the engine's
+count route refused an assistant turn of content null that calls tools, which opencode 2 writes, and the size decided,
+the base64 of the images read as text; the count now leaves that null out (_nano_count_messages), and a count that fails
+prices a messages body's images from their headers (uncountable_media).
+
 v6.73: the DeepSeek V4.1 Flash 1214 lane (beta), served by ds4-dfm-rs as deepseek-v4.1-flash, which names itself
 "ds4.c" on /v1/models (DS4_ENGINE): one of this box's lanes for a pair (LANE_NAMES), its unit one a request waits for
 while it starts (PROXY_HOLD_UNITS), its window the context_length its /v1/models gives. The engine closes a request whose
@@ -94,9 +106,9 @@ never less than one window, or without it a window for each of its lanes (tensor
 prompt is counted by its /tokenize, vLLM's shape (messages or a prompt, {"count": n}). Both lanes render Qwen's Qwen4 chat
 template, which takes the levels xhigh, high, low and off alone, and TensorFold refuses a reasoning_effort outside none,
 minimal, low, medium, high, xhigh and max (its fields.zig, a 400): the box's mapping of the levels (QWEN4_EFFORTS) reaches
-it as a top-level reasoning_effort TensorFold takes, none for off (qwen4_effort). Their sampling is the unit's, TensorFold's
---temperature, --top-p and --top-k, for every request that sets none: the card's set without the reasoning is SGLang's
-(qwen4_sampling). POST /v1/systemone is refused there, as on llama.cpp. The pair reads their unit's command too: the name
+it as a top-level reasoning_effort TensorFold takes, none for off (qwen4_effort). Their sampling, for a request that sets
+none, is their engine's as their units set it (each mode's own since v6.74's release): this proxy writes none there,
+where the SGLang Qwen4 lane gets the card's set without the reasoning (qwen4_sampling). POST /v1/systemone is refused there, as on llama.cpp. The pair reads their unit's command too: the name
 by TensorFold's --name, the requests at once by its --parallel, the checkpoint by the revision of the folder it serves.
 
 v6.70: the Qwen4 35B-A3B lane, on SGLang under the name qwen4-35b-a3b, is a lane of the pair's routes, and on a lane
@@ -1814,6 +1826,7 @@ _unread_logged = _LoggedOnce()
 _schema_mend_logged = _LoggedOnce()
 _native_escaped_logged = _LoggedOnce()
 _ds4_image_logged = _LoggedOnce()
+_tf_image_logged = _LoggedOnce()
 
 
 def _prune_patterns(node, dropped, depth=0, abandoned=None):
@@ -2405,9 +2418,9 @@ def qwen4_sampling(body, path):
     chat_template_kwargs turn the reasoning off (enable_thinking false, which qwen4_effort writes beside an off level, run
     before it) and which sets none of QWEN4_SAMPLING_FIELDS (a null is none) gets QWEN4_NO_THINK_SAMPLING. A request that
     sets any of them chose its sampling and goes as it came, as any other lane, route, shape or doubt does. On SGLang
-    alone (v6.71): the TensorFold lanes start with the sampling of their recipe (temperature 0.6, top_p 0.95, top_k 20 on
-    their unit's command line), which TensorFold applies to a request that sets none, the reasoning on or off, as it
-    served them on the reference box."""
+    alone (v6.71): TensorFold applies each mode's set itself to a request that sets none, its unit says which (the
+    checkpoint's generation_config.json with the reasoning, and --instruct-sampling without it on the Qwen4 35B-A3B FP8
+    lane), and refuses a presence_penalty, which it does not apply."""
     if not body or path.split("?", 1)[0] != "/v1/chat/completions" or b'"enable_thinking"' not in body:
         return body, False
     if not qwen4_lane(_SERVED["names"]) or _SERVED["engine"] != "sglang":
@@ -3056,21 +3069,26 @@ def _media_tokens(block):
     ds4 = _SERVED["engine"] == DS4_ENGINE and block.get("type") in IMAGE_BLOCKS
     fallback = (DS4_PLAN_MOST[2] if ds4 else _image_ceiling() if block.get("type") in IMAGE_BLOCKS else
                 _video_tokens() if block.get("type") in VIDEO_BLOCKS else TOKENS_PER_MEDIA)
-    data = _media_payload(block)
-    if not data:
-        return fallback
-    prefix = data[:(MEDIA_HEADER_BYTES * 4 // 3) // 4 * 4]
-    try:
-        raw = base64.b64decode(prefix, validate=False)
-    except Exception:
-        return fallback
-    dims = _image_dims(raw)
+    dims = _media_dims(block)
     if not dims:
         return fallback
     if ds4:
         plan = ds4_plan(*dims)
         return plan[2] if plan else fallback
     return _image_tokens(*dims) or fallback
+
+
+def _media_dims(block):
+    """(width, height) read from the header of a media block's base64 payload, or None."""
+    data = _media_payload(block)
+    if not data:
+        return None
+    prefix = data[:(MEDIA_HEADER_BYTES * 4 // 3) // 4 * 4]
+    try:
+        raw = base64.b64decode(prefix, validate=False)
+    except Exception:
+        return None
+    return _image_dims(raw)
 
 
 # The fields of an Anthropic body that make its prompt, which the engine's own count route
@@ -3161,6 +3179,18 @@ def _strip_media(messages, media):
     return out
 
 
+def _nano_count_messages(messages):
+    """v6.74: the Nano engine's /tokenize refuses an assistant turn whose content is null and that calls tools ("tool_calls
+    must be a list, got ValidatorIterator": that route skips the tool_calls conversion its chat route makes for a Mistral
+    tokenizer, maybe_serialize_tool_calls), and OpenCode 2.5.1 writes that null for a turn that only calls tools: the
+    count failed and the size decided, the base64 of its images read as text (2026-12-23, an 11.3 MB chat of some
+    400,000 tokens refused as about 4.5 million). Left out, the key is the None the chat route reads: the same turn,
+    counted (measured on the box, 88 tokens either way for an empty content and none)."""
+    return [{k: v for k, v in m.items() if k != "content"}
+            if isinstance(m, dict) and m.get("role") == "assistant" and "content" in m and m["content"] is None
+            and isinstance(m.get("tool_calls"), list) and m["tool_calls"] else m for m in messages]
+
+
 # The media of the shapes the engine's count cannot take (2026-10-17): /v1/responses' input
 # items and /generate's image_data, video_data and audio_data. Judged by their bytes where a wedge
 # is possible, one byte a token, a base64 photo was a token per byte and refused as too long
@@ -3218,17 +3248,37 @@ def responses_text(j, media):
 
 
 def uncountable_media(body, path):
-    """(tokens, bytes): what the media of a /v1/responses or /generate body cost, by
-    _media_tokens, and how many bytes of the body their payloads are. (0, 0) for any other."""
-    route = path.split("?")[0]
-    if route not in ("/v1/responses", "/generate"):
-        return 0, 0
+    """(tokens, bytes): what the media of a body cost, by _media_tokens, and how many bytes of the body their payloads
+    are: /v1/responses' input items, /generate's media fields, and (v6.74) the images of a messages body whose size its
+    header gives, a chat's content parts and an Anthropic one's blocks, inside its tool results too. (0, 0) for any other.
+
+    v6.74: a messages body is counted by the engine, its images priced from their headers; one it cannot count was
+    judged by its size whole, the base64 of its images read as text (2026-12-23 on the Nano, an OpenCode chat of 11.3 MB
+    and some 400,000 tokens refused as about 4.5 million). Only an image whose header is read is priced so, at what it
+    costs: one by a link or unread, and any other medium, keep their bytes in the size, an upper count where a wedge is
+    possible, as before."""
     try:
         j = json.loads(body)
     except Exception:
         return 0, 0
     if not isinstance(j, dict):
         return 0, 0
+    route = path.split("?")[0]
+    if route not in ("/v1/responses", "/generate"):
+        if not isinstance(j.get("messages"), list):
+            return 0, 0
+        tokens = size = 0
+        stack = [m.get("content") for m in j["messages"] if isinstance(m, dict)]
+        while stack:
+            v = stack.pop()
+            if isinstance(v, list):
+                stack.extend(v)
+            elif isinstance(v, dict) and v.get("type") == "tool_result":
+                stack.append(v.get("content"))
+            elif isinstance(v, dict) and v.get("type") in IMAGE_BLOCKS and _media_dims(v):
+                tokens += _media_tokens(v)
+                size += len(_media_payload(v))
+        return tokens, size
     found = []                          # (kind, payload)
     if route == "/generate":
         for field, kind in NATIVE_MEDIA_FIELDS.items():
@@ -3351,6 +3401,7 @@ def tokenize_count(body, path):
         elif isinstance(j.get("messages"), list):
             req["messages"] = _strip_media(j["messages"], media)
             if _nano_serving():
+                req["messages"] = _nano_count_messages(req["messages"])
                 # TokenizeChatRequest.to_chat_completion_request on the pinned engine.
                 for k in ("reasoning_effort", "chat_template_kwargs", "add_generation_prompt",
                           "continue_final_message", "add_special_tokens", "documents", "response_format"):
@@ -5085,6 +5136,158 @@ def ds4_images(body, path, mem_mib=None, alone=True):
         return rewritten(j), done, going
     except Exception:
         return body, {}, None
+
+
+# v6.74: what a TensorFold lane takes in one request, as its server/images.zig says (max_image_bytes, max_request_bytes:
+# an image's bytes and all of them, decoded from their data URL), and what it is told in the place of an image left out
+TF_IMAGE_BYTES = 10 << 20
+TF_IMAGES_BYTES = 20 << 20
+TF_IMAGE_SAID = ("[An image of this conversation is left out here: this model reads at most {most} images in one request, "
+                 "10 MiB each and 20 MiB in all, the conversation's latest.]")
+# every trim is one at a time: it holds about twice its body more than the body's own reservation (BODY_BUDGET_BYTES)
+# counts, measured on the reference box at 500 MiB more for 250 MiB of body, and trims at once of bodies within that
+# budget could take the proxy past its MemoryMax=2G, every stream cut (found in review, 2026-12-23); a trim takes a
+# second at most, and only a body past the shortcuts below has one
+_TF_ONE_TRIM = threading.Lock()
+
+
+def _tf_route(path):
+    """The route TensorFold serves for a path, as its routes.zig, anthropic.zig and responses.zig read it: chat for any
+    path ending in /chat/completions, messages (its count too) and responses with or without /v1, None for any other
+    (found in review, 2026-12-23: a client set without /v1 had no trim, refused past 20 images where it took 50)."""
+    # its auth.routePath takes a path's trailing slashes off before matching (found in review, 2026-12-23)
+    route = path.split("?", 1)[0].rstrip("/")
+    if route.endswith("/chat/completions"):
+        return "chat"
+    if route in ("/v1/messages", "/messages", "/v1/messages/count_tokens", "/messages/count_tokens"):
+        return "messages"
+    if route in ("/v1/responses", "/responses"):
+        return "responses"
+    return None
+
+
+def _tf_image_bytes(block):
+    """The bytes an image block carries, decoded as TensorFold decodes them (its server/images.zig, dataBytesOf): a base64
+    data URL or source by std.base64 calcSizeForSlice, its padding none of them, and a data URL without base64 with each
+    %XX one byte, a % in its last two characters kept as it is (found in review, 2026-12-23: counted as base64); past 10
+    MiB at once when its text is not ASCII, which TensorFold counts in UTF-8 bytes; 0 when it names none here (an https
+    URL, a file id, a header past the 256 characters TensorFold takes). Nothing is copied: the body is a client's, up to
+    MAX_BODY_BYTES, and a list of its escapes took 562 MiB for 30 MiB of them (found in review, 2026-12-23), under the
+    proxy's 2G."""
+    if block.get("type") in ("image_url", "input_image"):
+        url = block.get("image_url")
+        url = url.get("url") if isinstance(url, dict) else url
+        if not isinstance(url, str) or url[:5].lower() != "data:":
+            return 0
+        if not url.isascii():                       # one flag of the string, nothing read
+            return TF_IMAGE_BYTES + 1
+        comma = url.find(",", 5, 5 + 257)
+        if comma < 0:
+            return 0
+        n = len(url) - comma - 1                    # the payload, read where it is and never copied
+        if url[5:comma].lower().split(";")[1:2] != ["base64"]:
+            if n > 3 * TF_IMAGE_BYTES:              # refused before it is decoded (payload.len > max * 3)
+                return n
+            # each byte is one character or a %XX: never fewer than a third of them, which no valid payload changes and
+            # a % without its two digits cannot take below (found in review, 2026-12-23: 1,000 % made -996)
+            return max(n - 2 * url.count("%", comma + 1, max(comma + 1, len(url) - 2)), (n + 2) // 3)
+        return max(0, n * 3 // 4 - (2 if url.endswith("==") else 1 if url.endswith("=") else 0))
+    src = block.get("source")
+    if isinstance(src, dict) and src.get("type") == "url":
+        # TensorFold's anthropic_translate.zig takes a url source as an image URL: a data: one is decoded and limited
+        # as any other (found in review, 2026-12-23: counted as nothing)
+        return _tf_image_bytes({"type": "image_url", "image_url": src.get("url")})
+    data = src.get("data") if isinstance(src, dict) and isinstance(src.get("data"), str) else ""
+    if not data.isascii():
+        return TF_IMAGE_BYTES + 1
+    return max(0, len(data) * 3 // 4 - (2 if data.endswith("==") else 1 if data.endswith("=") else 0))
+
+
+def tensorfold_images(body, path, most=None):
+    """(the body to forward, (the images left out, the most) or None). v6.74, on a TensorFold lane alone, on its chat,
+    messages and responses routes: TensorFold takes `most` images in one request (--vision-max-images, read in its unit
+    when not given), 10 MiB each and 20 MiB in all (TF_IMAGE_BYTES, TF_IMAGES_BYTES), and refuses past either, a refusal
+    that comes back at every turn of a conversation that keeps its images. Past them, a conversation keeps its latest
+    images, from the newest back, as long as they fit both (an image block of a message or of a tool result in it, a
+    responses input_image of a message or of a function_call_output); from the first that does not, the earlier ones are
+    said in words in their place, and an image past 10 MiB, which TensorFold refuses alone, is said in words alone. The
+    current turn's images are no exception, and the model is told in each place what was left out and why: six reviews
+    found, in one shape or another, a turn's own kept whole and then refused at every turn (a prefill, parallel tool
+    results, a new message or one written after a refused turn, labels between images, a system message at the end;
+    decision of 2026-12-23). A responses conversation chained by previous_response_id keeps its earlier turns on the
+    engine (its responses_store.zig), out of this proxy's sight. The body goes as it came on any other lane or route,
+    within the limits, or on any doubt."""
+    if not body or _SERVED["engine"] != "tensorfold":
+        return body, None
+    route = _tf_route(path)
+    # a key spelled with a \u escape ("\u0069mage_url") decodes to an image block the byte scans below would not see: any
+    # escape in the body voids both shortcuts, as top_logprobs_over_ceiling does (found in review, 2026-12-23)
+    escaped = b"\\u" in body
+    if route is None or (b'"image' not in body and not escaped):
+        return body, None
+    if most is None:
+        texts = unit_texts()
+        most = tensorfold_max_images(texts) if texts else None
+    if not isinstance(most, int) or most < 1:
+        return body, None
+    # every image carries "image at least once (its type, or the image_url of a responses input_image), and its bytes,
+    # base64 or percent-encoded, are no more than the body's: within its most and the bytes of one image, so of all of
+    # them too, nothing to read (within 20 MiB of body, an earlier image of 11 MiB went as it came, and met the engine's
+    # refusal at every turn: found in review, 2026-12-23)
+    if not escaped and body.count(b'"image') <= most and len(body) <= TF_IMAGE_BYTES:
+        return body, None
+    with _TF_ONE_TRIM:
+        return _tf_trim(body, most, route == "responses")
+
+
+def _tf_trim(body, most, responses):
+    """tensorfold_images' reading and rewriting of a body past its shortcuts: the conversation's images in its order, the
+    latest kept from the newest back as long as they fit, the others said in words in their place."""
+    try:
+        j = json.loads(body)
+    except Exception:
+        return body, None
+    entries = (j.get("input") if responses else j.get("messages")) if isinstance(j, dict) else None
+    if not isinstance(entries, list) or not entries:
+        return body, None
+    found = []          # (the list the image is in, its index there, its bytes), in the conversation's order
+    for e in entries:
+        if not isinstance(e, dict):
+            continue
+        if responses:
+            kind = e.get("type") or ("message" if "role" in e else None)
+            parts = e.get("content") if kind == "message" else e.get("output") if kind == "function_call_output" else None
+            if isinstance(parts, list):
+                found += [(parts, at, _tf_image_bytes(p)) for at, p in enumerate(parts)
+                          if isinstance(p, dict) and p.get("type") == "input_image"]
+            continue
+        content = e.get("content")
+        if not isinstance(content, list):
+            continue
+        for at, block in enumerate(content):
+            if not isinstance(block, dict):
+                continue
+            if block.get("type") == "tool_result" and isinstance(block.get("content"), list):
+                found += [(block["content"], k, _tf_image_bytes(b)) for k, b in enumerate(block["content"])
+                          if isinstance(b, dict) and b.get("type") == "image"]
+            elif block.get("type") in ("image_url", "image"):
+                found.append((content, at, _tf_image_bytes(block)))
+    out, full, count, size = [], False, 0, 0
+    for e in reversed(found):       # the newest image first
+        if full or e[2] > TF_IMAGE_BYTES or count + 1 > most or size + e[2] > TF_IMAGES_BYTES:
+            full = full or e[2] <= TF_IMAGE_BYTES          # an image past 10 MiB goes alone; past a limit, all older go
+            out.append(e)
+            continue
+        count, size = count + 1, size + e[2]
+    if not out:
+        return body, None
+    said = TF_IMAGE_SAID.format(most=most)
+    for content, at, _ in out:
+        content[at] = {"type": "input_text" if responses else "text", "text": said}
+    try:
+        return rewritten(j), (len(out), most)
+    except Exception:
+        return body, None
 
 
 def ds4_alone(handler):
@@ -7017,6 +7220,17 @@ def names_in(texts):
     no --served-model-name, v6.55; --name after TensorFold's serve, v6.71)."""
     return frozenset([m.group(1) for x in texts for m in _SERVED_FLAG.finditer(x)]
                      + [m.group(1) for x in texts for tf in [tensorfold_serve(x)] if tf for m in _TF_NAME_FLAG.finditer(tf[1])])
+
+
+# v6.74: TensorFold's --vision-max-images after its serve: the most images it takes in one request
+_TF_IMAGES_FLAG = re.compile(r"(?<![\w-])--vision-max-images(?:=|[ \t]+)(\d+)(?![\w.])")
+
+
+def tensorfold_max_images(texts):
+    """The most images a TensorFold lane takes in one request, as its command says after its serve (v6.74), or None when
+    it says none, or two."""
+    found = {int(m.group(1)) for x in texts for tf in [tensorfold_serve(x)] if tf for m in _TF_IMAGES_FLAG.finditer(tf[1])}
+    return found.pop() if len(found) == 1 else None
 
 
 _LANE_AWAY = {"ts": -1e9, "lane": None}
@@ -10682,7 +10896,7 @@ class H(BaseHTTPRequestHandler):
         """The body as the engine that serves now takes it (route_reasoning_effort, ds4_effort, ds4_reasoning,
         route_model_name, nano_effort, thinking_display, qwen4_effort, qwen4_sampling, qwen_effort_none, nemotron_effort, ornith_effort,
         escape_native_placeholder, ds4_image_token), and the media its model does not read said in words (unread_media,
-        ds4_images), each change said once. Before a hold and again once its engine answers, from the body its client
+        ds4_images, tensorfold_images), each change said once. Before a hold and again once its engine answers, from the body its client
         sent: the engine that came back may be another."""
         # v6.73: these rewrites and the ones below decide by the engine that serves. A fresh proxy, or one whose
         # facts a switch or a restart dropped, reads them first, as escape_native_placeholder and route_model_name do:
@@ -10718,6 +10932,11 @@ class H(BaseHTTPRequestHandler):
                 log(f"{self._peer} the served model does not read the {kind} blocks of a conversation: a text says so to it "
                     f"in their place (an engine that refuses one refuses every turn after it)")
         body, said, self._ds4_going = ds4_images(body, self.path, alone=lambda: ds4_alone(self))
+        body, tf_left = tensorfold_images(body, self.path)
+        if tf_left and _tf_image_logged.first("left"):
+            log(f"{self._peer} images on TensorFold: past the {tf_left[1]} images or the 20 MiB a request takes, "
+                f"a conversation's earliest images are left out and said in words in their place "
+                f"({tf_left[0]} here)")
         for why in said:
             if _ds4_image_logged.first(why):
                 log(f"{self._peer} images on ds4-dfm-rs: " + {
@@ -11057,7 +11276,8 @@ class H(BaseHTTPRequestHandler):
                     # Where a wedge is possible the bound decides instead (2026-10-16): the
                     # average let a body of digits, one token each, past the limit uncounted
                     # (found in review, 2026-10-16), into the zone the engine never admits.
-                    # Its media by what they cost, not by their bytes (2026-10-17, uncountable_media).
+                    # Its media by what they cost, not by their bytes (2026-10-17, uncountable_media), a messages
+                    # body's images too (v6.74).
                     media, media_bytes = uncountable_media(body, self.path)
                     guess = (len(body) - media_bytes) / (CHARS_PER_TOKEN_MIN if wedge_possible(pool)
                                                          else NOCOUNT_CHARS_PER_TOKEN) + media
@@ -11685,7 +11905,7 @@ if __name__ == "__main__":
     holds = (f"holds requests up to {HOLD_MAX_S:.0f}s while {' or '.join(HOLD_UNITS)} comes back"
              if HOLD_UNITS and HOLD_MAX_S > 0 else "holds nothing")
     # one f-string: the cockpit's tests render this line from the source
-    log(f"v6.73 on {BIND}:{port} -> {UPSTREAM} (keepalive {KEEPALIVE_S:.0f}s, max silence {MAX_SILENCE_S:.0f}s, {holds})")
+    log(f"v6.74 on {BIND}:{port} -> {UPSTREAM} (keepalive {KEEPALIVE_S:.0f}s, max silence {MAX_SILENCE_S:.0f}s, {holds})")
     # v6.47: what the memory floor's refusal reads, read once here, so the journal shows it works where
     # the unit runs this proxy (its sandbox leaves /proc/meminfo readable)
     avail = mem_available_gib()

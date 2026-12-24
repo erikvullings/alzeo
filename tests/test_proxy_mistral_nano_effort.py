@@ -1,9 +1,13 @@
 """Nano reasoning settings and exact prompt lengths at the proxy."""
 
+import base64
+import io
 import json
 import os
+import struct
 import sys
 import unittest
+import urllib.error
 from pathlib import Path
 from unittest.mock import Mock, patch
 
@@ -12,6 +16,41 @@ from test_proxy_vllm_lane import _keep_env, load_proxy  # noqa: E402
 
 NAME = "mistral-5-nano"
 CHAT = "/v1/chat/completions"
+
+
+def png(w, h, pad):
+    """A PNG header of w x h, then pad bytes: the proxy reads the size from the header, the bytes are the body's."""
+    return base64.b64encode(b"\x89PNG\r\n\x1a\n" + struct.pack(">I4sIIBBBBB", 13, b"IHDR", w, h, 8, 2, 0, 0, 0)
+                            + b"\0" * pad).decode()
+
+
+def opencode_turns(images, pad=0):
+    """A conversation as OpenCode 2.5.1 sends it to a model whose id names mistral (its OpenAI Chat converter, read
+    in its binary on 2026-12-23): a turn that only calls a tool has content null, a tool result is followed by the
+    assistant's "Done.", and the image the tool read comes in a user message of its own."""
+    msgs = [{"role": "system", "content": "You are opencode."}, {"role": "user", "content": "Read the maps."}]
+    for i in range(images):
+        cid = f"read{i:05d}"
+        msgs += [{"role": "assistant", "content": None,
+                  "tool_calls": [{"id": cid, "type": "function", "function": {"name": "read", "arguments": "{}"}}]},
+                 {"role": "tool", "tool_call_id": cid, "content": "Image read successfully"},
+                 {"role": "assistant", "content": "Done."},
+                 {"role": "user", "content": [{"type": "image_url",
+                                               "image_url": {"url": "data:image/png;base64," + png(64, 64, pad)}}]}]
+    return msgs
+
+
+def nano_tokenize(req, timeout=None):
+    """The Nano engine's /tokenize as measured on the box (2026-12-23): an assistant turn of content null that calls
+    tools is a 400 there ("tool_calls must be a list, got ValidatorIterator": that route skips the tool_calls
+    conversion the chat route makes for a Mistral tokenizer), the same turn without the key is counted."""
+    sent = json.loads(req.data)
+    if any(m.get("role") == "assistant" and "content" in m and m["content"] is None and m.get("tool_calls")
+           for m in sent.get("messages", ())):
+        raise urllib.error.HTTPError(req.full_url, 400, "Bad Request", {}, io.BytesIO(b'{"error": {}}'))
+    answer = Mock()
+    answer.read.return_value = b'{"count": 77}'
+    return answer
 
 
 class NanoEffort(unittest.TestCase):
@@ -138,6 +177,88 @@ class NanoEffort(unittest.TestCase):
             p._SERVED.update(names=("other",))
             self.assertEqual(p.tokenize_count(data, path), 62)
             self.assertNotIn("output_config", json.loads(send.call_args.args[0].data))
+
+    def test_a_turn_that_only_calls_tools_is_counted(self):
+        # 2026-12-23, OpenCode 2.5.1 on the box: its 11.3 MB chat of images was refused as about 4.5 million tokens,
+        # where it was some 400,000, because the engine could not count it and the size decided
+        p = self.proxy
+        msgs = opencode_turns(3)
+        data = json.dumps({"model": NAME, "messages": msgs, "stream": True}).encode()
+        with patch.object(p, "_api_key", return_value="unused"), \
+                patch.object(p.urllib.request, "urlopen", side_effect=nano_tokenize) as send:
+            self.assertEqual(p.tokenize_count(data, CHAT), 77 + 3 * p._image_tokens(64, 64))
+        sent = json.loads(send.call_args.args[0].data)["messages"]
+        calls = [m for m in sent if m.get("tool_calls")]
+        self.assertEqual(len(calls), 3)
+        self.assertEqual([m for m in calls if "content" in m], [])        # left out, the None the chat route reads
+        self.assertEqual([m["tool_calls"] for m in calls], [m["tool_calls"] for m in msgs if m.get("tool_calls")])
+        self.assertEqual([m["content"] for m in sent if m["role"] == "assistant" and not m.get("tool_calls")],
+                         ["Done."] * 3)
+        # only that shape: a null turn that calls nothing, or an empty list of calls, goes as it came (the engine
+        # refuses both with or without the key, the chat route as its count does)
+        for odd in ({"role": "assistant", "content": None}, {"role": "assistant", "content": None, "tool_calls": []}):
+            with self.subTest(turn=odd), patch.object(p, "_api_key", return_value="unused"), \
+                    patch.object(p.urllib.request, "urlopen", side_effect=nano_tokenize) as send:
+                body = json.dumps({"model": NAME, "messages": [{"role": "user", "content": "Hi"}, odd,
+                                                               {"role": "user", "content": "Go on"}]}).encode()
+                p.tokenize_count(body, CHAT)
+                self.assertEqual(json.loads(send.call_args.args[0].data)["messages"][1], odd)
+        # another lane's engine counts the body as its client wrote it
+        p._SERVED.update(names=("qwen3.8-27b",), engine="sglang")
+        with patch.object(p, "_api_key", return_value="unused"), patch.object(p.urllib.request, "urlopen") as send:
+            send.return_value.read.return_value = b'{"count": 77}'
+            p.tokenize_count(data, CHAT)
+        self.assertEqual([m["content"] for m in json.loads(send.call_args.args[0].data)["messages"]
+                          if m.get("tool_calls")], [None] * 3)
+
+    def guard(self, path, body, pool=100_000):
+        """The size guard on this body while the engine cannot count it: the refusal's message, or None."""
+        p = self.proxy
+        handler = Mock(path=path, _pair_alt=None, _peer="test")
+        handler._floor_refused.return_value = False
+        handler._stopped_now.return_value = True          # stop right after the guard: no generation leaves the test
+        failed = urllib.error.HTTPError("http://engine/tokenize", 400, "Bad Request", {}, io.BytesIO(b"{}"))
+        with patch.object(p, "pool_tokens", return_value=pool), patch.object(p, "floor_refusal", return_value=None), \
+                patch.object(p, "_api_key", return_value="unused"), patch.object(p, "log"), \
+                patch.object(p, "lane_ceiling", return_value=0), \
+                patch.object(p.urllib.request, "urlopen", side_effect=failed) as send:
+            self.assertGreater(p.nomination_estimate(len(body), pool), p.prompt_limit(pool))
+            p.H._forward(handler, body, False)
+            send.assert_called_once()                       # asked to count, it could not
+        if handler._answer.called:
+            return json.loads(handler._answer.call_args.args[2])["error"]["message"]
+        handler._stopped_now.assert_called_once()
+        return None
+
+    def test_a_count_that_fails_prices_images_as_images(self):
+        # 4 images of 80 kB of base64: 128,000 tokens by size, against 92,000 usable, where they cost 48 and the
+        # text some 800
+        self.assertIsNone(self.guard(CHAT, json.dumps({"model": NAME, "messages": opencode_turns(4, pad=60_000),
+                                                       "stream": True}).encode()))
+        # Claude Code's, the images inside its tool results
+        msgs = [{"role": "user", "content": "Read the maps."}]
+        for i in range(4):
+            msgs += [{"role": "assistant", "content": [{"type": "tool_use", "id": f"t{i}", "name": "read", "input": {}}]},
+                     {"role": "user", "content": [{"type": "tool_result", "tool_use_id": f"t{i}", "content": [
+                         {"type": "image", "source": {"type": "base64", "media_type": "image/png",
+                                                      "data": png(64, 64, 60_000)}}]}]}]
+        self.assertIsNone(self.guard("/v1/messages", json.dumps({"model": NAME, "max_tokens": 64,
+                                                                  "messages": msgs}).encode()))
+
+    def test_a_count_that_fails_still_judges_text_by_its_size(self):
+        message = self.guard(CHAT, json.dumps({"model": NAME, "messages": [
+            {"role": "user", "content": "word " * 60_000}]}).encode())
+        self.assertIn("by size", message)
+        # an image by a link has no bytes in the body to price, one whose header is not read no known cost, and
+        # another medium no bound: their bytes are judged as before
+        link = {"type": "image_url", "image_url": {"url": "https://example.com/" + "a" * 300_000 + ".png"}}
+        unread = {"type": "image_url", "image_url": {"url": "data:image/png;base64," + "QUFB" * 80_000}}
+        pdf = {"type": "document", "source": {"type": "base64", "media_type": "application/pdf",
+                                              "data": base64.b64encode(b"%PDF-1.7\n" + b"\0" * 240_000).decode()}}
+        for path, part in ((CHAT, link), (CHAT, unread), ("/v1/messages", pdf)):
+            with self.subTest(part=str(part)[:60]):
+                self.assertIn("by size", self.guard(path, json.dumps({"model": NAME, "max_tokens": 64, "messages": [
+                    {"role": "user", "content": [part]}]}).encode()))
 
     def test_nano_image_tokens_use_the_merged_grid_with_row_markers(self):
         p = self.proxy

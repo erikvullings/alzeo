@@ -30,7 +30,7 @@ LANES = {"qwen4-35b-fp8": ("Qwen4 35B-A3B FP8 (DGX Spark)", "qwen4-35b-a3b-fp8")
 
 
 def provider(base_url, key_file, ctx, out, name, lane="qwen4-35b-fp8"):
-    """The provider block. The model reads images (the unit's --vision, 50 a request at most), so opencode may attach
+    """The provider block. The model reads images (the unit's --vision, 20 a request at most), so opencode may attach
     one."""
     title, served = LANES[lane]
     return {
