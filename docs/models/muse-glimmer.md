@@ -9,6 +9,8 @@ With a 1M engine window and one request slot, the median of three greedy batch m
 roughly 8K-token prompts had a median aggregate output of 68.91 tok/s including prefill.
 This is not a quality evaluation or a comparison against another lane.
 
+- Alternative: `muse-glimmer-derisked`, Blackfrost Research's refusal-reduced fine-tune, packed into
+  NVFP4 on the box for security and defense research ([details](../muse-glimmer-lane.md#the-derisked-target))
 - Switch: prepare with `./lanes/prepare-lane.sh muse-glimmer`, then run `./switch-model.sh muse-glimmer`.
   This enables Muse at boot; run the printed stop/start commands or reboot to load it now.
   Alternatively use cockpit Load.

@@ -4,8 +4,9 @@ This lane serves `meta-models/Muse-Glimmer-1.5-30B-NVFP4` as `muse-glimmer-1.5-3
 matching DFlash-2 assistant `meta-models/Muse-Glimmer-1.5-30B-NVFP4-assistant`. Both public,
 ungated model cards declare Apache-2.0. The installer pins target revision
 `10be8b0abc62ea899ac715f7d9ad29517b203604` (17,401,429,896 bytes) and assistant revision
-`29586efd3008f8df8f0c6fd573ec283e3cd85e43` (1,870,223,840 bytes), about 19.27 GB total. The
-separate refusal-reduced DERISKED checkpoint is not included.
+`29586efd3008f8df8f0c6fd573ec283e3cd85e43` (1,870,223,840 bytes), about 19.27 GB total. An
+alternative target, `muse-glimmer-derisked`, serves Blackfrost Research's refusal-reduced fine-tune
+under the same name and draft; see [The DERISKED target](#the-derisked-target).
 
 Selecting or loading this lane opts into the NVFP4 checkpoint; it does not change the default
 model merely by installing its unit. NVFP4 can change answers compared with the upstream BF16
@@ -87,13 +88,55 @@ checkpoints and starts its unit. To switch from a terminal after an on-demand in
 Muse at boot but does not stop the current lane or start Muse: run the stop/start commands it prints,
 or reboot. Switch back with the target for the lane you want.
 
-The installer accepts `MUSE_GLIMMER_TARGET=muse-glimmer` to select the pinned default explicitly;
-that is the only supported target today. Unknown target names are refused, not interpreted as
-arbitrary checkpoint URLs. The default pairs the target and draft revisions listed above. A future
+The installer accepts `MUSE_GLIMMER_TARGET=muse-glimmer` (the default) or
+`MUSE_GLIMMER_TARGET=muse-glimmer-derisked`. Unknown target names are refused, not interpreted as
+arbitrary checkpoint URLs. Each target pairs with the draft revision listed above. A further
 fine-tune must be added as a separately named, pinned target with a verified compatible draft and
 its own fetch, switch, client and cockpit paths; sharing the Muse name alone does not establish
-tokenizer, quantization or drafter compatibility. Follow the repository's `add-model-lane` skill
-to validate it and preserve the existing default. No alternative checkpoint is included here.
+tokenizer, quantization or drafter compatibility. Follow the repository's `add-model-lane` skill.
+
+## The DERISKED target
+
+`muse-glimmer-derisked` serves
+[Blackfrost-Research/Muse-Glimmer-1.5-30B-DERISKED](https://huggingface.co/Blackfrost-Research/Muse-Glimmer-1.5-30B-DERISKED)
+@ `6161a64cebc788f653c3f2f06a8d487b6c1af7b7`, an Apache-2.0 fine-tune of Meta Models' Muse
+Glimmer 1.5 30B whose refusal behaviour was reduced upstream. It is offered for security and defense
+research. Meta's usage policy for the base model forbids removing its safety measures; Blackfrost's
+repository does not carry that policy. Check that your use is allowed before you select it.
+
+Blackfrost publishes BF16 only, and no NVFP4 of it is published, so the box makes one:
+
+1. `./switch-model.sh muse-glimmer-derisked` (or the cockpit Load) fetches Meta's NVFP4 checkpoint,
+   the draft and the BF16 source (about 62 GB) at their pins.
+2. `lanes/install-muse-glimmer.sh --build` runs `lanes/muse-glimmer-derisked-quant.py` in the lane's
+   pinned SGLang image (ModelOpt 0.49.0, torch 2.15.0), without network, as your user, capped at
+   24 GiB of memory. It packs the fine-tuned text weights round-to-nearest into NVFP4 blocks of 16,
+   sharing `weight_scale_2` across the fused QKV/gate and gate/up groups exactly as Meta's checkpoint
+   does, and takes Meta's activation scales, vision tower, configs and index, and Blackfrost's
+   tokenizer, chat template, generation config and LICENSE. No calibration runs, so the output is
+   deterministic.
+3. It writes into a `.partial` folder, checks every file against the pinned SHA-256 manifest
+   `lanes/muse-glimmer-derisked.sha256`, writes a receipt and renames the folder to
+   `~/.cache/huggingface/alzeo/muse-glimmer-derisked-nvfp4-6161a64cebc7` (about 17 GB).
+4. Only after that check passes does it delete the BF16 source revision from the Hugging Face cache,
+   and nothing else. If any step fails, the source stays, so a re-run resumes; an already verified
+   output is not rebuilt.
+
+The preflight needs about 62 + 17 GB on the cache's disk and 32 GiB of available memory; if the
+running Muse unit leaves less, stop it first. Uninstalling the lane removes the packed folder.
+
+Measured on Spark-1 (DGX Spark GB10, 2026-12-23): the source download took 7 min 28 s; packing and
+hashing took 382 s beside a serving Muse unit (182 s for the shards alone on an idle box), with a
+peak of 15.1 GiB GPU memory and 23.9 GiB RSS. SGLang loads either checkpoint in about 130 s. With
+the same unit flags and DFlash-2 drafting 16 tokens:
+
+| Target | 1 request tok/s | accept length | 8 requests total tok/s | accept length | GSM8K, first 50 |
+|---|---|---|---|---|---|
+| `muse-glimmer` | 37.4 | 3.20 | 137.7 | 3.48 | 50/50 |
+| `muse-glimmer-derisked` | 39.2 | 3.35 | 137.8 | 3.64 | 49/50 |
+
+These are short spot checks, not a quality evaluation; the draft was trained on Meta's model, not on
+the fine-tune.
 
 ## Validation and benchmark status
 

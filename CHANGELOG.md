@@ -6,8 +6,14 @@
   DGX Spark systems. The first Load downloads the pinned checkpoints and image; installing
   the lane does not change the default model. Eight requests share one 1,064,960-token KV
   pool, so they cannot each use a near-1M context at the same time. Image and video input,
-  the BF16 model and the DERISKED alternative are not supported by this lane.
+  and the BF16 model are not supported by this lane.
   See [the lane guide](docs/muse-glimmer-lane.md) for measurements and limits.
+- Add `muse-glimmer-derisked`, an alternative Muse Glimmer target for security and defense research:
+  Blackfrost Research's Apache-2.0 fine-tune whose refusals were reduced upstream. Its first Load
+  downloads the 62 GB BF16 source, packs it into NVFP4 on the box with a pinned, deterministic
+  recipe (about 3 to 7 minutes on a Spark), checks the result against a pinned manifest and then
+  deletes the source. It uses the same draft, flags and served name; Meta's checkpoint stays the
+  default. See [the DERISKED target](docs/muse-glimmer-lane.md#the-derisked-target).
 
 ## v1.70.0 (2026-12-22): Mistral 5 Nano with Alzeo GB10 Engine on a single 128 GB Spark
 
