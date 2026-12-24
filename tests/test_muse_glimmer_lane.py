@@ -138,6 +138,21 @@ class TheStagedUnit(unittest.TestCase):
         (packed / "alzeo-quant-receipt.json").write_text("{}")
         self.assertEqual(needs(), "")
 
+    def test_a_host_cache_under_a_folder_named_alzeo_reads_snapshots_as_snapshots(self):
+        """Only the container's own alzeo folder is a packed checkpoint: a host cache at /srv/alzeo/hf made every
+        snapshot ask for a receipt (review of #110)."""
+        hf = self.t / "alzeo" / "hf"
+        snap = hf / "hub" / f"models--{PINS['MUSE_DRAFT_REPO'].replace('/', '--')}" / "snapshots" / PINS["MUSE_DRAFT_REV"]
+        snap.mkdir(parents=True)
+        (snap / "model.safetensors.index.json").write_text('{"weight_map": {"weight": "model.safetensors"}}')
+        (snap / "model.safetensors").write_bytes(b"weights")
+        r = subprocess.run(
+            ["bash", "-c", f'. "{REPO}/lanes/lanes.sh"; ckpt_served(){{ :; }}; unit_path_needs "$1" "$2"', "test",
+             f"/root/.cache/huggingface/hub/models--{PINS['MUSE_DRAFT_REPO'].replace('/', '--')}/snapshots/"
+             f"{PINS['MUSE_DRAFT_REV']}", str(hf)],
+            capture_output=True, text=True, env={"PATH": "/usr/bin:/bin", "HOME": str(self.home)}, timeout=30)
+        self.assertEqual(r.stdout.strip(), "", r.stdout + r.stderr)
+
     def test_the_unit_cache_reader_resolves_its_absolute_dflash_snapshot(self):
         result = self.stage()
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
@@ -565,6 +580,58 @@ class TheClientConfiguration(unittest.TestCase):
             result = subprocess.run(["bash", "-c", stopped], capture_output=True, text=True, timeout=30)
             self.assertNotEqual(result.returncode, 0)
             self.assertIn("ERROR: Muse did not become ready within five minutes", result.stderr)
+
+
+
+class TheInstallClientsFollow(unittest.TestCase):
+    """install.sh names the Muse entry after the checkpoint the unit serves, and muse_clients_follow renames it once
+    the lane's installer put in the unit for the other one (review of #110: a re-run relabelled DERISKED as Meta's)."""
+
+    def follow(self, derisked, choice, oc=1):
+        d = pathlib.Path(tempfile.mkdtemp(prefix="muse-follow-"))
+        self.addCleanup(shutil.rmtree, d, True)
+        (d / "lanes").mkdir()
+        shutil.copy(INSTALLER, d / "lanes/install-muse-glimmer.sh")
+        log = d / "switch.log"
+        (d / "switch-model.sh").write_text(f'#!/bin/bash\necho "$*" >> "{log}"\n')
+        (d / "switch-model.sh").chmod(0o755)
+        path = f"/root/.cache/huggingface/{PINS['MUSE_DERISKED_DIR']}" if derisked else PINS["MUSE_REPO"]
+        unit = d / "qwen38-muse-glimmer.service"
+        unit.write_text(f"ExecStart=/bin/bash -c 'exec docker run x --model-path {path} --port 30000'\n")
+        sh = (REPO / "install.sh").read_text()
+        start = sh.index("muse_clients_follow(){")
+        fn = sh[start:sh.index("\n}\n", start) + 3]
+        r = subprocess.run(["bash", "-c", f'set -eu\n. "{REPO}/lanes/lanes.sh"\nREPO_DIR="{d}"\n'
+                            f'MUSE_GLIMMER_UNIT_PATH="{unit}"\nMUSE_GLIMMER_POINT_CHOICE={choice}\nOC_MUSE_GLIMMER={oc}\n'
+                            + fn + '\nmuse_clients_follow\necho "NOW=$MUSE_GLIMMER_POINT_CHOICE"\n'],
+                           capture_output=True, text=True, timeout=30, env={"PATH": "/usr/bin:/bin"})
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        return r.stdout, log.read_text() if log.exists() else ""
+
+    def test_the_entry_follows_a_unit_that_names_the_other_checkpoint(self):
+        out, calls = self.follow(derisked=True, choice="muse-glimmer")
+        self.assertEqual(calls, "muse-glimmer-derisked --clients\n")
+        self.assertIn("NOW=muse-glimmer-derisked", out)
+        out, calls = self.follow(derisked=False, choice="muse-glimmer-derisked")
+        self.assertEqual(calls, "muse-glimmer --clients\n")
+
+    def test_the_same_checkpoint_or_no_entry_runs_nothing(self):
+        self.assertEqual(self.follow(derisked=True, choice="muse-glimmer-derisked")[1], "")
+        out, calls = self.follow(derisked=True, choice="muse-glimmer", oc=0)
+        self.assertEqual(calls, "")
+        self.assertIn("NOW=muse-glimmer-derisked", out)
+
+    def test_install_names_the_entry_by_the_unit_and_follows_after_each_install(self):
+        sh = (REPO / "install.sh").read_text()
+        self.assertIn('muse_glimmer_target "$MUSE_GLIMMER_UNIT_PATH"', sh)
+        self.assertNotIn("--label muse-glimmer ", sh)
+        self.assertNotIn("OC_POINT_CHOICE=muse-glimmer;", sh)
+        self.assertIn('--label "$MUSE_GLIMMER_POINT_CHOICE"', sh)
+        self.assertIn('OC_POINT_CHOICE="$MUSE_GLIMMER_POINT_CHOICE"', sh)
+        for head in ('    side_install muse-glimmer "$(side_mode', '      if side_install muse-glimmer "$MUSE_GLIMMER_MODE"'):
+            start = sh.index(head)
+            near = [ln.strip() for ln in sh[start:start + 900].splitlines()]
+            self.assertIn("muse_clients_follow", near, head)
 
 
 if __name__ == "__main__":

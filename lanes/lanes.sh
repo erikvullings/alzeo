@@ -375,11 +375,17 @@ docker_probe(){  # same argv as docker
 # (/root/.cache/huggingface/..., as a unit that mounts the host's cache there names its GGUF) is read where
 # that mount puts it on the host, as the snapshot paths below.
 unit_path_needs(){  # $1 the path as the unit names it, $2 the cache the unit mounts (its hf)
-  local f="$1" dir rev repo
+  local f="$1" dir rev repo packed=""
+  # a checkpoint packed on this box (install-muse-glimmer.sh), told by the container's path before it is read on the
+  # host: a host cache under a folder named alzeo must not make every snapshot read as one (review of #110)
+  case "$f" in /root/.cache/huggingface/alzeo/*) packed=1 ;; esac
   case "$f" in /root/.cache/huggingface/*) f="$2${f#/root/.cache/huggingface}" ;; esac
+  if [ -n "$packed" ]; then
+    # whole once its packing verified it and wrote its receipt
+    [ -f "${f%/}/alzeo-quant-receipt.json" ] || echo "path $f"
+    return 0
+  fi
   case "$f" in
-    # a checkpoint packed on this box (install-muse-glimmer.sh): whole once its packing verified it and wrote its receipt
-    */alzeo/*) [ -f "${f%/}/alzeo-quant-receipt.json" ] || echo "path $f" ;;
     */hub/models--*/snapshots/*)
       dir="${f%%/snapshots/*}"; rev="${f##*/snapshots/}"; rev="${rev%/}"
       if [[ "$rev" =~ ^[0-9a-f]{40}$ ]]; then

@@ -1255,6 +1255,8 @@ class TheOtherLanesAndTheirProofs(unittest.TestCase):
                   + f'unsloth_clients_follow(){{ echo "clients follow" >> "{log}"; }}\n'
                   # the Qwen4 lane's entry follows its unit after its install (v1.64.5), proved in test_qwen4_35b_lane.py
                   + 'qwen4_clients_follow(){ :; }\n'
+                  # the Muse Glimmer lane's entry follows its unit too (review of #110), proved in test_muse_glimmer_lane.py
+                  + 'muse_clients_follow(){ :; }\n'
                   + self.MODES.replace("/etc/systemd/system/", f"{unit_dir}/") + self.HELD +
                   f'prove_text_lane(){{ echo "prove $*" >> "{log}"; case "$1" in {prove_fail or "__none__"}) return 1 ;; esac; }}\n'
                   f'REPO_DIR="{repo}"; CONFIG_DIR="{t}"; LANE=27b; UNIT_NAME=qwen38-sglang.service; SMOKE_MODEL=qwen3.8-27b\n'
