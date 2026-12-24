@@ -1,6 +1,6 @@
 # Changelog
 
-## v1.70.1 (2026-12-24): the TensorFold lanes sample as each model's card says, and a conversation past 20 images goes on
+## v1.70.1 (2026-12-24): fixes for the Mistral 5 Nano lane, and the TensorFold lanes sample as each model's card says and go on past 20 images
 
 On the Qwen4 35B-A3B FP8 and Cyber-Frost 35B FP8 lanes, a request that sets no sampling now gets the model's own for
 its mode, where the units gave the recipe's temperature 0.6 to every request, and a request holds 20 images at most,
