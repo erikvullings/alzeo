@@ -1028,8 +1028,8 @@ case "$_ENV_QWEN4_35B_TARGET" in
   *) die "QWEN4_35B_TARGET takes qwen4-35b (RadixArk's NVFP4) or qwen4-35b-uncensored (dealignai's), got: $_ENV_QWEN4_35B_TARGET" ;;
 esac
 case "$_ENV_MUSE_GLIMMER_TARGET" in
-  ""|muse-glimmer) ;;
-  *) die "MUSE_GLIMMER_TARGET takes muse-glimmer, got: $_ENV_MUSE_GLIMMER_TARGET" ;;
+  ""|muse-glimmer|muse-glimmer-derisked) ;;
+  *) die "MUSE_GLIMMER_TARGET takes muse-glimmer (Meta's NVFP4) or muse-glimmer-derisked (Blackfrost's, packed into NVFP4 on this box), got: $_ENV_MUSE_GLIMMER_TARGET" ;;
 esac
 # A terminal opened before its account joined the docker group has none of the group's rights: the
 # run goes on with them from here, where it has printed and exported nothing yet (lanes.sh). An

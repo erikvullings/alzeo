@@ -29,12 +29,14 @@
 #   ./switch-model.sh qwen4-35b       # RadixArk/Qwen4-35B-A3B-NVFP4 (Qwen's tokenizer inside) and its DFlash2 draft (SGLang's own image for Qwen4)
 #   ./switch-model.sh qwen4-35b-uncensored  # dealignai's uncensored Qwen4-35B-A3B in its own NVFP4, same draft, same flags (SGLang's own image for Qwen4)
 #   ./switch-model.sh qwen4-35b-fp8   # Qwen/Qwen4-35B-A3B-FP8 and RadixArk's DFlash2 draft (TensorFold as MiaAI-Lab's recipe builds it)
+#   ./switch-model.sh muse-glimmer-derisked  # Blackfrost's Muse Glimmer fine-tune (refusals reduced upstream; for security/defense
+#                                     # research), packed into NVFP4 on this box from its BF16 source, which is then removed
 #   ./switch-model.sh cyber-frost-35b # Blackfrost-AI/Cyber-Frost-35B-FP8 and its DFlash2 draft (the same image; a variant, its refusals reduced)
 #   ./switch-model.sh deepseek-v41    # Baekpica/DeepSeek-V4.1-Flash-1214-VQ-GGUF, DeepSeek's Engram beside it (ds4-dfm-rs; beta, the box alone)
 #   ./switch-model.sh <target> --fetch  # that target's checkpoint only, into the cache; nothing else changes
 #   ./switch-model.sh mistral-5-nano  # Mistral 5 Nano on GB10, text and images
 #   ./switch-model.sh mistral-5-nano --select  # point managed clients at Nano, keeping the boot lane and running model
-#   ./switch-model.sh <flash-local|flash-unsloth|flash-unsloth-iq3|deepseek-v41|mistral-5-nano|muse-glimmer> --clients
+#   ./switch-model.sh <flash-local|flash-unsloth|flash-unsloth-iq3|deepseek-v41|mistral-5-nano|muse-glimmer|muse-glimmer-derisked> --clients
 #                                     # that lane's clients for its unit's window; nothing else
 #   ./switch-model.sh <qwen4-35b|qwen4-35b-uncensored> --clients
 #                                     # the Qwen4 35B-A3B entry's name for the checkpoint its unit names; nothing else
@@ -95,7 +97,7 @@ _ENV_HF_CACHE="${HF_CACHE:-}"      # before the pins below give it install.sh's 
 # 27B lane and restarting what follows it, where the usage was all anyone wanted (found
 # in review, 2026-09-24). MODEL_CHOICE= still names one, as install.sh takes it.
 CHOICE="${1:-${MODEL_CHOICE:-}}"
-case "$CHOICE" in stock|uncensored|fp8|uncensored-fp8|arete|daisyrose|flash|flash-nvda|flash-uncensored|image|image-turbo|video|kolibri|kolibri-nvfp4|nemotron|nemotron-super|flash-local|ornith-122b|flash-unsloth|flash-unsloth-iq3|image-h3|transcribe|lfm25|lfm3|inkling|muse-glimmer|qwen4-35b|qwen4-35b-uncensored|qwen4-35b-fp8|cyber-frost-35b|deepseek-v41|mistral-5-nano) ;; *) printf 'usage: ./switch-model.sh <stock|uncensored|fp8|uncensored-fp8|arete|daisyrose|flash|flash-nvda|flash-uncensored|image|image-turbo|video|kolibri|kolibri-nvfp4|nemotron|nemotron-super|flash-local|ornith-122b|flash-unsloth|flash-unsloth-iq3|image-h3|transcribe|lfm25|lfm3|inkling|muse-glimmer|qwen4-35b|qwen4-35b-uncensored|qwen4-35b-fp8|cyber-frost-35b|deepseek-v41|mistral-5-nano> [--fetch]\n       ./switch-model.sh <flash-local|flash-unsloth|flash-unsloth-iq3|deepseek-v41|mistral-5-nano|muse-glimmer|qwen4-35b|qwen4-35b-uncensored> --clients\n' >&2; [ -z "$CHOICE" ] && exit 2; die "unknown target: $CHOICE" ;; esac
+case "$CHOICE" in stock|uncensored|fp8|uncensored-fp8|arete|daisyrose|flash|flash-nvda|flash-uncensored|image|image-turbo|video|kolibri|kolibri-nvfp4|nemotron|nemotron-super|flash-local|ornith-122b|flash-unsloth|flash-unsloth-iq3|image-h3|transcribe|lfm25|lfm3|inkling|muse-glimmer|muse-glimmer-derisked|qwen4-35b|qwen4-35b-uncensored|qwen4-35b-fp8|cyber-frost-35b|deepseek-v41|mistral-5-nano) ;; *) printf 'usage: ./switch-model.sh <stock|uncensored|fp8|uncensored-fp8|arete|daisyrose|flash|flash-nvda|flash-uncensored|image|image-turbo|video|kolibri|kolibri-nvfp4|nemotron|nemotron-super|flash-local|ornith-122b|flash-unsloth|flash-unsloth-iq3|image-h3|transcribe|lfm25|lfm3|inkling|muse-glimmer|muse-glimmer-derisked|qwen4-35b|qwen4-35b-uncensored|qwen4-35b-fp8|cyber-frost-35b|deepseek-v41|mistral-5-nano> [--fetch]\n       ./switch-model.sh <flash-local|flash-unsloth|flash-unsloth-iq3|deepseek-v41|mistral-5-nano|muse-glimmer|muse-glimmer-derisked|qwen4-35b|qwen4-35b-uncensored> --clients\n' >&2; [ -z "$CHOICE" ] && exit 2; die "unknown target: $CHOICE" ;; esac
 # --fetch: the target's checkpoint only, fetched as a switch fetches it (the cache first,
 # resumable, its room checked), and nothing else: no unit, no boot, no engine, no record.
 # Library's Download runs it, and a lane installed without its weights gets them so.
@@ -125,9 +127,9 @@ case "${2:-}" in
     [ "$CHOICE" = mistral-5-nano ] || die "--select is available for mistral-5-nano"
     CLIENTS_ONLY=1; NANO_SELECT=1 ;;
   --clients)
-    case "$CHOICE" in flash-local|flash-unsloth|flash-unsloth-iq3|deepseek-v41|mistral-5-nano|muse-glimmer|qwen4-35b|qwen4-35b-uncensored) CLIENTS_ONLY=1 ;;
-      *) die "--clients is for flash-local, flash-unsloth, flash-unsloth-iq3, deepseek-v41, mistral-5-nano, muse-glimmer and qwen4-35b targets" ;; esac ;;
-  *) die "unknown option: $2 (the options are --fetch, --select for mistral-5-nano, and --clients for flash-local, flash-unsloth, flash-unsloth-iq3, deepseek-v41, mistral-5-nano, muse-glimmer, qwen4-35b and qwen4-35b-uncensored)" ;;
+    case "$CHOICE" in flash-local|flash-unsloth|flash-unsloth-iq3|deepseek-v41|mistral-5-nano|muse-glimmer|muse-glimmer-derisked|qwen4-35b|qwen4-35b-uncensored) CLIENTS_ONLY=1 ;;
+      *) die "--clients is for flash-local, flash-unsloth, flash-unsloth-iq3, deepseek-v41, mistral-5-nano, muse-glimmer, muse-glimmer-derisked and qwen4-35b targets" ;; esac ;;
+  *) die "unknown option: $2 (the options are --fetch, --select for mistral-5-nano, and --clients for flash-local, flash-unsloth, flash-unsloth-iq3, deepseek-v41, mistral-5-nano, muse-glimmer, muse-glimmer-derisked, qwen4-35b and qwen4-35b-uncensored)" ;;
 esac
 fetched(){  # $1 what: in --fetch mode the checkpoint is in the cache, and the run ends here
   # The cockpit offers to stop a switch until this line (its Job.committed): past it the unit is rewritten and
@@ -2224,7 +2226,7 @@ muse_wait_for_client_reconcile(){
   return 1
 }
 
-if [ "$CHOICE" = "muse-glimmer" ]; then
+if [ "$CHOICE" = "muse-glimmer" ] || [ "$CHOICE" = "muse-glimmer-derisked" ]; then
   [ -f "$MUSE_GLIMMER_UNIT" ] || die "the Muse Glimmer 1.5 30B lane is not installed on this box. Install it once: ./install.sh --with-muse-glimmer (20 GiB of weights and a 60 GiB image budget)"
   if [ "$CLIENTS_ONLY" -eq 1 ]; then
     [ ! -f "$CONFIG_DIR/opencode.off" ] || die "opencode integration is off on this box; there are no Muse client limits to reconcile"
@@ -2261,7 +2263,17 @@ if [ "$CHOICE" = "muse-glimmer" ]; then
       --need-gb "$MUSE_GB" --free-gb "$(dl_free_gb "$MUSE_GLIMMER_HF")" \
       || die "the Muse Glimmer $_muse_kind checkpoint could not be verified or fetched (re-run to resume; set HF_TOKEN if it stalls)"
   done
-  fetched "$MUSE_REPO @ ${MUSE_REV:0:12} and $MUSE_DRAFT_REPO @ ${MUSE_DRAFT_REV:0:12}"
+  MUSE_SERVED="$MUSE_REPO"
+  if [ "$CHOICE" = muse-glimmer-derisked ]; then
+    # Blackfrost's checkpoint is packed here from its BF16 source with Meta's activation scales, vision encoder and
+    # configs; the source is removed once the output is verified (install-muse-glimmer.sh --build says how)
+    HF_CACHE="$MUSE_GLIMMER_HF" MUSE_GLIMMER_TARGET="$CHOICE" bash "$REPO_DIR/lanes/install-muse-glimmer.sh" --build \
+      || die "Blackfrost's Muse Glimmer checkpoint could not be packed (the lines above say why; a re-run resumes)"
+    MUSE_SERVED="$(sed -n 's/^MUSE_DERISKED_REPO="\([^"]*\)"$/\1/p' "$REPO_DIR/lanes/install-muse-glimmer.sh") (NVFP4, packed on this box)"
+    fetched "$MUSE_SERVED, $MUSE_REPO @ ${MUSE_REV:0:12} and $MUSE_DRAFT_REPO @ ${MUSE_DRAFT_REV:0:12}"
+  else
+    fetched "$MUSE_REPO @ ${MUSE_REV:0:12} and $MUSE_DRAFT_REPO @ ${MUSE_DRAFT_REV:0:12}"
+  fi
   HF_CACHE="$MUSE_GLIMMER_HF" MUSE_GLIMMER_TARGET="$CHOICE" bash "$REPO_DIR/lanes/install-muse-glimmer.sh" --stage "$MUSE_GLIMMER_STAGE" \
     || { rm -f "$MUSE_GLIMMER_STAGE"; die "the Muse Glimmer unit could not be prepared (the lines above say why)"; }
   MUSE_GLIMMER_REWRITTEN=""
@@ -2291,7 +2303,7 @@ if [ "$CHOICE" = "muse-glimmer" ]; then
   for u in qwen38-sglang.service qwen38-flash.service qwen38-image.service qwen38-video.service qwen38-kolibri.service qwen38-nemotron.service qwen38-nemotron-super.service qwen38-flash-local.service qwen38-ornith-122b.service qwen38-flash-unsloth.service qwen38-image-h3.service qwen38-transcribe.service qwen38-lfm25.service qwen38-lfm3.service qwen38-inkling.service qwen38-qwen4-35b.service qwen38-qwen4-35b-fp8.service qwen38-cyber-frost-35b.service qwen38-deepseek-v41.service qwen38-mistral-5-nano.service; do
     systemctl is-active --quiet "$u" 2>/dev/null && RUNNING="$u"
   done
-  printf '\n'"${C_DONE-}"'Switch queued: %s (%s)'"${C_OFF-}"'\n' "$MUSE_REPO" "$MUSE_GLIMMER_UNIT_NAME"
+  printf '\n'"${C_DONE-}"'Switch queued: %s (%s)'"${C_OFF-}"'\n' "$MUSE_SERVED" "$MUSE_GLIMMER_UNIT_NAME"
   if [ -n "$RUNNING" ]; then
     echo "Effective after:  sudo systemctl stop $RUNNING && sudo systemctl start $MUSE_GLIMMER_UNIT_NAME   (or next reboot)"
   elif systemctl is-active --quiet "$MUSE_GLIMMER_UNIT_NAME" 2>/dev/null; then
