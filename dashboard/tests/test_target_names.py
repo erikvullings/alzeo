@@ -29,6 +29,7 @@ PINS = {"stock": ("install.sh", "STOCK_REPO"), "uncensored": ("install.sh", "UNC
         "transcribe": ("install-transcribe.sh", "TRANSCRIBE_REPO"), "lfm25": ("install-lfm25.sh", "LFM25_REPO"),
         "lfm3": ("install-lfm3.sh", "LFM3_REPO"), "inkling": ("install-inkling.sh", "INKLING_REPO"),
         "muse-glimmer": ("install-muse-glimmer.sh", "MUSE_REPO"),
+        "muse-glimmer-derisked": ("install-muse-glimmer.sh", "MUSE_DERISKED_REPO"),
         "qwen4-35b": ("install-qwen4-35b.sh", "QWEN4_35B_REPO"), "qwen4-35b-uncensored": ("install-qwen4-35b.sh", "QWEN4_35B_UNC_REPO"),
         "qwen4-35b-fp8": ("install-qwen4-35b-fp8.sh", "QWEN4_35B_FP8_REPO"),
         "cyber-frost-35b": ("install-cyber-frost-35b.sh", "CYBER_FROST_35B_REPO"),
@@ -42,12 +43,14 @@ PUBLISHER = {"RadixArk": "RadixArk", "edp1096": "edp1096", "Qwen": "Qwen", "nvid
              "unsloth": "Unsloth", "atakans": "atakans", "mradermacher": "mradermacher", "LiquidAI": "Liquid AI",
              "thinkingmachines": "Thinking Machines", "perplexity-ai": "Perplexity",
              "mistralai": "Mistral AI", "ATH-MaaS": "ATH-MaaS", "Blackfrost-AI": "Blackfrost AI",
-             "Baekpica": "Baekpica", "meta-models": "Meta Models"}
+             "Baekpica": "Baekpica", "meta-models": "Meta Models",
+             "Blackfrost-Research": "Blackfrost Research"}
 # a precision the repository's name does not say: Aleph Alpha's own release of Kolibri-1 is its FP8 build, and
 # Unsloth's GGUF repository holds every quantization of the model, the lane serving its UD-Q4_K_XL folder or its
 # UD-IQ3_XXS one, each read off the folder of the part its installer pins first (PRECISION below); mradermacher's GGUF
-# repository of NVIDIA's speech recognizer holds every quantization too, the lane serving its Q8_0 (v1.51)
-UNSAID = {"kolibri": {"fp8"}, "flash-unsloth": {"ud", "q4", "k", "xl"}, "flash-unsloth-iq3": {"ud", "iq3", "xxs"},
+# repository of NVIDIA's speech recognizer holds every quantization too, the lane serving its Q8_0 (v1.51); Blackfrost
+# Research's DERISKED repository is BF16, packed into NVFP4 on the box
+UNSAID = {"muse-glimmer-derisked": {"nvfp4"}, "kolibri": {"fp8"}, "flash-unsloth": {"ud", "q4", "k", "xl"}, "flash-unsloth-iq3": {"ud", "iq3", "xxs"},
           "transcribe": {"q8", "0"}}
 PRECISION = {"flash-unsloth": "FLASH_UNSLOTH_PART1", "flash-unsloth-iq3": "FLASH_UNSLOTH_IQ3_PART1"}
 
@@ -102,7 +105,8 @@ class EachVersionHasItsOfficialName(unittest.TestCase):
 
     def test_a_versions_button_says_its_precision_and_its_publisher_where_its_lane_has_several(self):
         for target in ("stock", "uncensored", "fp8", "uncensored-fp8", "arete", "daisyrose", "flash", "flash-uncensored",
-                       "flash-nvda", "kolibri", "kolibri-nvfp4", "flash-unsloth", "flash-unsloth-iq3"):
+                       "flash-nvda", "kolibri", "kolibri-nvfp4", "flash-unsloth", "flash-unsloth-iq3",
+                       "muse-glimmer", "muse-glimmer-derisked"):
             with self.subTest(target=target):
                 pub = self.name[target].rsplit(" · ", 1)[1]
                 self.assertTrue(self.short[target].endswith(" · " + pub), self.short[target])
