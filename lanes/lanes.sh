@@ -378,6 +378,8 @@ unit_path_needs(){  # $1 the path as the unit names it, $2 the cache the unit mo
   local f="$1" dir rev repo
   case "$f" in /root/.cache/huggingface/*) f="$2${f#/root/.cache/huggingface}" ;; esac
   case "$f" in
+    # a checkpoint packed on this box (install-muse-glimmer.sh): whole once its packing verified it and wrote its receipt
+    */alzeo/*) [ -f "${f%/}/alzeo-quant-receipt.json" ] || echo "path $f" ;;
     */hub/models--*/snapshots/*)
       dir="${f%%/snapshots/*}"; rev="${f##*/snapshots/}"; rev="${rev%/}"
       if [[ "$rev" =~ ^[0-9a-f]{40}$ ]]; then
@@ -954,6 +956,18 @@ qwen4_35b_target(){  # $1 a unit file, $2 install-qwen4-35b.sh
     echo qwen4-35b-uncensored
   else
     echo qwen4-35b
+  fi
+}
+# The Muse Glimmer checkpoint a unit names (its comments left out): muse-glimmer-derisked when its --model-path is the
+# folder install-muse-glimmer.sh packs Blackfrost's checkpoint into, muse-glimmer for any other; nothing for no unit.
+muse_glimmer_target(){  # $1 a unit file, $2 install-muse-glimmer.sh
+  local dir
+  [ -f "$1" ] || return 0
+  dir="$(sed -n 's/^MUSE_DERISKED_DIR="\([^"]*\)"$/\1/p' "$2" 2>/dev/null | head -1)"
+  if [ -n "$dir" ] && { grep -v '^[[:space:]]*#' "$1" 2>/dev/null || true; } | grep -qE -- "--model-path /root/\.cache/huggingface/${dir//./\\.}( |\$)"; then
+    echo muse-glimmer-derisked
+  else
+    echo muse-glimmer
   fi
 }
 # Its size at the end of an install, for that checkpoint: its checkpoint and draft, and its image at its pull's peak, as
