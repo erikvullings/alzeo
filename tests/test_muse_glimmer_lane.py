@@ -92,7 +92,51 @@ class TheStagedUnit(unittest.TestCase):
         self.assertIn("--speculative-draft-kv-cache-dtype bf16", command)
         self.assertIn("--speculative-num-draft-tokens 16", command)
         self.assertNotIn("--enable-multimodal", command)
-        self.assertNotIn("DERISKED", TEXT)
+
+    def test_the_derisked_target_serves_its_packed_folder_with_the_same_flags(self):
+        result = self.stage()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        default = exec_command(self.output.read_text())
+        result = self.stage(target="muse-glimmer-derisked")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        unit = self.output.read_text()
+        self.assertNotRegex(unit, r"__[A-Z][A-Z0-9_]*__", "an unresolved unit placeholder")
+        packed = f"/root/.cache/huggingface/{PINS['MUSE_DERISKED_DIR']}"
+        self.assertEqual(exec_command(unit),
+                         default.replace(f"--model-path {PINS['MUSE_REPO']} --revision {PINS['MUSE_REV']}",
+                                         f"--model-path {packed}"))
+        self.assertEqual(PINS["MUSE_DERISKED_REPO"], "Blackfrost-Research/Muse-Glimmer-1.5-30B-DERISKED")
+        self.assertRegex(PINS["MUSE_DERISKED_REV"], r"^[0-9a-f]{40}$")
+        self.assertTrue(PINS["MUSE_DERISKED_DIR"].endswith(PINS["MUSE_DERISKED_REV"][:12]))
+
+    def test_an_update_keeps_the_target_the_installed_unit_serves(self):
+        result = self.stage(target="muse-glimmer-derisked")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        derisked = self.output.read_text()
+        (self.units / "qwen38-muse-glimmer.service").write_text(derisked)
+        read = lambda: subprocess.run(
+            ["bash", "-c", f'. "{REPO}/lanes/lanes.sh"; muse_glimmer_target "$1" "$2"', "test",
+             str(self.units / "qwen38-muse-glimmer.service"), str(INSTALLER)],
+            capture_output=True, text=True, env={"PATH": "/usr/bin:/bin", "HOME": str(self.home)}, timeout=30)
+        self.assertEqual(read().stdout.strip(), "muse-glimmer-derisked")
+        self.stage(target="muse-glimmer")
+        (self.units / "qwen38-muse-glimmer.service").write_text(self.output.read_text())
+        self.assertEqual(read().stdout.strip(), "muse-glimmer")
+
+    def test_the_packed_folder_counts_as_present_only_with_its_receipt(self):
+        packed = self.t / "hf" / PINS["MUSE_DERISKED_DIR"]
+        packed.mkdir(parents=True)
+
+        def needs():
+            return subprocess.run(
+                ["bash", "-c", f'. "{REPO}/lanes/lanes.sh"; unit_path_needs "$1" "$2"', "test",
+                 f"/root/.cache/huggingface/{PINS['MUSE_DERISKED_DIR']}", str(self.t / "hf")],
+                capture_output=True, text=True, env={"PATH": "/usr/bin:/bin", "HOME": str(self.home)}, timeout=30,
+            ).stdout.strip()
+
+        self.assertTrue(needs().startswith("path "), "a folder whose packing did not finish is not whole")
+        (packed / "alzeo-quant-receipt.json").write_text("{}")
+        self.assertEqual(needs(), "")
 
     def test_the_unit_cache_reader_resolves_its_absolute_dflash_snapshot(self):
         result = self.stage()
@@ -135,13 +179,63 @@ class TheStagedUnit(unittest.TestCase):
         self.assertLessEqual(conflicts, after)
 
 
+class ThePackedCheckpoint(unittest.TestCase):
+    def setUp(self):
+        quant_spec = importlib.util.spec_from_file_location("mg_quant", REPO / "lanes/muse-glimmer-derisked-quant.py")
+        self.quant = importlib.util.module_from_spec(quant_spec)
+        quant_spec.loader.exec_module(self.quant)
+        self.t = pathlib.Path(tempfile.mkdtemp(prefix="muse-glimmer-packed-"))
+        self.addCleanup(shutil.rmtree, self.t, True)
+        self.out = self.t / "out"
+        self.out.mkdir()
+        (self.out / "config.json").write_text("{}")
+        self.manifest = self.t / "manifest.sha256"
+        self.manifest.write_text(f"{self.quant.sha256(self.out / 'config.json')}  config.json\n")
+        self.source = self.t / "hf/hub/models--Blackfrost-Research--Muse-Glimmer-1.5-30B-DERISKED/snapshots/rev"
+        self.source.mkdir(parents=True)
+
+    def delete(self):
+        return subprocess.run(
+            ["python3", str(REPO / "lanes/muse-glimmer-derisked-quant.py"), "delete-source", "--hf-cache",
+             str(self.t / "hf"), "--repo", "Blackfrost-Research/Muse-Glimmer-1.5-30B-DERISKED", "--revision", "rev",
+             "--out", str(self.out), "--manifest", str(self.manifest)],
+            capture_output=True, text=True, timeout=60)
+
+    def test_the_pinned_manifest_names_each_file_of_the_layout_once(self):
+        manifest = self.quant.read_manifest(REPO / "lanes/muse-glimmer-derisked.sha256")
+        lines = (REPO / "lanes/muse-glimmer-derisked.sha256").read_text().splitlines()
+        self.assertEqual(len(lines), len(manifest))
+        self.assertEqual(set(manifest), set(self.quant.FROM_REFERENCE) | set(self.quant.FROM_SOURCE)
+                         | {f"model-0000{i}-of-00005.safetensors" for i in range(1, 6)})
+        self.assertTrue(all(re.fullmatch(r"[0-9a-f]{64}", d) for d in manifest.values()))
+
+    def test_verify_names_a_file_that_differs_or_is_missing(self):
+        self.assertEqual(self.quant.verify(self.out, self.manifest), [])
+        (self.out / "config.json").write_text('{"changed": 1}')
+        self.assertEqual(self.quant.verify(self.out, self.manifest), ["config.json"])
+        (self.out / "config.json").unlink()
+        self.assertEqual(self.quant.verify(self.out, self.manifest), ["config.json"])
+
+    def test_the_source_is_kept_unless_the_packed_checkpoint_verifies(self):
+        result = self.delete()
+        self.assertNotEqual(result.returncode, 0, "no receipt: the packing did not finish")
+        self.assertIn("its source is kept", result.stderr)
+        (self.out / self.quant.RECEIPT).write_text("{}")
+        (self.out / "config.json").write_text('{"changed": 1}')
+        result = self.delete()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("config.json", result.stderr)
+        self.assertTrue(self.source.is_dir())
+
+
 class TheServiceInstaller(unittest.TestCase):
     def test_main_installer_refuses_an_unknown_target_before_any_install_step(self):
         install = (REPO / "install.sh").read_text()
         start = install.index('case "$_ENV_MUSE_GLIMMER_TARGET" in')
         block = install[start:install.index("\nesac\n", start) + len("\nesac\n")]
         self.assertLess(start, install.index('\nstep "'))
-        for target, accepted in (("", True), ("muse-glimmer", True), ("unverified-finetune", False)):
+        for target, accepted in (("", True), ("muse-glimmer", True), ("muse-glimmer-derisked", True),
+                                 ("unverified-finetune", False)):
             with self.subTest(target=target):
                 result = subprocess.run(
                     ["bash", "-c", 'die(){ echo "$*" >&2; exit 1; }\n' + block],
@@ -394,7 +488,7 @@ class TheClientConfiguration(unittest.TestCase):
         self.assertIn('if [ "$restart_agent" -eq 1 ]; then', reconcile)
 
         start = switch.index("muse_wait_for_client_reconcile(){")
-        end = switch.index('\nif [ "$CHOICE" = "muse-glimmer" ]; then', start)
+        end = switch.index('\nif [ "$CHOICE" = "muse-glimmer" ] || [ "$CHOICE" = "muse-glimmer-derisked" ]; then', start)
         wait_function = switch[start:end]
         with tempfile.TemporaryDirectory(prefix="muse-reconcile-") as directory:
             ready_flag = pathlib.Path(directory) / "ready"
