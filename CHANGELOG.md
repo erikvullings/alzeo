@@ -8,6 +8,7 @@
   pool, so they cannot each use a near-1M context at the same time. Image and video input,
   the BF16 model and the DERISKED alternative are not supported by this lane.
   See [the lane guide](docs/muse-glimmer-lane.md) for measurements and limits.
+
 ## v1.70.1 (2026-12-24): fixes for the Mistral 5 Nano lane, and the TensorFold lanes sample as each model's card says and go on past 20 images
 
 On the Qwen4 35B-A3B FP8 and Cyber-Frost 35B FP8 lanes, a request that sets no sampling now gets the model's own for
