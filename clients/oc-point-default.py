@@ -83,6 +83,9 @@ LABEL = {"stock": "Qwen3.8-27B NVFP4 + DFlash2",
          # head of its checkpoint.
          "inkling": "Inkling 2 Mini + DSpark",
          "muse-glimmer": "Muse Glimmer 1.5 30B NVFP4 + DFlash-2",
+         # Blackfrost Research's DERISKED fine-tune of it (refusals reduced upstream), packed into NVFP4 on the box, the same
+         # draft, flags and served name: named by its publisher.
+         "muse-glimmer-derisked": "Muse Glimmer 1.5 30B DERISKED NVFP4 Blackfrost + DFlash-2",
          # RadixArk's NVFP4 of Qwen's Qwen4-35B-A3B, a lane of its own on SGLang, with RadixArk's DFlash2 draft for it.
          "qwen4-35b": "Qwen4 35B-A3B NVFP4 + DFlash2",
          # dealignai's uncensored Qwen4-35B-A3B in its own NVFP4, the same draft, flags and served name: named by its

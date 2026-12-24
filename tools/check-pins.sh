@@ -115,8 +115,9 @@ eval "$l3line"
 # The Inkling 2 Mini lane's: Thinking Machines' checkpoint and SGLang's inkling-2-mini image, pulled as published.
 iline="$(grep -E '^INKLING_(REPO|REV|IMAGE)=' "$REPO_DIR/lanes/install-inkling.sh")"
 eval "$iline"
-# The Muse Glimmer lane's: the upstream NVFP4 target, DFlash assistant and Muse-enabled image.
-mline="$(grep -E '^MUSE_(REPO|REV|DRAFT_REPO|DRAFT_REV|IMAGE)=' "$REPO_DIR/lanes/install-muse-glimmer.sh")"
+# The Muse Glimmer lane's: the upstream NVFP4 target, DFlash assistant and Muse-enabled image, and Blackfrost's BF16
+# checkpoint its muse-glimmer-derisked target packs on the box.
+mline="$(grep -E '^MUSE_(REPO|REV|DRAFT_REPO|DRAFT_REV|IMAGE|DERISKED_REPO|DERISKED_REV)=' "$REPO_DIR/lanes/install-muse-glimmer.sh")"
 eval "$mline"
 # The Qwen4 35B-A3B lane's: RadixArk's NVFP4 and its DFlash2 draft, and SGLang's qwen4 image, pulled as published.
 qline="$(grep -E '^QWEN4_35B_(REPO|REV|UNC_REPO|UNC_REV|DRAFT_REPO|DRAFT_REV|IMAGE)=' "$REPO_DIR/lanes/install-qwen4-35b.sh")"
@@ -666,6 +667,7 @@ check_model  inkling        "$INKLING_REPO" "$INKLING_REV"
 echo "Muse Glimmer 1.5 30B lane"
 check_model  muse-glimmer   "$MUSE_REPO" "$MUSE_REV"
 check_model  muse-glimmer-draft "$MUSE_DRAFT_REPO" "$MUSE_DRAFT_REV"
+check_model  muse-glimmer-derisked "$MUSE_DERISKED_REPO" "$MUSE_DERISKED_REV"
 echo "Qwen4 35B-A3B lane"
 check_model  qwen4-35b       "$QWEN4_35B_REPO" "$QWEN4_35B_REV"
 check_model  qwen4-35b-draft "$QWEN4_35B_DRAFT_REPO" "$QWEN4_35B_DRAFT_REV"

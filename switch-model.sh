@@ -2147,7 +2147,9 @@ muse_update_clients(){
   [ -f "$CONFIG_DIR/opencode.json" ] || { echo "ERROR: missing $CONFIG_DIR/opencode.json" >&2; return 1; }
   before="$({ cat "$CONFIG_DIR/opencode.json" "$HOME/.config/opencode/opencode.json" "$HOME/.config/opencode/opencode.jsonc" 2>/dev/null || true; } | sha256sum)"
   limits="$("$REPO_DIR/clients/oc-limits.sh" muse-glimmer "$window")" || return 1
-  name="$(python3 "$REPO_DIR/clients/oc-point-default.py" --label muse-glimmer "$window" || true)"
+  # the entry's name for the checkpoint the unit in place names
+  name="$(python3 "$REPO_DIR/clients/oc-point-default.py" --label \
+    "$(muse_glimmer_target "$MUSE_GLIMMER_UNIT" "$REPO_DIR/lanes/install-muse-glimmer.sh")" "$window" || true)"
   port="$({ grep -m1 -oE 'PROXY_PORT=[0-9]+|keepalive-proxy.py [0-9]+' /etc/systemd/system/qwen38-keepalive.service 2>/dev/null || true; } | grep -oE '[0-9]+$' || true)"
   source="$(mktemp)"
   if ! python3 "$REPO_DIR/clients/oc-muse-glimmer.py" "http://127.0.0.1:${port:-30001}/v1" "$CONFIG_DIR/api-key" \
@@ -2250,9 +2252,22 @@ if [ "$CHOICE" = "muse-glimmer" ] || [ "$CHOICE" = "muse-glimmer-derisked" ]; th
   if [ -f "$REPO_DIR/lanes/hf-progress.py" ]; then
     MUSE_PROGRESS_ARGS=(-v "$REPO_DIR/lanes/hf-progress.py:/opt/qwen38/hf-progress.py:ro")
   fi
+  MUSE_SERVED="$MUSE_REPO"
+  [ "$CHOICE" != muse-glimmer-derisked ] \
+    || MUSE_SERVED="$(sed -n 's/^MUSE_DERISKED_REPO="\([^"]*\)"$/\1/p' "$REPO_DIR/lanes/install-muse-glimmer.sh") (NVFP4, packed on this box)"
+  MUSE_FETCHED="$MUSE_REPO @ ${MUSE_REV:0:12} and $MUSE_DRAFT_REPO @ ${MUSE_DRAFT_REV:0:12}"
+  [ "$CHOICE" != muse-glimmer-derisked ] || MUSE_FETCHED="$MUSE_SERVED, $MUSE_FETCHED"
   for _muse_kind in target draft; do
     if [ "$_muse_kind" = target ]; then _muse_repo="$MUSE_REPO"; _muse_rev="$MUSE_REV"
-    else _muse_repo="$MUSE_DRAFT_REPO"; _muse_rev="$MUSE_DRAFT_REV"; fi
+    else
+      if [ "$CHOICE" = muse-glimmer-derisked ]; then
+        # Blackfrost's checkpoint, packed here from its BF16 source with the activation scales, vision encoder and configs
+        # of Meta's, now in the cache; the source is removed once the output is verified (install-muse-glimmer.sh --build)
+        HF_CACHE="$MUSE_GLIMMER_HF" MUSE_GLIMMER_TARGET="$CHOICE" bash "$REPO_DIR/lanes/install-muse-glimmer.sh" --build \
+          || die "Blackfrost's Muse Glimmer checkpoint could not be packed (the lines above say why; a re-run resumes)"
+      fi
+      _muse_repo="$MUSE_DRAFT_REPO"; _muse_rev="$MUSE_DRAFT_REV"
+    fi
     printf '\n'"${C_STEP-}${C_MARK-}"'Verifying %s @ %s in the cache (resumable)'"${C_OFF-}"'\n' "$_muse_repo" "${_muse_rev:0:12}"
     docker run --rm --init --network host --user "$(ckpt_fetch_user)" --entrypoint python3 \
       -e HF_HOME=/hf -e HF_HUB_DOWNLOAD_TIMEOUT=30 -e HF_HUB_DISABLE_XET=1 \
@@ -2263,17 +2278,7 @@ if [ "$CHOICE" = "muse-glimmer" ] || [ "$CHOICE" = "muse-glimmer-derisked" ]; th
       --need-gb "$MUSE_GB" --free-gb "$(dl_free_gb "$MUSE_GLIMMER_HF")" \
       || die "the Muse Glimmer $_muse_kind checkpoint could not be verified or fetched (re-run to resume; set HF_TOKEN if it stalls)"
   done
-  MUSE_SERVED="$MUSE_REPO"
-  if [ "$CHOICE" = muse-glimmer-derisked ]; then
-    # Blackfrost's checkpoint is packed here from its BF16 source with Meta's activation scales, vision encoder and
-    # configs; the source is removed once the output is verified (install-muse-glimmer.sh --build says how)
-    HF_CACHE="$MUSE_GLIMMER_HF" MUSE_GLIMMER_TARGET="$CHOICE" bash "$REPO_DIR/lanes/install-muse-glimmer.sh" --build \
-      || die "Blackfrost's Muse Glimmer checkpoint could not be packed (the lines above say why; a re-run resumes)"
-    MUSE_SERVED="$(sed -n 's/^MUSE_DERISKED_REPO="\([^"]*\)"$/\1/p' "$REPO_DIR/lanes/install-muse-glimmer.sh") (NVFP4, packed on this box)"
-    fetched "$MUSE_SERVED, $MUSE_REPO @ ${MUSE_REV:0:12} and $MUSE_DRAFT_REPO @ ${MUSE_DRAFT_REV:0:12}"
-  else
-    fetched "$MUSE_REPO @ ${MUSE_REV:0:12} and $MUSE_DRAFT_REPO @ ${MUSE_DRAFT_REV:0:12}"
-  fi
+  fetched "$MUSE_FETCHED"
   HF_CACHE="$MUSE_GLIMMER_HF" MUSE_GLIMMER_TARGET="$CHOICE" bash "$REPO_DIR/lanes/install-muse-glimmer.sh" --stage "$MUSE_GLIMMER_STAGE" \
     || { rm -f "$MUSE_GLIMMER_STAGE"; die "the Muse Glimmer unit could not be prepared (the lines above say why)"; }
   MUSE_GLIMMER_REWRITTEN=""

@@ -366,7 +366,7 @@ case "$CHOICE" in
     #     959,000 - 20,000 + 43,863 + 32,000 = 1,014,863  <=  1,048,576
     CTX=959000; OUT=32000; LABEL="local, 1M"
     ;;
-  muse-glimmer)
+  muse-glimmer|muse-glimmer-derisked)
     # Leave room for the answer in the measured 1,064,960-token pool, after the
     # proxy's 8% reserve and the fit's 10% boot margin: 877,000 + 4,096 < 881,787.
     # A restored 32K unit must keep its smaller client limits.

@@ -64,6 +64,9 @@ PIN_MODELS = {
     # Muse Glimmer's NVFP4 target and matching DFlash-2 assistant
     "MUSE_REV": "meta-models/Muse-Glimmer-1.5-30B-NVFP4",
     "MUSE_DRAFT_REV": "meta-models/Muse-Glimmer-1.5-30B-NVFP4-assistant",
+    # Blackfrost's BF16 DERISKED fine-tune, which the lane's muse-glimmer-derisked target packs into NVFP4 on the box and
+    # then removes
+    "MUSE_DERISKED_REV": "Blackfrost-Research/Muse-Glimmer-1.5-30B-DERISKED",
     # the Qwen4 35B-A3B lane's: RadixArk's NVFP4 (Qwen's tokenizer inside) and RadixArk's DFlash2 draft for it
     "QWEN4_35B_REV": "RadixArk/Qwen4-35B-A3B-NVFP4",
     "QWEN4_35B_DRAFT_REV": "RadixArk/Qwen4-35B-A3B-Dflash2",

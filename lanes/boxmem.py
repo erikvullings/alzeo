@@ -58,6 +58,7 @@ TARGETS = {"stock": "27b", "uncensored": "27b", "fp8": "27b", "uncensored-fp8": 
            "flash-unsloth": "flash-unsloth", "flash-unsloth-iq3": "flash-unsloth",
            "image-h3": "image-h3", "transcribe": "transcribe",
            "lfm25": "lfm25", "lfm3": "lfm3", "inkling": "inkling", "muse-glimmer": "muse-glimmer",
+           "muse-glimmer-derisked": "muse-glimmer",
            "qwen4-35b": "qwen4-35b",
            "qwen4-35b-uncensored": "qwen4-35b",
            "qwen4-35b-fp8": "qwen4-35b-fp8", "cyber-frost-35b": "cyber-frost-35b",

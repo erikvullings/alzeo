@@ -510,7 +510,7 @@ jobs:
           PREPARE_ONLY = ["embeddings", "clipstral", "ocr"]
           FLAG_LANES = ["image", "image-turbo", "video", "kolibri", "kolibri-nvfp4", "nemotron", "nemotron-super", "flash-local",
                         "ornith-122b", "flash-unsloth", "flash-unsloth-iq3", "image-h3", "transcribe", "lfm25", "lfm3",
-                        "inkling", "muse-glimmer", "qwen4-35b", "qwen4-35b-uncensored", "qwen4-35b-fp8", "cyber-frost-35b", "deepseek-v41",
+                        "inkling", "muse-glimmer", "muse-glimmer-derisked", "qwen4-35b", "qwen4-35b-uncensored", "qwen4-35b-fp8", "cyber-frost-35b", "deepseek-v41",
                         "mistral-5-nano"]
           ref = choices
           switch_ref = sorted(ref + FLAG_LANES)

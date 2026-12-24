@@ -146,10 +146,11 @@ LANES = {
                 "served": "inkling-2-mini", "provider": "inkling", "ports": (TEXT_PORT,), "fits_64": False,
                 "title": "Inkling 2 Mini"},
     # install-muse-glimmer.sh: SGLang's Muse Glimmer 1.5 image by arm64 digest, the upstream NVFP4 checkpoint and
-    # matching DFlash-2 assistant; its Spark recipe uses BF16 KV and a conservative 32K context cap.
+    # matching DFlash-2 assistant; its Spark recipe uses BF16 KV and a conservative 32K context cap. muse-glimmer-derisked:
+    # Blackfrost's DERISKED fine-tune, packed into the same NVFP4 layout on the box, with the same draft and flags.
     "muse-glimmer": {"unit": "qwen38-muse-glimmer.service", "installer": "install-muse-glimmer.sh", "flags": True,
                      "kind": "text", "engine": "sglang", "b12x": False,
-                     "targets": ("muse-glimmer",), "heavy_64": (),
+                     "targets": ("muse-glimmer", "muse-glimmer-derisked"), "heavy_64": (),
                      "served": "muse-glimmer-1.5-30b", "provider": "muse-glimmer", "ports": (TEXT_PORT,),
                      "fits_64": False, "title": "Muse Glimmer 1.5 30B"},
     # install-qwen4-35b.sh: SGLang's own qwen4 image (by its arm64 digest), Qwen's Qwen4-35B-A3B in RadixArk's NVFP4 with
