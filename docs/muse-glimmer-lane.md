@@ -125,14 +125,20 @@ Blackfrost publishes BF16 only, and no NVFP4 of it is published, so the box make
 The preflight needs about 62 + 17 GB on the cache's disk and 32 GiB of available memory; if the
 running Muse unit leaves less, stop it first. Uninstalling the lane removes the packed folder.
 
-Measured on Spark-1 (DGX Spark GB10, 2026-12-23): the source download took 7 min 28 s; packing and
-hashing took 382 s beside a serving Muse unit (182 s for the shards alone on an idle box), with a
-peak of 15.1 GiB GPU memory and 23.9 GiB RSS. SGLang loads either checkpoint in about 130 s. With
-the same unit flags and DFlash-2 drafting 16 tokens:
+Measured on Spark-1 (DGX Spark GB10, 2026-12-24), with `./switch-model.sh muse-glimmer-derisked`
+on a box that had Meta's checkpoint and the image but no BF16 source, beside a serving Muse unit:
+the whole switch took 14 min 49 s, of which about 9 minutes were the 59.6 GB download at 115 MB/s
+and 325 s the packing and its check; the source was then removed (59.6 GB) and 17 GB stayed. Available
+memory fell from 47 GiB to 17 GiB at the packing's peak; an earlier run measured 15.1 GiB of GPU
+memory and 23.9 GiB RSS for the container, and 182 s for the shards alone on an idle box. A second
+switch skipped the packing. SGLang loaded the packed checkpoint in 130 s. With the same unit flags
+and DFlash-2 drafting 16 tokens, through the installed unit (2026-12-24, first row of the DERISKED
+target) and a test server with the same flags (2026-12-23, the others):
 
 | Target | 1 request tok/s | accept length | 8 requests total tok/s | accept length | GSM8K, first 50 |
 |---|---|---|---|---|---|
 | `muse-glimmer` | 37.4 | 3.20 | 137.7 | 3.48 | 50/50 |
+| `muse-glimmer-derisked`, installed unit | 38.5 | 3.31 | 140.7 | 3.70 | not run |
 | `muse-glimmer-derisked` | 39.2 | 3.35 | 137.8 | 3.64 | 49/50 |
 
 These are short spot checks, not a quality evaluation; the draft was trained on Meta's model, not on
