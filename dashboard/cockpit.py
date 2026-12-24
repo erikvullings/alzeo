@@ -2059,6 +2059,14 @@ INKLING_UNIT_PATH = SYSTEMD_DIR / INKLING_UNIT
 # The Muse Glimmer lane: SGLang's Muse-enabled image, on the text port behind the proxy.
 MUSE_GLIMMER_UNIT = "qwen38-muse-glimmer.service"
 MUSE_GLIMMER_UNIT_PATH = SYSTEMD_DIR / MUSE_GLIMMER_UNIT
+# The folder install-muse-glimmer.sh packs Blackfrost's Muse Glimmer fine-tune into (muse-glimmer-derisked), under the
+# cache the unit mounts, and the repository it is packed from
+MUSE_PACKED_RE = re.compile(r"/root/\.cache/huggingface/(alzeo/muse-glimmer-derisked-nvfp4-[0-9a-f]{12})/?")
+try:
+    MUSE_DERISKED_REPO = (re.search(r'(?m)^MUSE_DERISKED_REPO="([^"]+)"',
+                                    (REPO_DIR / "lanes/install-muse-glimmer.sh").read_text()) or [None, None])[1]
+except OSError:
+    MUSE_DERISKED_REPO = None
 # The Qwen4 35B-A3B lane: SGLang on the image its cookbook gives Qwen4, on the text port behind the proxy, a text unit of
 # lc.TEXT_UNITS as the Inkling 2 Mini lane's, with every SGLang belt.
 QWEN4_35B_UNIT = "qwen38-qwen4-35b.service"
@@ -4298,6 +4306,10 @@ def unit_target(unit: str) -> dict:
         if repo == model and var in VAR2TARGET:
             target = VAR2TARGET[var]
             break
+    if unit == MUSE_GLIMMER_UNIT and model and MUSE_PACKED_RE.fullmatch(model):
+        # Blackfrost's checkpoint as install-muse-glimmer.sh packs it on the box, a folder of its own beside the hub: a
+        # target of the lane's switch, not of the cockpit's (its Library has no repository to fetch it from)
+        model = MUSE_DERISKED_REPO or model
     out = {"model": model, "target": target}
     UNIT_TARGET_CACHE[unit] = (mtime, out)
     return out
@@ -5556,6 +5568,18 @@ def served_snapshot(text: str, model: str, allow=None, rev: str | None = None):
     is not the one this unit starts from."""
     mounted = re.fullmatch(
         r"/root/\.cache/huggingface/hub/(models--[^/]+)/snapshots/([0-9a-f]{40})/?", model)
+    packed = MUSE_PACKED_RE.fullmatch(model)
+    if packed:
+        # a checkpoint packed on the box (install-muse-glimmer.sh): whole once its packing verified it and wrote its receipt
+        state, where = "absent", None
+        for cache in rg.cache_dirs([text]) or [str(Path.home() / ".cache/huggingface")]:
+            snap = Path(cache) / packed.group(1)
+            if snap.is_dir():
+                where = snap
+                if (snap / "alzeo-quant-receipt.json").is_file() and rg.snapshot_complete(snap, allow):
+                    return "complete", snap
+                state = "incomplete"
+        return state, where
     if mounted:
         state, where = "absent", None
         caches = rg.cache_dirs([text]) or [str(Path.home() / ".cache/huggingface")]
